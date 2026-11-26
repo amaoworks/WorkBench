@@ -33,6 +33,6 @@ API Key 保存于工作空间数据库，不通过读取配置接口回显，也
 - `PUT /api/modules/todo/wallos`：保存 `enabled`、`baseUrl`、`apiKey`、`daysBefore`、`reminderHour`、`timeZone`。
 - `POST /api/modules/todo/wallos/sync`：同步已保存配置，返回本次新建数 `created`。
 
-模拟服务测试位于 Todo 包内，界面回归入口见 [scripts/README](../../scripts/README.md)。连接实际实例后，可通过「立即同步」查看该实例的响应和连接结果。
+模拟服务测试位于 Todo 包内。连接实际实例后，可通过「立即同步」查看该实例的响应和连接结果。
 
 分类和支付方式分别读取 `category_name`、`payment_method_name`。原币金额保留订阅的 `price`，通过 `currency_id` 关联 `api/currencies/get_currencies.php` 货币接口 的币种与汇率。人民币金额按 `原币金额 × CNY汇率 ÷ 原币汇率` 计算，使用十进制精确运算并四舍五入到两位小数；汇率来自 Wallos 保存的数据，不代表实际支付结算价。缺少币种或有效汇率时明确显示无法换算，不假设 1:1。货币接口请求失败时本次同步失败，保留现有待办。

@@ -69,4 +69,4 @@
 | 前端 `TodoDeadline.tsx` | 截止时间选择 |
 | 前端 `WallosSettings.tsx` | Wallos 联动设置 |
 
-前端回归运行 `node --test web/tests/todo-actions.test.mjs`，覆盖创建响应丢失后的手动重试、字段变更、完成后恢复的 revision、草稿合并和冲突读取。后端行为测试随模块保存；分页、Wallos 同步和设置交互可通过 [浏览器回归脚本](../../scripts/README.md) 验证。
+后端核心行为、事务与幂等测试位于 `internal/modules/todo/`，前后端响应结构由 [契约测试](../../scripts/README.md#前后端契约测试) 与 `./scripts/test.sh` 验证。

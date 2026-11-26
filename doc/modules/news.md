@@ -62,4 +62,4 @@
 
 数据归属 `news_sources`、`news_articles`、`news_origins`、`news_rules`、`news_settings`、`news_digests` 和 `news_ai_usage`。SQLite、PostgreSQL 提供同版本迁移，查询由 sqlc 生成。网络及 AI 请求位于写事务外，订阅源、规则、阅读、分析结果和简报的对应领域事件与数据在同一事务中提交。
 
-代码入口为 `internal/modules/news/` 和 `web/src/modules/news/`。跨端契约检查和本地替身浏览器回归见[脚本说明](../../scripts/README.md#资讯)。
+代码入口为 `internal/modules/news/` 和 `web/src/modules/news/`。跨端契约检查见[脚本说明](../../scripts/README.md#前后端契约测试)。

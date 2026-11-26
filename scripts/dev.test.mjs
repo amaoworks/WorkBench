@@ -516,7 +516,7 @@ test("prod mode targets the backend only and passes no Vite settings", () => {
   assert.ok(hosts.includes("w.vm2.de5.net"));
   assert.ok(hosts.includes("127.0.0.1:9091"));
   assert.ok(!hosts.includes("127.0.0.1:9090"));
-  for (const key of ["WORKBENCH_DEV_CHART_DIR", "WORKBENCH_DEV_BACKEND_URL", "WORKBENCH_DEV_HOSTS", "WORKBENCH_DEV_PUBLIC_URL"]) {
+  for (const key of ["WORKBENCH_DEV_WEB_DIR", "WORKBENCH_DEV_BACKEND_URL", "WORKBENCH_DEV_HOSTS", "WORKBENCH_DEV_PUBLIC_URL"]) {
     assert.equal(plan.env[key], undefined, key);
   }
   const dev = makeDevPlan(parseDevArgs(["--mode", "dev"], env), env, "/repo");

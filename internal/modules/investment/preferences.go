@@ -7,11 +7,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-	"workbench/internal/contracts"
 
+	"workbench/internal/contracts"
 	"workbench/internal/foundation/httpapi"
 	investmentsqlc "workbench/internal/modules/investment/sqlc"
 )
@@ -40,6 +41,26 @@ type preferenceInput struct {
 
 func (m *Module) getPreferences(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if name := r.URL.Query().Get("name"); name != "" {
+		if name != "account" && name != "layout" && name != previewLayoutName {
+			httpapi.Error(w, http.StatusBadRequest, "invalid_preference", "投资偏好名称无效")
+			return
+		}
+		entries := make(map[string]preferenceView, 1)
+		row, err := m.queries.GetPreference(r.Context(), investmentsqlc.GetPreferenceParams{
+			UserID: contracts.UserID(r.Context()), Name: name,
+		})
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil || !json.Valid([]byte(row.Content)):
+			httpapi.Error(w, http.StatusInternalServerError, "preferences_read_failed", "无法读取投资偏好")
+			return
+		default:
+			entries[name] = preferenceView{Revision: row.Revision, Value: json.RawMessage(row.Content)}
+		}
+		httpapi.Write(w, http.StatusOK, preferencesView{Entries: entries})
+		return
+	}
 	rows, err := m.queries.ListPreferences(r.Context(), contracts.UserID(r.Context()))
 	if err != nil {
 		httpapi.Error(w, http.StatusInternalServerError, "preferences_read_failed", "无法读取投资偏好")
@@ -47,7 +68,7 @@ func (m *Module) getPreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := make(map[string]preferenceView, len(rows))
 	for _, row := range rows {
-		if row.Name == "layout" && r.URL.Query().Get("includeLayout") == "false" {
+		if row.Name == previewLayoutName || (row.Name == "layout" && r.URL.Query().Get("includeLayout") == "false") {
 			continue
 		}
 		value := json.RawMessage(row.Content)
@@ -103,7 +124,7 @@ func validPreferenceEnvelope(input preferenceInput) bool {
 }
 
 func validPreferenceName(name string) bool {
-	if name == "chart" || name == "layout" || name == "account" || name == "view" {
+	if name == "chart" || name == "layout" || name == "account" || name == "view" || name == previewLayoutName {
 		return true
 	}
 	if !strings.HasPrefix(name, "tv:") {
@@ -143,6 +164,8 @@ func validPreferenceValue(name string, value json.RawMessage) bool {
 			Expanded *bool  `json:"expanded"`
 		}
 		return decodePreferenceValue(value, &state, true) == nil && (state.Tab == "terminal" || state.Tab == "monitor") && state.Expanded != nil
+	case previewLayoutName:
+		return validPreviewLayout(value)
 	case "layout":
 		var object map[string]json.RawMessage
 		if json.Unmarshal(value, &object) != nil || object == nil {
@@ -168,4 +191,122 @@ func decodePreferenceValue(value json.RawMessage, destination any, strict bool) 
 		return errors.New("multiple JSON values")
 	}
 	return nil
+}
+
+// Preview drawings and studies have their own schema and revision. TradingView
+// continues to read and write the original layout preference.
+const previewLayoutName = "lwc:layout"
+
+var (
+	previewLayoutColor  = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
+	previewLayoutID     = regexp.MustCompile("^[0-9a-zA-Z_-]{1,128}$")
+	previewLayoutSymbol = regexp.MustCompile("^[A-Z0-9$/.][A-Z0-9$./ _-]{0,199}$")
+)
+
+func previewPeriod(raw json.RawMessage) int {
+	var value int
+	if json.Unmarshal(raw, &value) != nil || value < 1 || value > 500 {
+		return 0
+	}
+	return value
+}
+
+func validPreviewLayout(value json.RawMessage) bool {
+	var layout struct {
+		Version        int             `json:"version"`
+		SourceRevision json.RawMessage `json:"sourceRevision,omitempty"`
+		Indicators     []struct {
+			ID     string          `json:"id"`
+			Kind   string          `json:"kind"`
+			Length json.RawMessage `json:"length,omitempty"`
+			Fast   json.RawMessage `json:"fast,omitempty"`
+			Slow   json.RawMessage `json:"slow,omitempty"`
+			Signal json.RawMessage `json:"signal,omitempty"`
+			Color  string          `json:"color"`
+		} `json:"indicators"`
+		Drawings []struct {
+			ID         string          `json:"id"`
+			Kind       string          `json:"kind"`
+			Symbol     string          `json:"symbol"`
+			Resolution string          `json:"resolution"`
+			Color      string          `json:"color"`
+			Width      int             `json:"width"`
+			Style      string          `json:"style"`
+			Reverse    json.RawMessage `json:"reverse,omitempty"`
+			Points     []struct {
+				Time  json.RawMessage `json:"time,omitempty"`
+				Price *float64        `json:"price"`
+			} `json:"points"`
+		} `json:"drawings"`
+	}
+	if decodePreferenceValue(value, &layout, true) != nil || layout.Version != 1 ||
+		layout.Indicators == nil || len(layout.Indicators) > 12 || layout.Drawings == nil || len(layout.Drawings) > 250 {
+		return false
+	}
+	if layout.SourceRevision != nil {
+		var revision int64
+		if json.Unmarshal(layout.SourceRevision, &revision) != nil || revision <= 0 || revision > maxPreferenceInteger {
+			return false
+		}
+	}
+	ids := make(map[string]bool)
+	for _, item := range layout.Indicators {
+		if !previewLayoutID.MatchString(item.ID) || ids[item.ID] || !previewLayoutColor.MatchString(item.Color) {
+			return false
+		}
+		ids[item.ID] = true
+		switch item.Kind {
+		case "ma", "rsi":
+			if previewPeriod(item.Length) == 0 || item.Fast != nil || item.Slow != nil || item.Signal != nil {
+				return false
+			}
+		case "macd":
+			fast, slow := previewPeriod(item.Fast), previewPeriod(item.Slow)
+			if item.Length != nil || fast == 0 || fast >= slow || previewPeriod(item.Signal) == 0 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	for _, item := range layout.Drawings {
+		if !previewLayoutID.MatchString(item.ID) || ids[item.ID] || !previewLayoutSymbol.MatchString(item.Symbol) ||
+			!previewLayoutColor.MatchString(item.Color) || item.Width < 1 || item.Width > 4 {
+			return false
+		}
+		ids[item.ID] = true
+		switch item.Resolution {
+		case "1", "5", "15", "30", "1D", "1W", "1M":
+		default:
+			return false
+		}
+		switch item.Style {
+		case "solid", "dashed", "dotted":
+		default:
+			return false
+		}
+		switch item.Kind {
+		case "horizontal":
+			if len(item.Points) != 1 || item.Points[0].Price == nil || item.Points[0].Time != nil || item.Reverse != nil {
+				return false
+			}
+		case "trend", "fib":
+			if len(item.Points) != 2 || (item.Reverse != nil &&
+				(item.Kind != "fib" || (string(item.Reverse) != "true" && string(item.Reverse) != "false"))) {
+				return false
+			}
+			var times [2]int64
+			for i, point := range item.Points {
+				if point.Price == nil || json.Unmarshal(point.Time, &times[i]) != nil || times[i] <= 0 || times[i] > 253402300799 {
+					return false
+				}
+			}
+			if times[0] == times[1] {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }

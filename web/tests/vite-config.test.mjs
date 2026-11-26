@@ -55,7 +55,6 @@ test("dev defaults keep the local backend proxy and strict Vite port", async () 
 		assert.equal(proxy["/health"].target, "http://127.0.0.1:8080");
 		assert.equal(proxy["/oauth/schwab"].target, "http://127.0.0.1:8080");
 		assert.equal(proxy["/investment/terminal"].target, "http://127.0.0.1:8080");
-		assert.equal(proxy["/charting_library"].target, "http://127.0.0.1:8080");
 		assert.equal(proxy["/api"].changeOrigin, false);
 	});
 });
@@ -154,8 +153,7 @@ test("dev proxies preserve the browser Host and Origin on every backend route", 
 			await vite.listen();
 			const paths = [
 				"/api/auth/status", "/health/ready", "/oauth/schwab?code=fixture",
-				"/investment/terminal", "/investment/terminal/datafeed.js",
-				"/charting_library/charting_library.esm.js", "/modules/fixture/page",
+				"/investment/terminal", "/modules/fixture/page",
 			];
 			const results = await Promise.all(paths.map(path => new Promise((resolveResponse, reject) => {
 				const req = request({
@@ -176,6 +174,18 @@ test("dev proxies preserve the browser Host and Origin on every backend route", 
 				assert.equal(result.status, 200, result.path);
 				assert.deepEqual(result.body, { host: new URL(origin).host, origin, path: result.path }, result.path);
 			}
+			const previewEntryStatus = await new Promise((resolveStatus, reject) => {
+				const req = request({
+					host: "127.0.0.1", port: vite.httpServer.address().port, path: "/investment-preview.html",
+					headers: { Host: new URL(origin).host, Origin: origin },
+				}, res => {
+					res.resume();
+					res.on("end", () => resolveStatus(res.statusCode));
+				});
+				req.on("error", reject);
+				req.end();
+			});
+			assert.equal(previewEntryStatus, 404);
 		});
 	} finally {
 		if (vite) await vite.close();

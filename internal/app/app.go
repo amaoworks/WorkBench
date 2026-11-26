@@ -133,7 +133,15 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	if cfg.FutuRuntimeDir == "" {
 		cfg.FutuRuntimeDir = filepath.Join(filepath.Dir(cfg.DataPath), "futu-opend")
 	}
-	investmentModule, err := investment.New(investment.Dependencies{DB: database.SQL(), Users: authService, Notifications: notificationService, Logger: logger.With("component", "investment"), FutuConfigDir: cfg.FutuConfigDir, FutuRuntimeDir: cfg.FutuRuntimeDir, FutuOpenDBinary: cfg.FutuOpenDBinary, FutuOpenDAddress: cfg.FutuOpenDAddress, FutuAllowNonLocal: cfg.FutuAllowNonLocal, ChartCacheDir: filepath.Join(filepath.Dir(cfg.DataPath), "chart-library")})
+	ui, err := webui.New()
+	if err != nil {
+		return nil, err
+	}
+	investmentModule, err := investment.New(investment.Dependencies{
+		DB: database.SQL(), Users: authService, Notifications: notificationService, Logger: logger.With("component", "investment"),
+		FutuConfigDir: cfg.FutuConfigDir, FutuRuntimeDir: cfg.FutuRuntimeDir, FutuOpenDBinary: cfg.FutuOpenDBinary,
+		FutuOpenDAddress: cfg.FutuOpenDAddress, FutuAllowNonLocal: cfg.FutuAllowNonLocal, Terminal: ui.InvestmentTerminal(),
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -186,11 +194,6 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	jobs := append(registry.Catalog().Jobs, maintenanceJob(database.SQL()))
 	scheduled, err := scheduler.New(ctx, database.SQL(), jobs, enabled, logger.With("component", "scheduler"))
 	if err != nil {
-		return nil, err
-	}
-	ui, err := webui.New()
-	if err != nil {
-		_ = scheduled.Shutdown(context.Background())
 		return nil, err
 	}
 	widgets := append(slices.Clone(registry.Catalog().Widgets), notifications.SummaryWidget)

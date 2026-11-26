@@ -11,6 +11,8 @@ import (
 //go:embed dist/*
 var assets embed.FS
 
+const investmentPreviewEntry = "investment-preview.html"
+
 type Handler struct {
 	assets fs.FS
 	files  http.Handler
@@ -30,6 +32,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if name == investmentPreviewEntry {
+		http.NotFound(w, r)
+		return
+	}
 	if name == "." || name == "" {
 		name = "index.html"
 	}
@@ -45,4 +51,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(index)
+}
+
+func (h *Handler) InvestmentTerminal() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		entry, err := h.investmentPreviewHTML()
+		if err != nil {
+			http.Error(w, "investment terminal unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(entry)
+	}
 }

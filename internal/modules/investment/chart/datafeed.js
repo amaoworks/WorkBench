@@ -255,36 +255,31 @@ export default class Datafeed {
         }, 0);
     }
 
-    async searchSymbols(userInput, exchange, symbolType, onResult) {
-        if (!userInput || userInput.trim() === '') {
-            onResult([]);
-            return;
-        }
+    async findSymbols(userInput, signal) {
+        if (!userInput?.trim()) return [];
+        const query = encodeURIComponent(userInput.trim());
+        const response = this.provider === 'futu'
+            ? await this.futuRequest('/symbols?query=' + query, { signal })
+            : await this.request('/marketdata/v1/instruments?symbol=' + query + '&projection=symbol-search', { signal });
+        if (!response.ok) throw await futuResponseError(response, '搜索标的失败');
+        const data = await response.json();
+        signal?.throwIfAborted();
+        const items = this.provider === 'futu' ? data?.items : Array.isArray(data) ? data : data?.instruments;
+        if (!Array.isArray(items)) throw new Error('标的搜索结果格式无效');
+        return items.map(item => ({
+            symbol: item.symbol,
+            description: item.description || item.symbol,
+            exchange: item.exchange || 'NASDAQ',
+            type: this.provider === 'futu' ? item.type : item.assetType || 'stock',
+        }));
+    }
 
+    async searchSymbols(userInput, exchange, symbolType, onResult) {
         const epoch = this.streamEpoch;
-        const url = this.provider === 'futu' ? '/symbols?query=' + encodeURIComponent(userInput)
-            : '/marketdata/v1/instruments?symbol=' + encodeURIComponent(userInput) + '&projection=symbol-search';
         try {
-            const response = await (this.provider === 'futu' ? this.futuRequest(url) : this.request(url));
-            if (this.destroyed || epoch !== this.streamEpoch) return;
-            if (!response.ok) {
-                console.error("搜索请求失败: " + response.status);
-                onResult([]);
-                return;
-            }
-            const data = await response.json();
-            if (this.destroyed || epoch !== this.streamEpoch) return;
-            const items = this.provider === 'futu' ? data.items : Array.isArray(data) ? data : (data.instruments || []);
-            const searchResults = (items || []).map((item) => {
-                return {
-                    symbol: item.symbol,
-                    description: item.description || item.symbol,
-                    exchange: item.exchange || "NASDAQ",
-                    type: this.provider === 'futu' ? item.type : item.assetType || 'stock',
-                };
-            });
-            onResult(searchResults);
-        } catch (err) {
+            const results = await this.findSymbols(userInput);
+            if (!this.destroyed && epoch === this.streamEpoch) onResult(results);
+        } catch {
             if (!this.destroyed && epoch === this.streamEpoch) onResult([]);
         }
     }
@@ -297,104 +292,108 @@ export default class Datafeed {
         return getAssetSubsessions(assetType, overlayEnabled);
     }
 
+    async resolveMarketSymbol(symbolName, requestedSessionId = 'regular', signal) {
+        let cleanSymbol = symbolName.trim();
+        let instrument;
+        if (this.provider === 'futu') {
+            cleanSymbol = cleanSymbol.split(':').at(-1).toUpperCase();
+            if (this.identifyAssetType(cleanSymbol) !== 'EQUITIES') throw new Error('富途看盘仅支持美股和 ETF');
+            const response = await this.futuRequest('/symbols?query=' + encodeURIComponent(cleanSymbol), { signal });
+            if (!response.ok) throw await futuResponseError(response, '查询富途标的失败');
+            const body = await response.json();
+            instrument = body.items?.find(item => item.symbol === cleanSymbol);
+            if (!instrument) throw new Error('未找到美股或 ETF，请输入完整代码');
+        }
+        const assetType = this.identifyAssetType(cleanSymbol);
+        const overlay = await this.ensureFutuOverlay();
+        signal?.throwIfAborted();
+        const subsessions = this.getAssetSubsessions(assetType, overlay.enabled);
+        const foundSub = subsessions.find(item => item.id === requestedSessionId) || subsessions[0];
+        return {
+            name: cleanSymbol,
+            description: instrument?.description || cleanSymbol,
+            type: instrument?.type || assetType,
+            exchange: instrument?.exchange || (assetType === 'FOREX' ? 'FX' : 'US'),
+            listed_exchange: instrument?.exchange || (assetType === 'FOREX' ? 'FX' : 'US'),
+            format: "price",
+            pricescale: assetType === "FOREX" ? 100000 : 100,
+            minmov: 1,
+            has_intraday: true,
+            has_weekly_and_monthly: true,
+            supported_resolutions: [...SUPPORTED_RESOLUTIONS],
+            data_status: "streaming",
+            currency_code: "USD",
+            timezone: "America/New_York",
+            subsessions,
+            session: foundSub.session,
+            subsession_id: foundSub.id,
+        };
+    }
+
     async resolveSymbol(symbolName, onResolve, onError, extension) {
         const epoch = this.streamEpoch;
+        const requestedSession = extension?.session || 'regular';
         try {
-            let cleanSymbol = symbolName.trim();
-            let instrument;
-            if (this.provider === 'futu') {
-                cleanSymbol = cleanSymbol.split(':').at(-1).toUpperCase();
-                if (this.identifyAssetType(cleanSymbol) !== 'EQUITIES') throw new Error('富途看盘仅支持美股和 ETF');
-                const response = await this.futuRequest('/symbols?query=' + encodeURIComponent(cleanSymbol));
-                if (!response.ok) throw await futuResponseError(response, '查询富途标的失败');
-                const body = await response.json();
-                instrument = body.items?.find(item => item.symbol === cleanSymbol);
-                if (!instrument) throw new Error('未找到美股或 ETF，请输入完整代码');
-            }
-            if (this.destroyed || epoch !== this.streamEpoch) return;
-            const assetType = this.identifyAssetType(cleanSymbol);
-            const overlay = await this.ensureFutuOverlay();
-            const subsessions = this.getAssetSubsessions(assetType, overlay.enabled);
-
-            const requestedSessionId = (extension && extension.session) ? extension.session : "regular";
-            const foundSub = subsessions.find(item => item.id === requestedSessionId) || subsessions[0];
-
-            const symbolInfo = {
-                name: cleanSymbol,
-                description: instrument?.description || cleanSymbol,
-                type: instrument?.type || assetType,
-                exchange: instrument?.exchange || (assetType === 'FOREX' ? 'FX' : 'US'),
-                listed_exchange: instrument?.exchange || (assetType === 'FOREX' ? 'FX' : 'US'),
-                format: "price",
-                pricescale: assetType === "FOREX" ? 100000 : 100, // 外汇保留更多位小数
-                minmov: 1,
-                has_intraday: true,
-                has_weekly_and_monthly: true,
-                supported_resolutions: [...SUPPORTED_RESOLUTIONS],
-                data_status: "streaming",
-                currency_code: "USD",
-                timezone: "America/New_York",
-                subsessions: subsessions,
-                session: foundSub.session,
-                subsession_id: foundSub.id,
-            };
-
+            const info = await this.resolveMarketSymbol(symbolName, requestedSession);
             // TradingView expects symbol resolution on a later task.
             setTimeout(() => {
                 if (this.destroyed || epoch !== this.streamEpoch) return;
-                onResolve(symbolInfo);
-                this.onSessionResolved({ symbol: cleanSymbol, session: foundSub.id, nightAvailable: subsessions.some(item => item.id === 'night'), fullDayAvailable: subsessions.some(item => item.id === EQUITY_24H_SESSION), requestedSession: requestedSessionId });
+                onResolve(info);
+                this.onSessionResolved({
+                    symbol: info.name, session: info.subsession_id, requestedSession,
+                    nightAvailable: info.subsessions.some(item => item.id === 'night'),
+                    fullDayAvailable: info.subsessions.some(item => item.id === EQUITY_24H_SESSION),
+                });
             }, 0);
-
         } catch (err) {
-            if (!this.destroyed && epoch === this.streamEpoch && typeof onError === 'function') {
-                onError(String(err?.message || err));
-            }
+            if (!this.destroyed && epoch === this.streamEpoch) onError?.(String(err?.message || err));
         }
     }
 
-    async getBars(symbolInfo, resolution, periodParams, onResult, onError) {
-        const { name, subsession_id } = symbolInfo
-        const session = subsession_id || 'regular';
-        const { from, to } = periodParams
+    async readBars(symbolInfo, resolution, periodParams, signal) {
+        const { name } = symbolInfo;
+        const session = symbolInfo.subsession_id || 'regular';
         const epoch = this.streamEpoch;
-        try {
-            if (!SUPPORTED_RESOLUTIONS.includes(resolution)) {
-                onResult([], { noData: true });
-                return;
-            }
+        const request = path => this.request(path, { signal });
+        const futuRequest = path => this.futuRequest(path, { signal });
+        const overlaySession = session === 'night' || session === EQUITY_24H_SESSION;
+        let bars;
+        if (!SUPPORTED_RESOLUTIONS.includes(resolution)) return [];
+        if (this.provider === 'futu' || overlaySession) {
+            const overlay = await this.ensureFutuOverlay();
+            const equity = this.identifyAssetType(name) === 'EQUITIES';
+            const minutes = NIGHT_RESOLUTIONS.has(resolution);
+            const futuEpoch = this.futuEpoch;
+            const assertCurrent = () => this.assertHistoryCurrent(epoch, futuEpoch);
             if (this.provider === 'futu') {
-                if (this.identifyAssetType(name) !== 'EQUITIES') throw new Error('富途看盘仅支持美股和 ETF');
-                const overlay = await this.ensureFutuOverlay();
+                if (!equity) throw new Error('富途看盘仅支持美股和 ETF');
                 if (!overlay.providerEnabled) throw new Error('富途行情服务未启用');
-                if ((session === 'night' || session === EQUITY_24H_SESSION) && !overlay.enabled) throw new Error('夜盘行情未启用');
-                if (session !== 'regular' && !NIGHT_RESOLUTIONS.has(resolution)) throw new Error('扩展时段仅支持分钟 K 线');
-                const futuEpoch = this.futuEpoch;
-                const bars = await getFutuBars(path => this.futuRequest(path), name, resolution, periodParams, session,
-                    () => this.assertHistoryCurrent(epoch, futuEpoch), overlay.enabled);
-                this.seedLatest(name, session, resolution, bars);
-                onResult(bars, { noData: bars.length === 0 });
-                return;
+                if (overlaySession && !overlay.enabled) throw new Error('夜盘行情未启用');
+                if (session !== 'regular' && !minutes) throw new Error('扩展时段仅支持分钟 K 线');
+                bars = await getFutuBars(futuRequest, name, resolution, periodParams, session, assertCurrent, overlay.enabled);
+            } else {
+                if (!overlay.enabled || !equity || !minutes) return [];
+                bars = session === EQUITY_24H_SESSION
+                    ? await get24HourBars(request, futuRequest, name, resolution, periodParams, assertCurrent)
+                    : await getFutuNightBars(futuRequest, name, resolution, periodParams.from, periodParams.to, assertCurrent);
+                assertCurrent();
             }
-            if (session === 'night' || session === EQUITY_24H_SESSION) {
-                const overlay = await this.ensureFutuOverlay();
-                const equity = this.identifyAssetType(name) === 'EQUITIES';
-                if (!overlay.enabled || !equity || !NIGHT_RESOLUTIONS.has(resolution)) {
-                    onResult([], { noData: true });
-                    return;
-                }
-                const bars = session === EQUITY_24H_SESSION
-                    ? await this.get24HourBars(name, resolution, periodParams, epoch, this.futuEpoch)
-                    : await this.getFutuNightBars(name, resolution, from, to, epoch, this.futuEpoch);
-                this.seedLatest(name, session, resolution, bars);
-                onResult(bars, { noData: bars.length === 0 });
-                return;
-            }
-            const bars = await this.getSchwabBars(name, resolution, periodParams, epoch, session !== 'regular');
-            this.seedLatest(name, session, resolution, bars);
-            onResult(bars, { noData: bars.length === 0 });
+        } else {
+            bars = await getSchwabBars(request, name, resolution, periodParams, session !== 'regular', () => {
+                if (this.destroyed || epoch !== this.streamEpoch) throw new Error('行情连接已变更，请重新读取历史数据');
+            });
+        }
+        signal?.throwIfAborted();
+        this.seedLatest(name, session, resolution, bars);
+        return bars;
+    }
+
+    async getBars(symbolInfo, resolution, periodParams, onResult, onError) {
+        try {
+            const bars = await this.readBars(symbolInfo, resolution, periodParams);
+            if (!this.destroyed) onResult(bars, { noData: bars.length === 0 });
         } catch (err) {
-            if (!this.destroyed && typeof onError === "function") onError(String(err?.message || err));
+            if (!this.destroyed) onError?.(String(err?.message || err));
         }
     }
 
@@ -410,22 +409,6 @@ export default class Datafeed {
         if (this.destroyed || epoch !== this.streamEpoch || futuEpoch !== this.futuEpoch) {
             throw new Error('行情连接已变更，请重新读取历史数据');
         }
-    }
-
-    async getFutuNightBars(name, resolution, from, to, epoch, futuEpoch, requireCompleteHistory = false) {
-        return getFutuNightBars(path => this.futuRequest(path), name, resolution, from, to,
-            () => this.assertHistoryCurrent(epoch, futuEpoch), { requireCompleteHistory });
-    }
-
-    async get24HourBars(name, resolution, periodParams, epoch, futuEpoch) {
-        return get24HourBars(path => this.request(path), path => this.futuRequest(path), name, resolution, periodParams,
-            () => this.assertHistoryCurrent(epoch, futuEpoch));
-    }
-
-    async getSchwabBars(name, resolution, periodParams, epoch, extended) {
-        return getSchwabBars(path => this.request(path), name, resolution, periodParams, extended, () => {
-            if (this.destroyed || epoch !== this.streamEpoch) throw new Error('行情连接已变更，请重新读取历史数据');
-        });
     }
 
     subscribeBars(symbolInfo, resolution, onTick, listenerGuid, onReset) {

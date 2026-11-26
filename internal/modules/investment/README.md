@@ -15,18 +15,16 @@
 | 总览快照、行情与提醒 | `overview.go` |
 | 持仓与订单读取 | `portfolio.go` |
 | 图表与交易偏好 | `preferences.go` |
-| 行情会话 | `session.go` |
 | AI 工具 | `tools.go` |
 | Futu 配置与地址校验、主行情查询与 HTTP 入口 | `futu.go`、`futu_marketdata.go`、`futu_http.go` |
 | Futu 连接与推送、订阅租约、历史查询与缓存 | `futu_gateway.go`、`futu_subscriptions.go`、`futu_history.go` |
 | OpenD 传输协议、行情请求与解码 | `futu_opend.go`、`futu_quotes.go` |
 | OpenD 安装、进程与登录配置 | `futu_install.go`、`futu_service.go`、`futu_process_*.go`、`futu_login.go` |
-| 夜盘开关、终端资源构建入口与图表库代理 | `overnight.go`、`chart.go`、`chart_assets_dev.go`、`chart_assets_prod.go`、`chart_cache.go`、`chart_warm.go` |
-| 当前 TV 详情面板夜盘字段兼容修复 | `chart_compat.go`、`chart/tv-quotes-compat.json` |
+| 夜盘开关与终端入口路由 | `overnight.go`、`chart.go` |
 | 工作台自选表持久化、编辑版本检查 | `watchlists.go` |
 | 模块内共享的路径、时间及随机值辅助函数 | `helpers.go` |
 
-根 `Module` 持有共享富途网关、图表代理及用户连接映射；每个用户的子 `Module` 独立持有 Schwab `tokenMu`、OAuth 状态查询、Streamer、交易日历及总览缓存。HTTP 和 AI 工具入口从可信 `contracts.Principal` 选择连接；个人业务缺少身份时拒绝访问。后台任务通过 `UserDirectory` 枚举有效用户，最多同时处理四个用户。`RevokeUser` 关闭该用户的 Schwab 与富途下游连接并取消资产采集，不重置共享 OpenD。
+根 `Module` 持有共享富途网关及用户连接映射；每个用户的子 `Module` 独立持有 Schwab `tokenMu`、OAuth 状态查询、Streamer、交易日历及总览缓存。HTTP 和 AI 工具入口从可信 `contracts.Principal` 选择连接；个人业务缺少身份时拒绝访问。后台任务通过 `UserDirectory` 枚举有效用户，最多同时处理四个用户。`RevokeUser` 关闭该用户的 Schwab 与富途下游连接并取消资产采集，不重置共享 OpenD。
 
 ## 数据与权限
 

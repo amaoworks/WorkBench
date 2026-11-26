@@ -170,3 +170,14 @@ test('a non-JSON proxy error page keeps its HTTP status in the save error', asyn
     await preferences.flush();
     assert.equal(f.reports.at(-1).message, '无法保存投资设置（HTTP 500），请重试。');
 });
+
+test('discard drops queued preference writes so leave does not transmit them', async () => {
+    const f = fixture();
+    const store = await loadPreferences(f.options);
+    const before = f.calls.length;
+    store.set('account', 'acc-2');
+    store.discard();
+    store.leave();
+    await store.flush();
+    assert.equal(f.calls.length, before);
+});

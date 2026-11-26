@@ -121,7 +121,7 @@ func TestInvestmentCredentialsSurviveDisableAndRestart(t *testing.T) {
 	if got := request(t, a.Handler(), "PUT", "/api/modules/investment/enabled", []byte(`{"enabled":false}`), token, cookies); got.Code != 200 {
 		t.Fatal(got.Body.String())
 	}
-	for _, route := range []string{"/api/modules/investment/schwab", "/investment/terminal", "/charting_library/charting_library.esm.js"} {
+	for _, route := range []string{"/api/modules/investment/schwab", "/investment/terminal"} {
 		if got := request(t, a.Handler(), "GET", route, nil, "", cookies); got.Code != 503 {
 			t.Fatalf("disabled route %s: %d", route, got.Code)
 		}

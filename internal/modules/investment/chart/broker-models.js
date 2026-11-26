@@ -34,6 +34,7 @@ export function buildOrder(order, original) {
     if (session !== 'NORMAL' && (type !== 'LIMIT' || assetType !== 'EQUITY' || !['DAY', 'GOOD_TILL_CANCEL'].includes(duration))) {
         throw new Error('盘前、盘后和延长时段仅支持当天有效或取消前有效的股票限价单');
     }
+    if (type !== 'LIMIT' && ['FILL_OR_KILL', 'IMMEDIATE_OR_CANCEL'].includes(duration)) throw new Error('FOK/IOC 仅支持限价单');
     if (['STOP', 'STOP_LIMIT'].includes(type) && !['DAY', 'GOOD_TILL_CANCEL'].includes(duration)) throw new Error('止损单仅支持 DAY/GTC');
     if (order.stopLoss != null || order.takeProfit != null) throw new Error('当前不支持附加止盈止损订单');
     let instruction = originalLeg?.instruction;

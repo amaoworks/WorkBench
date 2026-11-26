@@ -100,7 +100,6 @@ Workbench 前端使用统一的页面结构、状态反馈和交互组件。业�
 - 悬停：可点击的卡片（`a.ui-card`、`.ui-card[data-interactive]`、总览磁贴）和列表行（`.hover-rows` 的子项、通知行、资讯行）悬停时整块填充 `--soft`，只在支持悬停的设备上生效；悬停不能是发现操作的唯一途径。
 - 状态统一：`.chip` 默认使用 `--chip` 填充，悬停加深；选中时添加 `.is-active` 使用 `--cta`，并通过 `aria-pressed`、`aria-selected` 或 `aria-current` 表达状态。按下时轻微加深，禁用时降低对比度并阻止操作，键盘焦点为 2px `--brand` 轮廓。`Button` 的悬停在变体中定义；按下态、`aria-pressed="true"` 的选中态（图标按钮除外）在 `styles.css` 中统一。没有可执行内容的批量操作（如没有未读时的「全部已读」）禁用并给出 `title` 说明。
 - `Select` 容器最小宽度为 `min(100%, 9.5rem)`，触发器填满容器，较长选项使用省略号。
-- TradingView 终端内部配色由 `internal/modules/investment/chart/theme.js` 和 `custom.css` 单独维护，外壳样式不覆盖终端内部。
 - 自定义类名按职责添加前缀：应用外壳使用 `workspace-`，表单控件使用 `studio-`，业务模块使用 `<module_id>-`。
 - 不复制共享组件的结构和样式；需要新的通用行为时扩展 `components/ui/`。
 
@@ -119,4 +118,4 @@ Workbench 前端使用统一的页面结构、状态反馈和交互组件。业�
 - TypeScript 类型完整，不使用 `any`，不为共享组件引入重复实现或兼容层。
 - JSX 单行不超过 160 个字符，超出时拆行或提取组件。
 - 共享 `api` 的响应为 `unknown`；读取 JSON 字段前使用 `apiValidated` 或生产 Zod schema 校验。
-- 页面交互变更验证桌面、360px 窄屏、浅色和深色主题。涉及键盘、触屏或焦点恢复时补充对应浏览器回归。
+- 页面交互变更按需验证桌面、360px 窄屏与浅色/深色主题；不为常规交互额外编写脆弱的 SSR 文案断言或一次性浏览器回归脚本。

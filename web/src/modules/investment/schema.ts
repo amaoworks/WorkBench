@@ -146,3 +146,41 @@ export const netWorthHistorySchema = z.object({
   account: z.string().optional(), accounts: z.array(z.string()), accountLabels: z.record(z.string(), z.string()),
   points: z.array(netWorthPointSchema), updatedAt: z.string().optional(),
 });
+
+export const previewSymbolSchema = z.object({
+  symbol: z.string().min(1), description: z.string(), exchange: z.string(), type: z.string(),
+});
+export const previewQuoteSchema = z.object({
+  s: z.enum(["ok", "error"]), n: z.string(), v: z.object({
+    lp: z.number().nullish(), ch: z.number().nullish(), chp: z.number().nullish(),
+    open_price: z.number().nullish(), high_price: z.number().nullish(), low_price: z.number().nullish(),
+    prev_close_price: z.number().nullish(), volume: z.number().nullish(),
+    bid: z.number().nullish(), ask: z.number().nullish(),
+    rtc: z.number().nullish(), rch: z.number().nullish(), rchp: z.number().nullish(), rtc_time: z.number().nullish(),
+    ntc: z.number().nullish(), nch: z.number().nullish(), nchp: z.number().nullish(), ntc_time: z.number().nullish(),
+    cs: z.string().optional(), description: z.string().optional(), exchange: z.string().optional(),
+  }),
+});
+
+export const chartSymbolCodePattern = /^[A-Z0-9$/.][A-Z0-9$./ _-]{0,199}$/;
+export function chartSymbolCode(symbol: string) {
+  if (symbol.startsWith("###")) return "";
+  const code = symbol.split(":").at(-1)?.trim().toUpperCase() ?? "";
+  return chartSymbolCodePattern.test(code) ? code : "";
+}
+
+export const chartSelectionSchema = z.object({
+  symbol: z.string().trim().min(1).max(200),
+  resolution: z.enum(["1", "5", "15", "30", "1D", "1W", "1M"]),
+  session: z.enum(["regular", "extended", "night", "equity24h"]),
+});
+
+export const watchlistsStateSchema = z.object({
+  lists: z.array(z.object({ id: z.string().min(1), title: z.string().min(1), symbols: z.array(z.string().min(1)) })),
+  activeId: z.string(),
+}).refine(({ lists, activeId }) => lists.length ? lists.some(list => list.id === activeId) : activeId === "");
+
+export type PreviewSymbol = z.infer<typeof previewSymbolSchema>;
+export type PreviewQuote = z.infer<typeof previewQuoteSchema>;
+export type ChartSelection = z.infer<typeof chartSelectionSchema>;
+export type WatchlistsState = z.infer<typeof watchlistsStateSchema>;

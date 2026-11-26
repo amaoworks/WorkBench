@@ -9,6 +9,7 @@ import { Badge } from "../../components/ui/Badge";
 import { cn } from "../../shared/cn";
 import { formatDateTime, formatUSD } from "../../shared/format";
 import { BrokerGate } from "./BrokerGate";
+import { orderInstructions as INSTRUCTION_LABEL, orderStatusLabels as STATUS_LABEL, orderTypeLabels as TYPE_LABEL } from "./orderLabels";
 import { useOrders } from "./queries";
 
 const RANGES = [
@@ -25,16 +26,6 @@ const STATUSES = [
   { id: "canceled", label: "已撤销" },
 ] as const;
 
-const STATUS_LABEL: Record<string, string> = {
-  FILLED: "已成交", WORKING: "进行中", QUEUED: "排队中", ACCEPTED: "已受理", PENDING_ACTIVATION: "待激活", NEW: "新订单",
-  CANCELED: "已撤销", REJECTED: "已拒绝", EXPIRED: "已过期", REPLACED: "已改单", PENDING_CANCEL: "撤单中", PENDING_REPLACE: "改单中",
-  AWAITING_PARENT_ORDER: "等待母单", AWAITING_CONDITION: "等待条件", AWAITING_STOP_CONDITION: "等待触发", AWAITING_MANUAL_REVIEW: "人工审核",
-};
-const INSTRUCTION_LABEL: Record<string, string> = {
-  BUY: "买入", SELL: "卖出", BUY_TO_COVER: "买入平仓", SELL_SHORT: "卖空", BUY_TO_OPEN: "买入开仓", BUY_TO_CLOSE: "买入平仓",
-  SELL_TO_OPEN: "卖出开仓", SELL_TO_CLOSE: "卖出平仓",
-};
-const TYPE_LABEL: Record<string, string> = { MARKET: "市价", LIMIT: "限价", STOP: "止损", STOP_LIMIT: "止损限价", TRAILING_STOP: "追踪止损", MARKET_ON_CLOSE: "收盘市价", LIMIT_ON_CLOSE: "收盘限价", NET_DEBIT: "净借", NET_CREDIT: "净贷", NET_ZERO: "净零" };
 const DURATION_LABEL: Record<string, string> = { DAY: "当日", GOOD_TILL_CANCEL: "撤销前有效", FILL_OR_KILL: "全额即时", IMMEDIATE_OR_CANCEL: "即时或撤销", END_OF_WEEK: "本周", END_OF_MONTH: "本月", NEXT_END_OF_MONTH: "下月底" };
 
 const statusTone = (group: string) => (group === "filled" ? "info" : group === "working" ? "info" : group === "canceled" ? "neutral" : "warning");

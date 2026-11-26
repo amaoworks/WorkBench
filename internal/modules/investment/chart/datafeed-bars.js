@@ -50,10 +50,15 @@ export async function getFutuNightBars(request, name, resolution, from, to, asse
     const data = await response.json();
     assertCurrent();
     if (!Array.isArray(data.candles)) throw new Error('夜盘历史数据格式无效');
-    return data.candles.map((item) => ({
-        time: Number(item.time), open: Number(item.open), high: Number(item.high),
-        low: Number(item.low), close: Number(item.close), volume: Number(item.volume),
-    })).filter((bar) => Object.values(bar).every(Number.isFinite));
+    const unique = new Map();
+    for (const item of data.candles) {
+        const bar = {
+            time: Number(item.time), open: Number(item.open), high: Number(item.high),
+            low: Number(item.low), close: Number(item.close), volume: Number(item.volume),
+        };
+        if (Object.values(bar).every(Number.isFinite)) unique.set(bar.time, bar);
+    }
+    return [...unique.values()].sort((a, b) => a.time - b.time);
 }
 
 export async function get24HourBars(request, futuRequest, name, resolution, periodParams, assertCurrent) {

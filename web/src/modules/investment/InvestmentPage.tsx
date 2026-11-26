@@ -9,6 +9,7 @@ import { refreshSchwabToken, useMarketDataStatus, useRefreshInvestment, useSchwa
 import { SCHWAB_LOGIN_PATH } from "./schwabLogin";
 import { useIsAdmin } from "../../shared/auth";
 import { moduleQueryKey } from "../../shared/queryKeys";
+import { chartSymbolCode } from "./schema";
 
 export default function InvestmentPage() {
   const [searchParams] = useSearchParams();
@@ -36,8 +37,7 @@ function InvestmentChart() {
     onSettled: refresh,
   });
   const [searchParams] = useSearchParams();
-  const requestedSymbol = searchParams.get("symbol")?.trim().toUpperCase() ?? "";
-  const symbol = /^[A-Z$/][A-Z0-9./-]{0,14}$/.test(requestedSymbol) ? requestedSymbol : undefined;
+  const symbol = chartSymbolCode(searchParams.get("symbol") ?? "") || undefined;
   const theme = useContext(ThemeContext);
 
   const login = schwab.data?.configured && (
@@ -120,7 +120,8 @@ function InvestmentChart() {
             </Notice>
           </div>
         )}
-        {(provider === "schwab" || provider === "futu") && <InvestmentTerminal key={provider} theme={theme} symbol={symbol} />}
+        {(provider === "schwab" || provider === "futu") && <InvestmentTerminal key={JSON.stringify([provider, symbol])}
+          theme={theme} symbol={symbol} />}
         {provider === "futu" && reauthorizationRequired && (
           <div className="investment-banner">
             <Notice tone="warning" title="Schwab 授权已失效" action={
@@ -146,7 +147,11 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
   const client = useQueryClient();
   const themeRef = useRef(theme);
   // Keep the chart document and its selected symbol/interval across theme changes.
-  const [src] = useState(() => `/investment/terminal?theme=${theme}${symbol ? `&symbol=${encodeURIComponent(symbol)}` : ""}`);
+  const [src] = useState(() => {
+    const params = new URLSearchParams({ theme });
+    if (symbol) params.set("symbol", symbol);
+    return "/investment/terminal?" + params;
+  });
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<TerminalLoad>("loading");
   const heardFromTerminal = useRef(false);

@@ -91,7 +91,6 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 
 - 页面已有窄屏布局，终端使用 TradingView 的触屏自适应界面。
 - Schwab 和 Futu 行情连接根据当前页面生成绝对 `ws://` / `wss://` 地址，保留域名与端口，避免旧版 Safari/WebView 不接受相对 WebSocket 地址而在创建图表前中断。
-- 浏览器回归包含真实图表的手机模拟模式，见[脚本说明](../../scripts/README.md#投资账户管理器)。
 
 - 内部图表启用 TradingView 官方的 `iframe_loading_same_origin`，通过同源代理 `/charting_library/sameorigin.html` 创建子页面，避免依赖 `blob:` iframe 导航。
 - 加载提示保留到图表 `chartReady()` 完成，行情 WebSocket 就绪不会提前隐藏它。
@@ -165,7 +164,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 - 当前 TV 的 `symbol-details.a7454a82deebf6dcbfda.js` 在详情状态中遗漏四个夜盘报价字段。
 - 库代理按 `chart/tv-quotes-compat.json` 对这一已确认分包补齐字段，未知分包保持原样；不改面板布局。
 - 终端采用 `quotes-v2/` 库路径刷新浏览器已有分包，服务端仍复用原始上游资源缓存并兼容 `quotes-v1/` 请求。
-- 库升级时用真实 TV 回归确认分包和兼容修复，回归脚本遇到未验证的详情分包会报错。
+- 库升级时需确认详情分包哈希与兼容补丁是否仍然匹配。
 
 - 自选表自动保存到工作台数据库。
 - 新增、删除、重命名、标的顺序、分组和当前选中的列表，在刷新、重启工作台或另一台设备打开时恢复。
@@ -205,7 +204,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 
 - 内嵌终端脚本用内容 ETag 校验缓存，未变化时返回 304，程序升级后会返回新脚本；终端 HTML 保持 `no-store`。
 - 行情的买入/卖出价还提供给图例区快捷下单按钮和侧栏「详情」面板；详情面板大号价格下方的 bid/ask 行与 K 线重复，由 `custom.css`（经 `custom_css_url` 注入）单独隐藏，报价数据本身保留。
-- 该规则依赖 TradingView 语义类名的构建哈希，库升级后若失效应从 symbol-details 分包重新提取；`investment-terminal.e2e.cjs` 用真实库校验该行已被隐藏且其余面板内容仍在。
+- 该规则依赖 TradingView 语义类名的构建哈希，库升级后若失效应从 symbol-details 分包重新提取。
 - 数据源就绪回调在下一个任务中执行，遵循 [TradingView 异步回调约定](https://www.tradingview.com/charting-library-docs/latest/connecting_data/Datafeed-API/#asynchronous-callbacks)，无需固定等待一秒。
 - 图表就绪后先显示图表，再异步恢复自选表。
 - 标的解析和夜盘开关读取 `/api/modules/investment/overnight` 的本地配置，主行情源读取 `/api/modules/investment/market-data`；这些读取不等待后台富途设置页的 OpenD 连接、订阅额度和历史额度检查。
@@ -221,7 +220,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 |---|---|---|
 | GET | `/api/modules/investment/market-data` | 当前用户的主行情源及脱敏路由状态，不检查上游行情权限 |
 | GET/PUT | `/api/modules/investment/watchlists` | 工作台自选表读取/保存（需要编辑版本、会话和序号） |
-| GET/PUT | `/api/modules/investment/preferences` | 投资偏好读取/按项保存；`chart`、`layout`、`account`、`view` 和 `tv:` 设置键，保存需要编辑版本、会话和序号 |
+| GET/PUT | `/api/modules/investment/preferences` | 按项保存投资偏好，保存需要编辑版本、会话和序号。GET 可按名称读取 `account`、`layout` 或 `lwc:layout` |
 | GET | `/api/modules/investment/schwab` | 应用配置、连接状态、`reauthorizationRequired` 及最近错误 |
 | PUT | `/api/modules/investment/schwab` | 管理员保存 `appKey`、`appSecret`、`callbackUrl` |
 | POST | `/api/modules/investment/schwab/disconnect` | 清除本人的令牌和连接 |
@@ -242,14 +241,33 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 | GET | `/api/modules/investment/futu/kline` | `symbol`、`resolution`、`from/to`（Unix 秒）及 `session=regular/extended/premarket/postmarket/night/equity24h`；未传 session 保留夜盘含义。主模式历史失败返回错误；旧夜盘可用 `requireHistory=true` 要求完整回补 |
 | GET | `/api/modules/investment/futu/quote/ws` | 默认夜盘，`?mode=main` 为主行情。夜盘关闭只阻止默认模式；`ready` 含 `owner` 与 `generation`，54 秒 ping / 60 秒读取超时，断开回收本连接引用 |
 | POST | `/api/modules/investment/futu/quote/ws/command` | 行情 ADD/UNSUB；`resolution` 为空时只订阅 BASIC 报价，否则订阅指定 K 线及 BASIC；浏览器等待 `ready` 后必传 `owner` 与 `generation`，缺 `owner` 返回 409（升级前已打开的终端需刷新页面加载新协议，不再允许匿名引用），缺或旧 `generation`、旧 `owner` 返回 `applied:false` 和当前代次 |
-| GET | `/investment/terminal`、`/investment/terminal/*` | 终端 HTML 与适配器 |
-| GET/HEAD | `/charting_library/*` | 图表库静态文件代理 |
+| GET | `/investment/terminal` | Lightweight Charts 投资终端入口（由 `webui` 提供，禁止直接访问 `investment-preview.html`） |
 
 导航 pageKey 为 `investment.overview`。总览卡片为 `investment.snapshot`（资产快照）、`investment.quotes`（持仓与自选行情）和 `investment.alerts`（提醒与异动），分别读取 `/api/modules/investment/overview/snapshot`、`overview/quotes`、`overview/alerts`。未绑定或授权失效且富途可用时，行情卡只读取本人的自选列表并显示富途行情及 `provider`；资产快照、持仓、订单和净值仍依赖本人 Schwab 授权，不会因富途行情可用而显示为已连接。
 
+### Lightweight Charts 终端
+
+网页 `/investment` 和同域 WebView `/investment/terminal` 统一使用基于 Lightweight Charts 构建的终端（原生端换票后直接打开该入口），`symbol` 参数可指定标的。
+
+终端提供单图 K 线、成交量、周期与时段切换、加载更早 K 线和断线回补。图表、报价详情与自选共用 Schwab／富途行情和订阅接口。Schwab 沿用标的代码搜索，富途按完整美股或 ETF 代码查询。报价缺失时显示「—」。图表库随 Workbench 构建。
+
+标的、周期、时段和自选保存在工作台数据库，刷新、重启或换浏览器后恢复。URL 标的优先用于本次打开。不可用的夜盘或全天时段显示为常规。自选可新建、重命名和删除列表，保留列表 ID、当前列表、分组、标的顺序和空列表。出现版本冲突时，本页保留草稿，可对发生冲突的项目单独加载工作台版本。
+
+「指标与画线」支持收盘价简单移动平均线、RSI、MACD，以及水平线、趋势线和斐波那契回撤。指标跟随当前图表。水平线按标的显示；趋势线和斐波那契回撤按标的和周期显示，锚点所在 K 线加载后绘制。编辑和删除自动保存到个人 `lwc:layout`。
+
+「导入旧布局」按需读取历史上保存的个人 `layout` 快照并列出可导入对象和跳过原因。确认前会再次检查快照版本，版本变化后须重新确认。导入第一张图中可识别的指标和画线，保留指标核心参数及可识别的样式，斐波那契回撤使用内置比例。已有对象或导入记录时禁用确认。旧布局保留原始内容及版本。
+
+#### Schwab 交易
+
+Schwab 授权有效的用户可展开「交易」，切换账户并查看持仓、当前订单、历史订单和当前标的成交。打开「成交」时，已加载的对应 K 线显示成交标记。交易账户沿用服务端 `account` 偏好。账户事件和重连后从 Schwab 刷新，另有 15 秒轮询。富途行情模式下隐藏交易面板。
+
+股票和股票期权单腿订单支持市价、限价、止损及止损限价。提交前核对账户、标的、方向、数量、价格、有效期及交易时段。交易时段与图表行情时段独立。改单保留原方向和有效期，提交时复核原单。部分成交和复杂订单的修改由 Schwab 处理。撤单提交后显示券商回读的状态。
+
+下单、改单和撤单共用 Go Schwab 代理的用户身份、CSRF、账户归属和交易审计。网络异常、HTTP 408 或 5xx 时显示结果尚未确认，需在原账户核对。已受理的交易与后续回读错误独立显示。
+
 ### 持仓与订单子页面
 
-前端 `investment.module.ts` 通过 `subpages` 注册了三个页面，入口在顶部导航「投资」的下拉菜单中，菜单项包括 图表（`/investment`）、价格监控（`/investment/monitor`）、持仓、订单。TradingView 终端内部结构没有改动。
+前端 `investment.module.ts` 通过 `subpages` 注册了三个页面，入口在顶部导航「投资」的下拉菜单中，菜单项包括 图表（`/investment`）、价格监控（`/investment/monitor`）、持仓、订单。
 
 - `/investment/monitor`（`MonitorPage`）：价格监控规则与触发记录；`/investment?tab=monitor` 重定向到这里，站内通知的 `actionRoute` 仍可使用旧地址。
 
@@ -265,12 +283,12 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 
 启动、重新启用业务及每个工作日美东时间 16:15 采集账户净值、现金、持仓市值和当日盈亏，同一账户同一天覆盖更新。仅保存字段完整的账户，部分账户缺值时保留其他账户记录并报告失败。数据存放于 `investment_networth_snapshots`，当前授权可见账户由 `investment_networth_account_scopes` 限定。切换授权后保留历史存储，并按新授权账户范围读取。
 
-曲线在缺记录或账户集合变化时断开，避免将账户范围变动显示为投资收益。每日明细提供对应日期、账户数与净值；尚无记录时显示空态。浏览器回归见[脚本说明](../../scripts/README.md#前端改版回归)。
+曲线在缺记录或账户集合变化时断开，避免将账户范围变动显示为投资收益。每日明细提供对应日期、账户数与净值；尚无记录时显示空态。
 
 ## 后续计划
 
 - 新窗口打开、页面铺满（隐藏工作台导航）、浏览器全屏等图表窗口操作后续再做；恢复时沿用服务端 `view` 偏好（`expanded`）记住页面铺满，入口位置另定，不遮挡 TradingView 工具栏和时间轴。
-- 首屏加载待评估：合并首屏所需的账户摘要读取；预取首个标的的报价与 K 线；订单跨页缓存（按授权代次、账户和范围隔离并失效，首屏未完成订单覆盖全部非终态，`fromEnteredTime` 按下单时间）；服务端记录 `/investment/terminal` 相关接口耗时，便于与 `investment-startup.e2e.cjs` 的浏览器耗时对照；Schwab 订单代理加短时缓存（数秒至十几秒，按授权代次、账户和查询参数隔离，账户活动时失效），并由服务端按非终态状态汇总未完成订单，减少终端启动和补读的请求耗时。
+- 首屏加载待评估：合并首屏所需的账户摘要读取；预取首个标的的报价与 K 线；订单跨页缓存（按授权代次、账户和范围隔离并失效，首屏未完成订单覆盖全部非终态，`fromEnteredTime` 按下单时间）；Schwab 订单代理加短时缓存（数秒至十几秒，按授权代次、账户和查询参数隔离，账户活动时失效），并由服务端按非终态状态汇总未完成订单，减少终端启动和补读的请求耗时。
 
 ## 数据、验证与参考
 
@@ -278,8 +296,6 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 
 React 投资页目前不读取偏好的 `view` 项（接口与 schema 保留，供后续页面铺满使用）；图表选择、账户和 TradingView 设置由终端各自校验。删除偏好后的空值保留版本号，后续保存仍参与版本冲突检查。
 
-Go 测试覆盖配置、OAuth、代理、连接确认、断线恢复和配置变更竞态；Node 测试直接导入终端 JS，覆盖交易语义、未确认的交易结果、真实持仓、订单时间分段、跨账户异步响应、订阅重放及历史/实时 K 线衔接。`./scripts/test.sh` 执行 sqlc 漂移检查、Go 测试、React/终端 JS lint、Node 测试与生产构建。`scripts/investment-market-data.e2e.cjs` 使用真实终端与 Datafeed、本地行情/推送夹具和最小图表控件替身验证双源切换及只读边界，不代表真实 TradingView 渲染或券商权限验收。模拟服务验证不替代真实券商端到端验收。
-
-实际 TradingView 库的浏览器回归使用虚构的 Schwab 响应，覆盖初始化时序、持仓与订单列渲染、标的跳转、账户切换和重连，以及下单面板的有效期/交易时段名称、可选值和已有订单回填；运行方式见[脚本说明](../../scripts/README.md#投资账户管理器)。终端资源嵌入 Go 程序，修改后需重新编译并启动调试进程才能生效。
+Go 测试覆盖配置、OAuth、代理、连接确认、断线恢复和配置变更竞态；Node 测试直接导入终端 JS，覆盖交易安全约束、历史/实时 K 线与时段合并、偏好与自选保存及身份隔离。`./scripts/test.sh` 执行 sqlc 漂移检查、Go 测试、React/终端 JS lint、Node 测试与生产构建；浏览器预览回归见[脚本说明](../../scripts/README.md#投资图表预览)。模拟服务验证不替代真实券商端到端验收。
 
 参考：[原始适配器 demo](https://github.com/invmy/schwab_API-tradingview_adapter)、[Cloudflare 代理](https://github.com/invmy/CF_schwab-API)、[Schwabdev](https://github.com/tylerebowers/Schwabdev)、[TradingView 账户切换契约](https://www.tradingview.com/charting-library-docs/latest/api/interfaces/Charting_Library.IBrokerConnectionAdapterHost/)。

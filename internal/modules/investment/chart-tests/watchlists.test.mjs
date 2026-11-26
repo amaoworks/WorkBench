@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bindWatchlists, loadWatchlists } from '../chart/watchlists.js';
+import { bindWatchlists, loadWatchlists, watchlistDrafts } from '../chart/watchlists.js';
 
 const local = { lists: [{ id: 'local', title: '本地自选', symbols: ['AAPL'] }], activeId: 'local' };
 const saved = { lists: [{ id: 'server', title: '长期关注', symbols: ['###科技', 'MSFT', 'AAPL'] }, { id: 'empty', title: '空表', symbols: [] }], activeId: 'empty' };
@@ -191,4 +191,18 @@ test('rejected edits keep their original revision for retry', async () => {
     assert.deepEqual(drafts.map(draft => draft.revision), [5, 5]);
     assert.deepEqual(drafts.map(draft => draft.sequence), [1, 2]);
     assert.equal(drafts[0].writer, drafts[1].writer);
+});
+
+test('watchlistDrafts saves direct state changes and discards unsent drafts on dispose', async () => {
+    const writes = [];
+    const drafts = watchlistDrafts({
+        initial: { revision: 2, state: local },
+        save: async (revision, state) => { writes.push({ revision, state }); return revision + 1; },
+    });
+    drafts.set(saved);
+    await drafts.flush();
+    assert.deepEqual(writes, [{ revision: 2, state: saved }]);
+    drafts.set(local);
+    drafts.dispose({ discard: true });
+    assert.equal(writes.length, 1);
 });

@@ -346,7 +346,7 @@ export function makeDevPlan(options, env = process.env, root = repoRoot) {
     if (!explicitInvalid) childEnv.WORKBENCH_ALLOWED_HOSTS = allowedHosts.join(",");
   }
   if (!flags.oneShot && !prod) {
-    childEnv.WORKBENCH_DEV_CHART_DIR = resolve(root, "internal/modules/investment/chart");
+    childEnv.WORKBENCH_DEV_WEB_DIR = resolve(root, "web");
     childEnv.WORKBENCH_DEV_BACKEND_URL = backendUrl;
     childEnv.WORKBENCH_DEV_PORT = String(options.webPort);
     childEnv.WORKBENCH_DEV_HOST = options.webHost;
@@ -720,7 +720,7 @@ async function main(argv = process.argv.slice(2), shellEnv = process.env) {
       command: env.GO_BIN || "go",
       args: ["build", ...goTagArgs, "-o", backendBinary, "./cmd/workbench"],
       cwd: repoRoot,
-      env: prod ? plan.env : { ...plan.env, WORKBENCH_DEV_CHART_DIR: resolve(repoRoot, "internal/modules/investment/chart") },
+      env: plan.env,
     };
     // go:embed reads internal/webui/dist at compile time, so the web build must finish first.
     const webBuild = {

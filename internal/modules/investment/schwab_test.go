@@ -586,48 +586,20 @@ func TestSchwabProxyInjectsBearerAndBlocksTraversal(t *testing.T) {
 	}
 }
 
-func TestChartingLibraryProxyStripsCookiesAndFrameOptions(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/charting_library/charting_library.esm.js" {
-			t.Errorf("path %s", r.URL.Path)
-		}
-		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
-			t.Errorf("leaked headers cookie=%q auth=%q", r.Header.Get("Cookie"), r.Header.Get("Authorization"))
-		}
-		w.Header().Set("X-Frame-Options", "sameorigin")
-		w.Header().Set("Content-Type", "text/javascript")
-		_, _ = io.WriteString(w, "export default 1;")
-	}))
-	defer upstream.Close()
+func TestServeTerminalDelegatesToConfiguredHandler(t *testing.T) {
 	module := openInvestmentModule(t)
-	module.tvOrigin = upstream.URL
-	module.tvProxy = newTVProxy(upstream.URL, "")
-	router := chi.NewRouter()
-	router.Get("/charting_library/*", module.proxyChartingLibrary)
-	got := httptest.NewRecorder()
-	req := testRequest(http.MethodGet, "/charting_library/charting_library.esm.js", nil)
-	req.Header.Set("Cookie", "workbench_session=secret")
-	req.Header.Set("Authorization", "Bearer nope")
-	router.ServeHTTP(got, req)
-	if got.Code != 200 || got.Body.String() != "export default 1;" {
-		t.Fatalf("tv proxy: %d %s", got.Code, got.Body.String())
+	missing := httptest.NewRecorder()
+	module.serveTerminal(missing, testRequest(http.MethodGet, "/investment/terminal", nil))
+	if missing.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured terminal: %d", missing.Code)
 	}
-	if got.Header().Get("X-Frame-Options") != "" {
-		t.Fatalf("frame options leaked: %s", got.Header().Get("X-Frame-Options"))
+	module.deps.Terminal = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `<div id="investment-preview"></div>`)
 	}
-}
-
-func TestTerminalAssetsAreEmbedded(t *testing.T) {
-	module := openInvestmentModule(t)
-	html := httptest.NewRecorder()
-	module.serveTerminal(html, testRequest(http.MethodGet, "/investment/terminal", nil))
-	if html.Code != 200 || !strings.Contains(html.Body.String(), "charting_library") || !strings.Contains(html.Body.String(), "datafeed.js") {
-		t.Fatalf("html: %d %s", html.Code, html.Body.String())
-	}
-	js := httptest.NewRecorder()
-	module.serveTerminal(js, testRequest(http.MethodGet, "/investment/terminal/datafeed.js", nil))
-	if js.Code != 200 || !strings.Contains(js.Body.String(), "export default class Datafeed") {
-		t.Fatalf("datafeed: %d", js.Code)
+	ok := httptest.NewRecorder()
+	module.serveTerminal(ok, testRequest(http.MethodGet, "/investment/terminal", nil))
+	if ok.Code != http.StatusOK || !strings.Contains(ok.Body.String(), "investment-preview") {
+		t.Fatalf("terminal: %d %s", ok.Code, ok.Body.String())
 	}
 }
 

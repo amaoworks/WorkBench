@@ -77,9 +77,53 @@ export async function bindWatchlists(widget, { initial, save, stage = () => {} }
         await nextTask();
     }
 
+    const drafts = watchlistDrafts({ initial: {
+        revision: initial.revision,
+        state: initial.state === null ? null : snapshot(api),
+    }, save, stage }, report);
+    let disposed = false, timer;
+    const capture = () => drafts.set(snapshot(api));
+    const changed = () => {
+        if (disposed) return;
+        clearTimeout(timer);
+        // The library emits list events before its async state update.
+        timer = setTimeout(() => { timer = undefined; capture(); void drafts.flush(); }, 0);
+    };
+    const captureDeferred = () => {
+        if (timer === undefined) return;
+        clearTimeout(timer);
+        timer = undefined;
+        return nextTask().then(() => { if (!disposed) capture(); });
+    };
+    const subscriptions = ['onListAdded', 'onListChanged', 'onListRemoved', 'onListRenamed', 'onActiveListChanged'].map(name => api[name]());
+    for (const event of subscriptions) event.subscribe(null, changed);
+    if (initial.state === null) changed();
+    return {
+        async flush() {
+            const deferred = captureDeferred();
+            if (deferred) await deferred;
+            await drafts.flush();
+        },
+        async retry() {
+            const deferred = captureDeferred();
+            if (deferred) await deferred;
+            await drafts.retry();
+        },
+        dispose({ discard = false } = {}) {
+            if (disposed) return;
+            clearTimeout(timer);
+            if (!discard) capture();
+            disposed = true;
+            for (const event of subscriptions) event.unsubscribe(null, changed);
+            drafts.dispose({ discard });
+        },
+    };
+}
+
+export function watchlistDrafts({ initial, save, stage = () => {} }, report = () => {}) {
     let revision = initial.revision;
-    let acknowledged = initial.state === null ? '' : JSON.stringify(snapshot(api));
-    let pending = null, running = null, failed = false, conflict = false, disposed = false, timer;
+    let acknowledged = initial.state === null ? '' : JSON.stringify(initial.state);
+    let pending = null, running = null, failed = false, conflict = false, disposed = false;
     const show = error => { if (!disposed) report(error); };
     const sendPending = () => {
         if (running) return running;
@@ -103,44 +147,25 @@ export async function bindWatchlists(widget, { initial, save, stage = () => {} }
         })().finally(() => { running = null; });
         return running;
     };
-    const capture = () => {
-        const state = snapshot(api);
-        // While a save is in flight, even returning to the old state needs a
-        // follow-up write so that the in-flight edit cannot win afterwards.
-        pending = running || failed || JSON.stringify(state) !== acknowledged ? state : null;
-        if (pending) stage(pending);
-    };
-    const changed = () => {
-        if (disposed) return;
-        clearTimeout(timer);
-        // The library emits list events before its async state update. Capture
-        // on the next task, including additions/removals of an inactive list.
-        timer = setTimeout(() => { timer = undefined; capture(); void sendPending(); }, 0);
-    };
-    const flush = async () => {
-        if (timer !== undefined) {
-            clearTimeout(timer);
-            timer = undefined;
-            await nextTask();
-            if (!disposed) capture();
-        }
-        await sendPending();
-    };
-    const subscriptions = ['onListAdded', 'onListChanged', 'onListRemoved', 'onListRenamed', 'onActiveListChanged'].map(name => api[name]());
-    for (const event of subscriptions) event.subscribe(null, changed);
-    // Save the library's default lists only for an uninitialized workspace.
-    if (initial.state === null) changed();
     return {
-        flush,
-        retry() { if (!conflict) { failed = false; return flush(); } },
+        set(state) {
+            if (disposed) return;
+            // A change back to the acknowledged state still needs a write when
+            // another edit has already been sent.
+            pending = running || failed || JSON.stringify(state) !== acknowledged ? state : null;
+            if (pending) stage(pending);
+        },
+        flush: sendPending,
+        retry() {
+            if (conflict) return;
+            failed = false;
+            return sendPending();
+        },
         dispose({ discard = false } = {}) {
             if (disposed) return;
-            clearTimeout(timer);
-            if (!discard) capture();
             disposed = true;
-            for (const event of subscriptions) event.unsubscribe(null, changed);
-            // Send the newest snapshot independently of an older pending PUT.
-            // The backend's writer/sequence check makes overtaking safe.
+            // The backend's writer/sequence check lets the latest snapshot
+            // overtake an in-flight save when the document is leaving.
             if (!discard && pending && !conflict) void save(revision, pending).catch(() => {});
             pending = null;
         },

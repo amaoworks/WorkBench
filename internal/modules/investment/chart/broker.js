@@ -50,7 +50,8 @@ function accountLabel(accountNumber) {
 }
 
 export default class Broker {
-    constructor(host, { request = schwabFetch, events = window, pollInterval = 15000, historyDelay = HISTORY_DELAY_MS, preferredAccount = '', onAccountChanged = () => {}, startAfter } = {}) {
+    constructor(host, { request = schwabFetch, events = window, pollInterval = 15000, historyDelay = HISTORY_DELAY_MS,
+        preferredAccount = '', onAccountChanged = () => {}, onSnapshot, startAfter } = {}) {
         this.host = host;
         this.request = request;
         this.events = events;
@@ -58,6 +59,7 @@ export default class Broker {
         this._account = preferredAccount;
         this._preferredAccount = preferredAccount;
         this._onAccountChanged = onAccountChanged;
+        this._onSnapshot = onSnapshot;
         this._epoch = 0;
         this._connectionStatus = 2;
         this._orders = new Map();
@@ -104,6 +106,8 @@ export default class Broker {
         this._controller = new AbortController();
         this._orders.clear();
         this._rawOrders.clear();
+        this._snapshotPositions = undefined;
+        this._snapshotBalances = undefined;
         this._ordersSnapshot = undefined;
         this._ordersInflight = undefined;
         this._orderSignatures = undefined;
@@ -153,11 +157,12 @@ export default class Broker {
             throw new Error(`${action}失败 [HTTP ${response.status}]: ${body.slice(0, 300)}`);
         }
     }
-    async _context() {
+    async _context(expectedAccount) {
         let ready;
         do { ready = this._ready; await ready; } while (ready !== this._ready);
         if (this._destroyed) throw new Error('交易连接已关闭，交易不可用');
         if (!this._account) throw new Error('尚未连接交易账户');
+        if (expectedAccount !== undefined && this._account !== expectedAccount) throw new Error('账户已切换，请重新核对订单');
         return { account: this._account, epoch: this._epoch, signal: this._controller.signal };
     }
     _checkContext(context) {
@@ -217,6 +222,11 @@ export default class Broker {
         const equity = Number(bal.liquidationValue ?? bal.equity);
         const cash = Number(bal.cashBalance);
         const buyingPower = Number(bal.buyingPower);
+        if (this._onSnapshot) {
+            this._snapshotBalances = {
+                equity: bal.liquidationValue ?? bal.equity, cash: bal.cashBalance, buyingPower: bal.buyingPower,
+            };
+        }
         this._ensureSummary();
         if (Number.isFinite(equity)) {
             this._lastEquity = equity;
@@ -244,6 +254,23 @@ export default class Broker {
         if (this._poll || this._destroyed || !(this._pollInterval > 0)) return;
         this._poll = setInterval(() => this._scheduleRefresh(), this._pollInterval);
     }
+    refresh() {
+        this._scheduleRefresh();
+    }
+    _publishSnapshot() {
+        if (!this._onSnapshot || !this._snapshotPositions) return;
+        this._onSnapshot({
+            account: this._account, positions: this._snapshotPositions, balances: this._snapshotBalances,
+            orders: [...this._orders.values()].sort(byRecent).map(order => {
+                const raw = this._rawOrders.get(order.id);
+                return { ...order, rawStatus: raw.status, instruction: raw.orderLegCollection?.[0]?.instruction,
+                    rawType: raw.orderType, cancelable: raw.cancelable, editable: raw.editable,
+                    legs: (raw.orderLegCollection || []).map(leg => ({
+                        instruction: leg.instruction, symbol: leg.instrument?.symbol, quantity: leg.quantity,
+                    })) };
+            }),
+        });
+    }
     async _refresh(reuse = false) {
         const epoch = this._epoch;
         // A read already in flight started before this invalidation. Join it, then
@@ -265,6 +292,8 @@ export default class Broker {
                 this.host.orderUpdate(order);
             }
             positions.forEach(position => this.host.positionUpdate?.(position));
+            this._snapshotPositions = positions;
+            this._publishSnapshot();
             this._scheduleHistory();
             if (this._ordersGeneration !== joined && !this._refreshTimer) void this._refresh(false);
         } catch (error) {
@@ -430,6 +459,7 @@ export default class Broker {
                 for (const order of mapped) if (!this._orderSignatures?.has(order.id)) this._orderSignatures?.set(order.id, orderSignature(order));
                 if (this._ordersSnapshot?.epoch === context.epoch) this._ordersSnapshot = { ...this._ordersSnapshot, mapped };
                 this.host.ordersFullUpdate();
+                this._publishSnapshot();
             } catch (error) {
                 // The next poll retries. Report a failure once per connection.
                 if (entry.epoch === this._epoch && !this._destroyed && this._historyErrorEpoch !== entry.epoch) {
@@ -458,11 +488,12 @@ export default class Broker {
         this._checkContext(initialContext);
         return orders.filter(order => order.status !== WORKING);
     }
-    async executions(symbol) {
-        const context = await this._context();
+    async executions(symbol, account, signal) {
+        const context = await this._context(account);
+        const request = signal ? { ...context, signal: AbortSignal.any([context.signal, signal]) } : context;
         const now = Date.now();
         const params = new URLSearchParams({ startDate: new Date(now - YEAR_MS).toISOString(), endDate: new Date(now).toISOString(), types: 'TRADE', symbol });
-        const data = await this._json(context, `/transactions?${params}`);
+        const data = await this._json(request, `/transactions?${params}`);
         if (!Array.isArray(data)) throw new Error('Schwab 成交响应无效');
         return data.flatMap(transaction => (transaction.transferItems || []).filter(item => item.instrument?.assetType !== 'CURRENCY' && item.instrument?.symbol === symbol).map((item, index) => ({
             id: `${transaction.activityId}:${index}`, symbol, price: Number(item.price), side: item.amount > 0 ? 1 : -1,
@@ -476,9 +507,15 @@ export default class Broker {
         this._orders.set(order.id, order);
         this._orderSignatures?.set(order.id, orderSignature(order));
         this.host.orderUpdate(order);
+        this._publishSnapshot();
     }
-    async placeOrder(order) {
-        const context = await this._context();
+    async orderForReview(account, id, signal) {
+        const context = await this._context(account);
+        const request = signal ? { ...context, signal: AbortSignal.any([context.signal, signal]) } : context;
+        return this._json(request, `/orders/${encodeURIComponent(id)}`);
+    }
+    async placeOrder(order, account) {
+        const context = await this._context(account);
         const payload = buildOrder(order);
         const response = await this._response(context, '/orders', { method: 'POST', body: JSON.stringify(payload) }, '下单');
         const id = response.headers.get('Location')?.split('/').pop();
@@ -490,9 +527,10 @@ export default class Broker {
         this._scheduleRefresh();
         return id ? { orderId: id } : {};
     }
-    async modifyOrder(order) {
-        const context = await this._context();
+    async modifyOrder(order, account, checkOrder) {
+        const context = await this._context(account);
         const original = await this._json(context, `/orders/${encodeURIComponent(order.id)}`);
+        checkOrder?.(original);
         const payload = buildOrder(order, original);
         const response = await this._response(context, `/orders/${encodeURIComponent(order.id)}`, { method: 'PUT', body: JSON.stringify(payload) }, '修改订单');
         const id = response.headers.get('Location')?.split('/').pop();
@@ -501,12 +539,15 @@ export default class Broker {
             if (id) await this._orderUpdate(context, id);
         } catch (error) { this._notify(error); }
         this._scheduleRefresh();
+        return { orderId: id };
     }
-    async cancelOrder(orderId) {
-        const context = await this._context();
+    async cancelOrder(orderId, account, checkOrder) {
+        const context = await this._context(account);
+        if (checkOrder) checkOrder(await this._json(context, `/orders/${encodeURIComponent(orderId)}`));
         await this._response(context, `/orders/${encodeURIComponent(orderId)}`, { method: 'DELETE' }, '撤单');
         try { await this._orderUpdate(context, orderId); } catch (error) { this._notify(error); }
         this._scheduleRefresh();
+        return { orderId };
     }
     async chartContextMenuActions(context) { return this.host.defaultContextMenuActions(context); }
     async getOrderDialogOptions() {

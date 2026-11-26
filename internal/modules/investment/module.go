@@ -6,10 +6,8 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
 	"sync"
 	"time"
 
@@ -20,13 +18,7 @@ import (
 //go:embed migrations/*.sql migrations-postgres/*.sql
 var migrations embed.FS
 
-//go:embed chart/*
-var chartAssets embed.FS
-
-const (
-	defaultSchwabAPI = "https://api.schwabapi.com"
-	defaultTVOrigin  = "https://trading-terminal.tradingview-widget.com"
-)
+const defaultSchwabAPI = "https://api.schwabapi.com"
 
 type Dependencies struct {
 	DB                *sql.DB
@@ -38,7 +30,7 @@ type Dependencies struct {
 	FutuOpenDBinary   string
 	FutuOpenDAddress  string
 	FutuAllowNonLocal bool
-	ChartCacheDir     string
+	Terminal          http.HandlerFunc
 }
 
 type HTTPRoute struct {
@@ -54,13 +46,10 @@ type Module struct {
 	usersMu        sync.Mutex
 	users          map[string]*Module
 	appMu          sync.Mutex
-	terminalAssets fs.FS
 	queries        *investmentsqlc.Queries
 	now            func() time.Time
 	httpClient     *http.Client
 	schwabAPI      string
-	tvOrigin       string
-	tvProxy        *httputil.ReverseProxy
 	tokenMu        sync.Mutex
 	oauthMu        sync.Mutex
 	oauthSessions  map[string]mobileOAuthSession
@@ -83,20 +72,15 @@ func New(deps Dependencies) (*Module, error) {
 	if deps.DB == nil || deps.Notifications == nil || deps.Users == nil {
 		return nil, errors.New("investment database, notifications and user directory are required")
 	}
-	terminalAssets, err := terminalChartAssets()
-	if err != nil {
-		return nil, err
-	}
 	if deps.Logger == nil {
 		deps.Logger = slog.Default()
 	}
 	module := &Module{
-		deps:           deps,
-		users:          make(map[string]*Module),
-		terminalAssets: terminalAssets,
-		logger:         deps.Logger,
-		queries:        investmentsqlc.New(deps.DB),
-		now:            time.Now,
+		deps:    deps,
+		users:   make(map[string]*Module),
+		logger:  deps.Logger,
+		queries: investmentsqlc.New(deps.DB),
+		now:     time.Now,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -104,10 +88,8 @@ func New(deps Dependencies) (*Module, error) {
 			},
 		},
 		schwabAPI:     defaultSchwabAPI,
-		tvOrigin:      defaultTVOrigin,
 		oauthSessions: make(map[string]mobileOAuthSession),
 	}
-	module.tvProxy = newTVProxy(module.tvOrigin, deps.ChartCacheDir)
 	location, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		return nil, err
@@ -123,7 +105,6 @@ func New(deps Dependencies) (*Module, error) {
 	if _, _, err := module.futuConnection(); err != nil {
 		return nil, err
 	}
-	module.tvProxy.ErrorLog = slog.NewLogLogger(deps.Logger.Handler(), slog.LevelError)
 	if deps.FutuConfigDir == "" && deps.FutuRuntimeDir != "" {
 		module.opend = newOpenDService(deps.FutuRuntimeDir, deps.FutuOpenDBinary)
 	}
@@ -243,14 +224,10 @@ func (m *Module) PublicRoutes() []HTTPRoute {
 	return []HTTPRoute{{Method: http.MethodGet, Pattern: "/oauth/schwab", Handler: http.HandlerFunc(m.oauthCallback)}}
 }
 
-// AssetRoutes are same-origin chart pages and the TradingView library reverse proxy.
+// AssetRoutes serves the same-origin investment terminal entry.
 func (m *Module) AssetRoutes() []HTTPRoute {
-	library := m.personalHTTP((*Module).proxyChartingLibrary)
 	return []HTTPRoute{
 		{Method: http.MethodGet, Pattern: "/investment/terminal", Handler: m.personalHTTP((*Module).serveTerminal)},
-		{Method: http.MethodGet, Pattern: "/investment/terminal/*", Handler: m.personalHTTP((*Module).serveTerminal)},
-		{Method: http.MethodGet, Pattern: "/charting_library/*", Handler: library},
-		{Method: http.MethodHead, Pattern: "/charting_library/*", Handler: library},
 	}
 }
 

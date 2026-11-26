@@ -16,9 +16,13 @@ function validateEntries(body) {
     return body.entries;
 }
 
-export async function loadPreferences({ request = fetch, report = () => {} } = {}) {
+export async function loadPreferences({ request = fetch, report = () => {}, includeLayout = true, name } = {}) {
+    const query = new URLSearchParams();
+    if (name) query.set('name', name);
+    if (!includeLayout) query.set('includeLayout', 'false');
+    const url = query.size ? ENDPOINT + '?' + query : ENDPOINT;
     const [response, csrf] = await Promise.all([
-        request(ENDPOINT, { credentials: 'same-origin', signal: AbortSignal.timeout(10000) }),
+        request(url, { credentials: 'same-origin', signal: AbortSignal.timeout(10000) }),
         request('/api/auth/csrf', { credentials: 'same-origin', signal: AbortSignal.timeout(10000) }),
     ]);
     if (!response.ok || !csrf.ok) throw new Error('无法读取投资设置，请重新加载。');
@@ -113,6 +117,11 @@ export async function loadPreferences({ request = fetch, report = () => {} } = {
         retry() {
             for (const [name, error] of errors) if (!error.conflict) errors.delete(name);
             return flush();
+        },
+        discard() {
+            clearTimeout(timer);
+            writes.clear();
+            errors.clear();
         },
         leave() {
             clearTimeout(timer);

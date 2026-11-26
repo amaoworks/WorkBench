@@ -30,7 +30,7 @@ if ! diff -ru "$generated_check/before" "$generated_check/after"; then
     exit 1
 fi
 "$go_bin" test ./...
-"$go_bin" test -tags dev ./internal/modules/investment -run '^TestDevChart'
+"$go_bin" test -tags dev ./internal/webui
 node --test scripts/dev.test.mjs scripts/release.test.mjs
 
 cd "$repo_root/web"

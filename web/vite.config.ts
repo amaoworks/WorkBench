@@ -8,6 +8,18 @@ import { defineConfig, type Plugin } from "vite";
 const webDir = dirname(fileURLToPath(import.meta.url));
 const chartDir = resolve(webDir, "../internal/modules/investment/chart");
 
+function protectInvestmentPreviewEntry(): Plugin {
+	return {
+		name: "workbench-investment-preview-entry",
+		configureServer(server) {
+			server.middlewares.use("/investment-preview.html", (_request, response) => {
+				response.statusCode = 404;
+				response.end();
+			});
+		},
+	};
+}
+
 function envValue(name: string, fallback: string): string {
 	return process.env[name]?.trim() || fallback;
 }
@@ -94,8 +106,9 @@ const publicURLValue = process.env.WORKBENCH_DEV_PUBLIC_URL?.trim();
 const publicURL = publicURLValue ? parseOrigin("WORKBENCH_DEV_PUBLIC_URL", publicURLValue) : undefined;
 
 export default defineConfig({
-	plugins: [react(), tailwindcss(), chartAssetReloadPlugin(chartDir)],
+	plugins: [react(), tailwindcss(), chartAssetReloadPlugin(chartDir), protectInvestmentPreviewEntry()],
 	server: {
+		fs: { allow: [webDir, chartDir] },
 		host: devHost,
 		port: devPort,
 		strictPort: true,
@@ -113,11 +126,11 @@ export default defineConfig({
 			"/health": { target: backendOrigin.origin, changeOrigin: false },
 			"/oauth/schwab": { target: backendOrigin.origin, changeOrigin: false },
 			"/investment/terminal": { target: backendOrigin.origin, changeOrigin: false },
-			"/charting_library": { target: backendOrigin.origin, changeOrigin: false },
 			"/modules": { target: backendOrigin.origin, changeOrigin: false, ws: true },
 		},
 	},
 	build: {
+		rolldownOptions: { input: [resolve(webDir, "index.html"), resolve(webDir, "investment-preview.html")] },
 		outDir: "../internal/webui/dist",
 		emptyOutDir: true,
 	},

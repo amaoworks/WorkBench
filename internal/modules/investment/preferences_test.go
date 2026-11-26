@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"workbench/internal/contracts"
 )
 
 func putPreference(t *testing.T, m *Module, name string, revision, sequence int64, writer, value string, want int) map[string]int64 {
@@ -88,6 +90,52 @@ func TestPreferencesReadCanExcludeLegacyLayout(t *testing.T) {
 	legacy := readPreferences(t, m).Entries["layout"]
 	if legacy.Revision != 1 || !reflect.DeepEqual(compactJSON(t, legacy.Value), compactJSON(t, json.RawMessage(layout))) {
 		t.Fatal("filtered read changed the retained layout")
+	}
+}
+
+func TestPreviewLayoutPreference(t *testing.T) {
+	m := openInvestmentModule(t)
+	const old = `{"charts":[{}]}`
+	const current = `{"version":1,"sourceRevision":1,"indicators":[{"id":"ma","kind":"ma","length":13,"color":"#123abc"}],"drawings":[]}`
+	putPreference(t, m, "layout", 0, 1, "legacy", old, http.StatusOK)
+	putPreference(t, m, previewLayoutName, 0, 1, "preview", current, http.StatusOK)
+	putPreference(t, m, previewLayoutName, 0, 1, "other-tab", current, http.StatusConflict)
+
+	read := func(name, user string) preferencesView {
+		t.Helper()
+		response := httptest.NewRecorder()
+		request := testRequest(http.MethodGet, "/?name="+name, nil)
+		m.getPreferences(response, request.WithContext(contracts.WithPrincipal(request.Context(), contracts.Principal{
+			UserID: user, Role: contracts.RoleAdmin,
+		})))
+		var view preferencesView
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil {
+			t.Fatalf("read %s: %d %s", name, response.Code, response.Body.String())
+		}
+		return view
+	}
+
+	for name, value := range map[string]string{"layout": old, previewLayoutName: current} {
+		entries := read(name, "owner").Entries
+		if len(entries) != 1 || entries[name].Revision != 1 || string(entries[name].Value) != value {
+			t.Fatalf("read %s: %+v", name, entries)
+		}
+		if entries := read(name, "other-user").Entries; len(entries) != 0 {
+			t.Fatalf("read %s for another user: %+v", name, entries)
+		}
+	}
+	if entries := readPreferences(t, m).Entries; len(entries) != 1 || string(entries["layout"].Value) != old {
+		t.Fatalf("legacy settings: %+v", entries)
+	}
+
+	for _, invalid := range []string{
+		strings.Replace(current, `"version":1`, `"version":2`, 1),
+		strings.Replace(current, `"sourceRevision":1`, `"sourceRevision":null`, 1),
+		strings.Replace(current, `"length":13`, `"length":13,"fast":null`, 1),
+		strings.Replace(current, `"drawings":[]`,
+			`"drawings":[{"id":"trend","kind":"trend","symbol":"AAPL","resolution":"1D","color":"#123abc","width":1,"style":"solid","points":[{"time":1,"price":10},{"time":1,"price":11}]}]`, 1),
+	} {
+		putPreference(t, m, previewLayoutName, 1, 1, "other-tab", invalid, http.StatusBadRequest)
 	}
 }
 
