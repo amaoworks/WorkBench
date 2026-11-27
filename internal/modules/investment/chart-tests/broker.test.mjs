@@ -89,3 +89,39 @@ test('trade writes enforce account binding, review checks, and uncertain-result 
     await assert.rejects(broker.placeOrder(order, 'A'), /结果尚未确认.*勿重复提交/);
     assert.equal(calls.filter(call => call.init.method === 'POST').length, 1);
 });
+
+test('Broker ignores initial SCHWAB_STREAM_READY after healthy startup and re-inits only after disconnect', async t => {
+    const events = new EventTarget();
+    let accountLoads = 0;
+    const broker = new Broker({
+        connectionStatusUpdate() {}, currentAccountUpdate() {},
+        ordersFullUpdate() {}, positionsFullUpdate() {}, orderUpdate() {}, positionUpdate() {},
+        showNotification() {},
+    }, {
+        events, pollInterval: 0,
+        request: async path => {
+            if (path.endsWith('/accountNumbers')) {
+                accountLoads++;
+                return json([{ hashValue: 'A', accountNumber: '111' }]);
+            }
+            if (path.includes('?fields=positions')) return json({ securitiesAccount: { positions: [] } });
+            return json([]);
+        },
+    });
+    t.after(() => broker.destroy());
+    await broker._ready;
+    clearTimeout(broker._refreshTimer);
+    broker._refreshTimer = undefined;
+    assert.equal(accountLoads, 1);
+
+    // Initial stream connect after healthy _init must not trigger a second _init.
+    events.dispatchEvent(new Event('SCHWAB_STREAM_READY'));
+    await broker._ready;
+    assert.equal(accountLoads, 1);
+
+    // A real disconnect followed by ready must re-init.
+    events.dispatchEvent(new Event('SCHWAB_STREAM_CLOSED'));
+    events.dispatchEvent(new Event('SCHWAB_STREAM_READY'));
+    await broker._ready;
+    assert.equal(accountLoads, 2);
+});

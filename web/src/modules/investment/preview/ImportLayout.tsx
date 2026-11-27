@@ -63,7 +63,7 @@ export function ImportLayout({ layout, onImport }: { layout: PreviewLayout; onIm
   }}>
     <Dialog.Trigger asChild><Button type="button" size="sm" variant="secondary">导入旧布局</Button></Dialog.Trigger>
     <Dialog.Portal>
-      <Dialog.Overlay className="command-overlay" />
+      <Dialog.Overlay className="command-overlay tv-overlay-nested" />
       <Dialog.Content aria-describedby={undefined} className="module-settings-dialog preview-import-dialog">
         <Dialog.Title>导入旧布局</Dialog.Title>
         {busy && <p role="status">正在读取旧布局…</p>}

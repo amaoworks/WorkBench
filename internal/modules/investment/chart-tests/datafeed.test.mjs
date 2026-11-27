@@ -90,3 +90,32 @@ test('Futu main provider searches, resolves equities only and enforces session r
     assert.equal(resolved.subsession_id, 'regular');
     await assert.rejects(feed.resolveMarketSymbol('/ES'), /仅支持美股和 ETF/);
 });
+
+test('Futu night stream stays open across rapid symbol switches and stops when idle', async t => {
+    let starts = 0, stops = 0;
+    const feed = new Datafeed({
+        events: new EventTarget(), stream: { ready: false }, futuIdleStopDelay: 40,
+        overnightRequest: async () => new Response(JSON.stringify({ enabled: true, providerEnabled: true })),
+        futuStream: { start: () => starts++, stop: () => stops++ },
+    });
+    t.after(() => feed.destroy());
+
+    feed.subscribeBars({ name: 'SOXL', subsession_id: EQUITY_24H_SESSION }, '15', () => {}, 'bar-1');
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(starts, 1);
+    assert.equal(stops, 0);
+
+    // Switching symbols transiently drops barListeners to 0 and triggers queueFutuSubscriptions via unsubscribeQuotes.
+    feed.unsubscribeBars('bar-1');
+    feed.queueFutuSubscriptions();
+    await new Promise(resolve => setTimeout(resolve, 15));
+    feed.subscribeBars({ name: 'ANT', subsession_id: EQUITY_24H_SESSION }, '15', () => {}, 'bar-2');
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(stops, 0);
+
+    // Leaving 24H session stops the idle night stream after the grace window.
+    feed.unsubscribeBars('bar-2');
+    feed.queueFutuSubscriptions();
+    await new Promise(resolve => setTimeout(resolve, 65));
+    assert.equal(stops, 1);
+});

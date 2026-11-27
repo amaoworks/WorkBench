@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDown, ArrowUp, BookmarkPlus, FolderPlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/Button";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
@@ -11,7 +11,7 @@ import { SaveFeedback } from "./SaveFeedback";
 import { quoteChange, quoteNumber, quoteTone } from "./quoteFormat";
 
 type List = WatchlistsState["lists"][number];
-const pageSize = 24;
+const pageSize = 50;
 
 function WatchlistRows({ feed, list, selected, onSelect, onEdit }: {
   feed: PreviewMarket | null; list: List; selected: string;
@@ -23,6 +23,7 @@ function WatchlistRows({ feed, list, selected, onSelect, onEdit }: {
   const offset = currentPage * pageSize;
   const entries = list.symbols.slice(offset, offset + pageSize);
   const quotes = usePreviewQuotes(feed, entries.map(chartSymbolCode));
+
   function move(index: number, target: number) {
     const symbols = list.symbols.slice();
     const [item] = symbols.splice(index, 1);
@@ -31,43 +32,78 @@ function WatchlistRows({ feed, list, selected, onSelect, onEdit }: {
     onEdit(symbols);
   }
 
-  return <>
-    {quotes.error && <div className="preview-row-controls" role="alert">
-      <span>{quotes.error}</span>
-      <Button type="button" size="sm" variant="secondary" onClick={quotes.retry}>重试自选报价</Button>
-    </div>}
-    {entries.length === 0 && <p className="preview-secondary">暂无自选标的</p>}
-    <ul className="preview-watchlist" aria-label="自选标的">
-      {entries.map((item, index) => {
-        const position = offset + index;
-        const divider = item.startsWith("###");
-        const code = chartSymbolCode(item);
-        const quote = quotes.items?.get(code)?.v;
-        const name = divider ? item.slice(3).trim() : item;
-        return <li key={position + ":" + item} className="preview-watchlist-row">
-          {code ? <button className="preview-watchlist-symbol" type="button" aria-pressed={selected === code}
-            onClick={() => onSelect(code)}>{code}</button> : <strong>{name}</strong>}
-          {code && <span className="preview-watchlist-quote">
-            {quoteNumber(quote?.lp)} <span className={quoteTone(quote?.chp)}>{quoteChange(quote?.chp, true)}</span>
-          </span>}
-          <div className="preview-row-actions">
-            <Button type="button" size="icon" variant="ghost" aria-label={"上移 " + (code || name)}
-              disabled={position === 0} onClick={() => move(position, position - 1)}><ArrowUp size={14} /></Button>
-            <Button type="button" size="icon" variant="ghost" aria-label={"下移 " + (code || name)}
-              disabled={position === list.symbols.length - 1} onClick={() => move(position, position + 1)}><ArrowDown size={14} /></Button>
-            <Button type="button" size="icon" variant="ghost" aria-label={"移除 " + (code || name)}
-              onClick={() => onEdit(list.symbols.filter((_, i) => i !== position))}><X size={14} /></Button>
-          </div>
-        </li>;
-      })}
-    </ul>
-    {pageCount > 1 && <div className="preview-row-controls">
-      <Button type="button" size="sm" variant="secondary" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</Button>
-      <span>{currentPage + 1} / {pageCount}</span>
-      <Button type="button" size="sm" variant="secondary" disabled={currentPage + 1 >= pageCount}
-        onClick={() => setPage(currentPage + 1)}>下一页</Button>
-    </div>}
-  </>;
+  return (
+    <>
+      {quotes.error && (
+        <div className="tv-wl-editor" role="alert">
+          <span className="pnl-up">{quotes.error}</span>
+          <Button type="button" size="sm" variant="secondary" onClick={quotes.retry}>重试</Button>
+        </div>
+      )}
+      <div className="tv-watchlist-cols" aria-hidden="true">
+        <span>代码</span>
+        <span>最新</span>
+        <span>涨跌%</span>
+        <span />
+      </div>
+      <div className="tv-watchlist-scroll">
+        {entries.length === 0 && <p className="tv-dock-msg">暂无自选标的</p>}
+        <ul aria-label="自选标的">
+          {entries.map((item, index) => {
+            const position = offset + index;
+            const divider = item.startsWith("###");
+            const code = chartSymbolCode(item);
+            const quote = quotes.items?.get(code)?.v;
+            const name = divider ? item.slice(3).trim() : item;
+            if (!code) {
+              return (
+                <li key={position + ":" + item} className="tv-wl-row tv-wl-section">
+                  <span>{name}</span>
+                  <div className="tv-wl-ops">
+                    <button type="button" className="tv-icon-btn" aria-label={"上移 " + name}
+                      disabled={position === 0} onClick={() => move(position, position - 1)}><ArrowUp size={12} /></button>
+                    <button type="button" className="tv-icon-btn" aria-label={"下移 " + name}
+                      disabled={position === list.symbols.length - 1} onClick={() => move(position, position + 1)}><ArrowDown size={12} /></button>
+                    <button type="button" className="tv-icon-btn" aria-label={"移除 " + name}
+                      onClick={() => onEdit(list.symbols.filter((_, i) => i !== position))}><X size={12} /></button>
+                  </div>
+                </li>
+              );
+            }
+            return (
+              <li key={position + ":" + item} className="tv-wl-row" data-active={selected === code ? "true" : undefined}>
+                <button
+                  className="tv-wl-sym"
+                  type="button"
+                  aria-pressed={selected === code}
+                  onClick={() => onSelect(code)}
+                >
+                  {code}
+                </button>
+                <span className="tv-wl-price">{quoteNumber(quote?.lp)}</span>
+                <span className={"tv-wl-chg " + (quoteTone(quote?.chp) ?? "")}>{quoteChange(quote?.chp, true)}</span>
+                <div className="tv-wl-ops">
+                  <button type="button" className="tv-icon-btn" aria-label={"上移 " + code}
+                    disabled={position === 0} onClick={() => move(position, position - 1)}><ArrowUp size={12} /></button>
+                  <button type="button" className="tv-icon-btn" aria-label={"下移 " + code}
+                    disabled={position === list.symbols.length - 1} onClick={() => move(position, position + 1)}><ArrowDown size={12} /></button>
+                  <button type="button" className="tv-icon-btn" aria-label={"移除 " + code}
+                    onClick={() => onEdit(list.symbols.filter((_, i) => i !== position))}><X size={12} /></button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      {pageCount > 1 && (
+        <div className="tv-wl-pager">
+          <button type="button" className="tv-link-btn" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</button>
+          <span className="tv-num">{currentPage + 1} / {pageCount}</span>
+          <button type="button" className="tv-link-btn" disabled={currentPage + 1 >= pageCount} onClick={() => setPage(currentPage + 1)}>下一页</button>
+        </div>
+      )}
+    </>
+  );
 }
 
 export function WatchlistsPanel({ feed, symbol, onSelect }: {
@@ -143,34 +179,101 @@ export function WatchlistsPanel({ feed, symbol, onSelect }: {
   const hasSymbol = list?.symbols.some(item => chartSymbolCode(item) === symbol);
   const symbolCount = state?.lists.reduce((count, entry) => count + entry.symbols.length, 0) ?? 0;
 
-  return <section className="preview-panel" aria-label="自选">
-    <div className="preview-panel-header">
-      <h2>自选</h2>
-      <Button ref={createButton} type="button" size="sm" variant="secondary" disabled={!state || state.lists.length >= 50}
-        onClick={() => setEditor({ kind: "create", title: "" })}>新建列表</Button>
-    </div>
-    {readError && <Notice tone="danger" title="无法读取自选" action={
-      <Button type="button" size="sm" variant="secondary" onClick={reload}>重新读取</Button>
-    }>{readError}</Notice>}
-    {saveIssue && <SaveFeedback issue={saveIssue} title="自选未保存" retry={() => void drafts.current?.retry()} reload={reload} />}
-    {!state && !readError && <p className="preview-secondary" role="status">正在读取自选…</p>}
-    {state && (
-      <>
-        {list ? <div className="preview-row-controls">
-          <label>列表 <select aria-label="自选列表" value={list.id} onChange={event => {
-            setEditor(undefined);
-            save({ ...state, activeId: event.target.value });
-          }}>
-            {state.lists.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
-          </select></label>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setEditor({ kind: "rename", title: list.title })}>重命名</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={event => remove.request(list, event.currentTarget)}>删除列表</Button>
-        </div> : <p className="preview-secondary">暂无自选列表</p>}
-        {editor && <form className="preview-row-controls" onSubmit={event => {
+  return (
+    <section className="tv-watchlist-pane" aria-label="自选">
+      <div className="tv-pane-head">
+        {list ? (
+          <select
+            aria-label="自选列表"
+            value={list.id}
+            onChange={event => {
+              setEditor(undefined);
+              save({ ...state!, activeId: event.target.value });
+            }}
+          >
+            {state!.lists.map(entry => <option key={entry.id} value={entry.id}>{entry.title}</option>)}
+          </select>
+        ) : (
+          <strong style={{ paddingLeft: 4 }}>自选</strong>
+        )}
+        <div className="tv-pane-actions">
+          {list && (
+            <button
+              type="button"
+              className="tv-icon-btn"
+              title={symbol ? `加入 ${symbol}` : "加入当前标的"}
+              aria-label={symbol ? `加入 ${symbol}` : "加入当前标的"}
+              disabled={!symbol || hasSymbol || symbolCount >= 2000}
+              onClick={() => saveList({ ...list, symbols: [...list.symbols, symbol] })}
+            >
+              <BookmarkPlus size={14} />
+            </button>
+          )}
+          {list && (
+            <button
+              type="button"
+              className="tv-icon-btn"
+              title="添加分组"
+              aria-label="添加分组"
+              disabled={symbolCount >= 2000}
+              onClick={() => setEditor({ kind: "section", title: "" })}
+            >
+              <FolderPlus size={14} />
+            </button>
+          )}
+          <button
+            ref={createButton}
+            type="button"
+            className="tv-icon-btn"
+            title="新建列表"
+            aria-label="新建列表"
+            disabled={!state || state.lists.length >= 50}
+            onClick={() => setEditor({ kind: "create", title: "" })}
+          >
+            <Plus size={15} />
+          </button>
+          {list && (
+            <>
+              <button
+                type="button"
+                className="tv-icon-btn"
+                title="重命名列表"
+                aria-label="重命名列表"
+                onClick={() => setEditor({ kind: "rename", title: list.title })}
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                className="tv-icon-btn"
+                title="删除列表"
+                aria-label="删除列表"
+                onClick={event => remove.request(list, event.currentTarget)}
+              >
+                <Trash2 size={13} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {readError && (
+        <div className="tv-dock-alert">
+          <Notice tone="danger" title="无法读取自选" action={
+            <Button type="button" size="sm" variant="secondary" onClick={reload}>重试</Button>
+          }>{readError}</Notice>
+        </div>
+      )}
+      {saveIssue && (
+        <div className="tv-dock-alert">
+          <SaveFeedback issue={saveIssue} title="自选未保存" retry={() => void drafts.current?.retry()} reload={reload} />
+        </div>
+      )}
+      {editor && (
+        <form className="tv-wl-editor" onSubmit={event => {
           event.preventDefault();
-          if (!canSubmit || !drafts.current) return;
+          if (!canSubmit || !drafts.current || !state) return;
           if (editor.kind === "create" && state.lists.length < 50) {
-            const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, '0')).join('');
+            const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
             save({ lists: [...state.lists, { id, title, symbols: [] }], activeId: id });
           } else if (editor.kind === "rename" && list) {
             saveList({ ...list, title });
@@ -179,24 +282,25 @@ export function WatchlistsPanel({ feed, symbol, onSelect }: {
           }
           setEditor(undefined);
         }}>
-          <label>{editor.kind === "section" ? "分组名称" : "列表名称"}
-            <input value={editor.title} maxLength={256} onChange={event => setEditor({ ...editor, title: event.target.value })} />
-          </label>
+          <input
+            aria-label={editor.kind === "section" ? "分组名称" : "列表名称"}
+            placeholder={editor.kind === "section" ? "分组名称" : "列表名称"}
+            value={editor.title}
+            maxLength={256}
+            autoFocus
+            onChange={event => setEditor({ ...editor, title: event.target.value })}
+          />
           <Button type="submit" size="sm" variant="secondary" disabled={!canSubmit}>确认</Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setEditor(undefined)}>取消</Button>
-        </form>}
-        {list && <>
-          <div className="preview-row-controls">
-            <Button type="button" size="sm" variant="secondary" disabled={!symbol || hasSymbol || symbolCount >= 2000}
-              onClick={() => saveList({ ...list, symbols: [...list.symbols, symbol] })}>加入 {symbol || "标的"}</Button>
-            <Button type="button" size="sm" variant="ghost" disabled={symbolCount >= 2000}
-              onClick={() => setEditor({ kind: "section", title: "" })}>添加分组</Button>
-          </div>
-          <WatchlistRows key={list.id} feed={feed} list={list} selected={symbol} onSelect={onSelect}
-            onEdit={symbols => saveList({ ...list, symbols })} />
-        </>}
-      </>
-    )}
-    <ConfirmDialog {...remove.dialogProps} />
-  </section>;
+          <button type="button" className="tv-icon-btn" aria-label="取消" onClick={() => setEditor(undefined)}><X size={13} /></button>
+        </form>
+      )}
+      {!state && !readError && <p className="tv-dock-msg" role="status">正在读取自选…</p>}
+      {state && !list && <p className="tv-dock-msg">暂无自选列表，点击右上角 + 创建。</p>}
+      {state && list && (
+        <WatchlistRows key={list.id} feed={feed} list={list} selected={symbol} onSelect={onSelect}
+          onEdit={symbols => saveList({ ...list, symbols })} />
+      )}
+      <ConfirmDialog {...remove.dialogProps} />
+    </section>
+  );
 }

@@ -7,6 +7,7 @@ import { futuQuoteValues, mergeQuoteValues, quoteData, schwabRestQuoteValues, sc
 
 const SUPPORTED_RESOLUTIONS = ['1', '5', '15', '30', '1D', '1W', '1M'];
 const SUBSCRIBE_BATCH_MS = 100;
+const FUTU_IDLE_STOP_MS = 2500;
 
 function olderFutuGeneration(candidate, current) {
     const parts = generation => {
@@ -22,8 +23,9 @@ function olderFutuGeneration(candidate, current) {
 // Owns TradingView callbacks, connection epochs, caches and subscription lifetime.
 // Provider conversion and history normalization live in the datafeed-* modules.
 export default class Datafeed {
-    constructor({ provider = 'schwab', request = schwabFetch, futuRequest = futuFetch, overnightRequest = overnightFetch, events = window, stream = window.ws, futuStream, resetCharts = () => {}, onSessionResolved = () => {}, now = Date.now } = {}) {
+    constructor({ provider = 'schwab', request = schwabFetch, futuRequest = futuFetch, overnightRequest = overnightFetch, events = window, stream = window.ws, futuStream, resetCharts = () => {}, onSessionResolved = () => {}, now = Date.now, futuIdleStopDelay = FUTU_IDLE_STOP_MS } = {}) {
         this.provider = provider;
+        this.futuIdleStopDelay = futuIdleStopDelay;
         this.controller = new AbortController();
         const scoped = request => (path, init = {}) => request(path, {
             ...init, signal: init.signal ? AbortSignal.any([init.signal, this.controller.signal]) : this.controller.signal,
@@ -229,7 +231,11 @@ export default class Datafeed {
             this.overlayCachedAt = Date.now();
             if (!this.destroyed) {
                 if (this.provider === 'futu' && overlay.providerEnabled) this.futuStream?.start?.();
-                else if (!overlay.enabled) this.futuStream?.stop?.();
+                else if (!overlay.enabled) {
+                    clearTimeout(this.futuIdleStopTimer);
+                    this.futuIdleStopTimer = undefined;
+                    this.futuStream?.stop?.();
+                }
                 if (!overlay.enabled) {
                     this.futuOvernight.clear();
                     for (const [symbol, quote] of this.futuQuotes) if (quote.cs === 'night') this.futuQuotes.delete(symbol);
@@ -760,8 +766,16 @@ export default class Datafeed {
                 return;
             }
             const desired = this.desiredFutuSubscriptions();
-            if (desired.size) this.futuStream?.start?.();
-            else if (this.provider !== 'futu') this.futuStream?.stop?.();
+            if (desired.size) {
+                clearTimeout(this.futuIdleStopTimer);
+                this.futuIdleStopTimer = undefined;
+                this.futuStream?.start?.();
+            } else if (this.provider !== 'futu' && !this.futuIdleStopTimer) {
+                this.futuIdleStopTimer = setTimeout(() => {
+                    this.futuIdleStopTimer = undefined;
+                    if (!this.destroyed && !this.desiredFutuSubscriptions().size) this.futuStream?.stop?.();
+                }, this.futuIdleStopDelay);
+            }
             const known = new Set([...this.futuDesired, ...this.futuSUB.keys(), ...desired]);
             for (const key of known) {
                 const [symbol, resolution] = key.split('\0');
@@ -786,6 +800,8 @@ export default class Datafeed {
         this.controller.abort();
         clearTimeout(this.subscribeTimer);
         clearTimeout(this.futuTimer);
+        clearTimeout(this.futuIdleStopTimer);
+        this.futuIdleStopTimer = undefined;
         clearInterval(this.quoteSessionTimer);
         this.events.removeEventListener('LEVELONE_ANY', this.onLevelOne);
         this.events.removeEventListener('SCHWAB_STREAM_READY', this.onStreamReady);

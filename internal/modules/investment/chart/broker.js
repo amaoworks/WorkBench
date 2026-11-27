@@ -71,18 +71,25 @@ export default class Broker {
         this._pollInterval = pollInterval;
         this._historyDelay = historyDelay;
         this._controller = new AbortController();
-        // Stream ready during the constructor's first init must not start a second
-        // account load. A ready event after that init is a real reconnect.
+        // Stream ready during the constructor's first init or its first healthy
+        // connection must not start a second account load. Re-init only after a
+        // disconnect or a failed startup.
         this._boot = true;
+        this._reconnectOnReady = false;
         // The stream confirms the ACCT_ACTIVITY subscription with a command response
         // and a SUBSCRIBED message. Neither is an account change, so neither may
         // add an order re-read on top of the startup snapshot.
         this._onActivity = event => { if (isAccountChange(event?.detail)) this._scheduleRefresh(); };
         this._onReady = () => {
             if (this._boot || this._destroyed) return;
+            if (!this._reconnectOnReady && this._connectionStatus === 1) return;
+            this._reconnectOnReady = false;
             this._ready = this._init();
         };
-        this._onDisconnect = () => this._setStatus(2);
+        this._onDisconnect = () => {
+            this._reconnectOnReady = true;
+            this._setStatus(2);
+        };
         events.addEventListener('ACCT_ACTIVITY', this._onActivity);
         events.addEventListener('SCHWAB_STREAM_READY', this._onReady);
         events.addEventListener('SCHWAB_STREAM_CLOSED', this._onDisconnect);

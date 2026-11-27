@@ -1,10 +1,12 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { Activity, AlignJustify, Crosshair, Layers, Minus, Pencil, Trash2, TrendingUp, X } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "../../../components/ui/Button";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { useConfirmDelete } from "../../../components/ui/useConfirmDelete";
 import { ImportLayout } from "./ImportLayout";
 import {
-  drawingNames, drawingSchema, indicatorNames, indicatorSchema, layoutID, maxDrawings, maxIndicators,
+  drawingNames, drawingSchema, indicatorNames, indicatorSchema, indicatorSummary, layoutID, maxDrawings, maxIndicators,
   type Anchor, type Drawing, type Indicator, type PreviewLayout,
 } from "./layoutSchema";
 
@@ -28,26 +30,34 @@ function IndicatorEditor({ item, onSave, onCancel }: {
     else setError("检查指标周期，MACD 快线周期须小于慢线。");
   }
 
-  return <form className="preview-tool-form" onSubmit={submit}>
-    <label>指标 <select value={kind} onChange={event => {
-      const key = Object.keys(indicatorNames).find(name => name === event.target.value);
-      if (key === "ma" || key === "rsi" || key === "macd") setKind(key);
-    }}>
-      {Object.entries(indicatorNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-    </select></label>
-    {kind === "macd" ? <>
-      <label>快线周期 <input name="fast" type="number" min="1" max="500" defaultValue={terms.fast} required /></label>
-      <label>慢线周期 <input name="slow" type="number" min="1" max="500" defaultValue={terms.slow} required /></label>
-      <label>信号周期 <input name="signal" type="number" min="1" max="500" defaultValue={terms.signal} required /></label>
-    </> : <label>指标周期 <input key={kind} name="length" type="number" min="1" max="500" required
-      defaultValue={item?.kind === kind ? item.length : kind === "ma" ? 20 : 14} /></label>}
-    <label>指标颜色 <input name="color" type="color" defaultValue={item?.color ?? "#2962ff"} /></label>
-    {error && <p role="alert">{error}</p>}
-    <div className="preview-row-controls">
-      <Button type="submit" size="sm">保存指标</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={onCancel}>取消</Button>
-    </div>
-  </form>;
+  return (
+    <form className="preview-tool-form" onSubmit={submit}>
+      <label>指标
+        <select value={kind} onChange={event => {
+          const key = Object.keys(indicatorNames).find(name => name === event.target.value);
+          if (key === "ma" || key === "rsi" || key === "macd") setKind(key);
+        }}>
+          {Object.entries(indicatorNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+        </select>
+      </label>
+      {kind === "macd" ? <>
+        <label>快线周期 <input name="fast" type="number" min="1" max="500" defaultValue={terms.fast} required /></label>
+        <label>慢线周期 <input name="slow" type="number" min="1" max="500" defaultValue={terms.slow} required /></label>
+        <label>信号周期 <input name="signal" type="number" min="1" max="500" defaultValue={terms.signal} required /></label>
+      </> : (
+        <label>指标周期
+          <input key={kind} name="length" type="number" min="1" max="500" required
+            defaultValue={item?.kind === kind ? item.length : kind === "ma" ? 20 : 14} />
+        </label>
+      )}
+      <label>指标颜色 <input name="color" type="color" defaultValue={item?.color ?? "#2962ff"} /></label>
+      {error && <p role="alert" className="pnl-up">{error}</p>}
+      <div className="preview-row-controls">
+        <Button type="submit" size="sm">保存指标</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>取消</Button>
+      </div>
+    </form>
+  );
 }
 
 function DrawingEditor({ item, onSave, onCancel }: { item: Drawing; onSave(item: Drawing): void; onCancel(): void }) {
@@ -73,95 +83,285 @@ function DrawingEditor({ item, onSave, onCancel }: { item: Drawing; onSave(item:
     if (parsed.success) onSave(parsed.data);
     else setError("检查画线价格、线宽和两个锚点。");
   }
-  return <form className="preview-tool-form" onSubmit={submit}>
-    {item.points.map((point, i) => <div key={i} className="preview-tool-form">
-      {"time" in point && <label>锚点 {i + 1} UTC <input name={"time" + i}
-        type={intraday ? "datetime-local" : "date"} defaultValue={stamp(point)} required /></label>}
-      <label>{item.kind === "horizontal" ? "画线价格" : "价格 " + (i + 1)}
-        <input name={"price" + i} type="number" step="any" defaultValue={point.price} required />
+  return (
+    <form className="preview-tool-form" onSubmit={submit}>
+      {item.points.map((point, i) => (
+        <div key={i} className="preview-tool-form">
+          {"time" in point && (
+            <label>锚点 {i + 1} UTC
+              <input name={"time" + i} type={intraday ? "datetime-local" : "date"} defaultValue={stamp(point)} required />
+            </label>
+          )}
+          <label>{item.kind === "horizontal" ? "画线价格" : "价格 " + (i + 1)}
+            <input name={"price" + i} type="number" step="any" defaultValue={point.price} required />
+          </label>
+        </div>
+      ))}
+      <label>画线颜色 <input name="color" type="color" defaultValue={item.color} /></label>
+      <label>画线宽度 <input name="width" type="number" min="1" max="4" defaultValue={item.width} required /></label>
+      <label>线型
+        <select name="style" defaultValue={item.style}>
+          <option value="solid">实线</option>
+          <option value="dashed">虚线</option>
+          <option value="dotted">点线</option>
+        </select>
       </label>
-    </div>)}
-    <label>画线颜色 <input name="color" type="color" defaultValue={item.color} /></label>
-    <label>画线宽度 <input name="width" type="number" min="1" max="4" defaultValue={item.width} required /></label>
-    <label>线型 <select name="style" defaultValue={item.style}>
-      <option value="solid">实线</option><option value="dashed">虚线</option><option value="dotted">点线</option>
-    </select></label>
-    {item.kind === "fib" && <label><input name="reverse" type="checkbox" defaultChecked={item.reverse} />反转比例</label>}
-    {error && <p role="alert">{error}</p>}
-    <div className="preview-row-controls">
-      <Button type="submit" size="sm">保存画线</Button>
-      <Button type="button" size="sm" variant="ghost" onClick={onCancel}>取消</Button>
-    </div>
-  </form>;
+      {item.kind === "fib" && (
+        <label className="preview-row-controls">
+          <input name="reverse" type="checkbox" defaultChecked={item.reverse} />反转比例
+        </label>
+      )}
+      {error && <p role="alert" className="pnl-up">{error}</p>}
+      <div className="preview-row-controls">
+        <Button type="submit" size="sm">保存画线</Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>取消</Button>
+      </div>
+    </form>
+  );
 }
 
-export function ChartTools({ layout, plotReady, drawingMessage, onSave, onArm, onCancelDrawing }: {
-  layout: PreviewLayout; plotReady: boolean; drawingMessage: string;
-  onSave(layout: PreviewLayout): void;
-  onArm(kind: Drawing["kind"]): void;
-  onCancelDrawing(): void;
+export function IndicatorsDialog({ layout, onSave, disabled }: {
+  layout: PreviewLayout | undefined; onSave(layout: PreviewLayout): void; disabled?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<Editor>();
-  const fallback = useRef<HTMLElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const remove = useConfirmDelete<{ id: string; name: string }>({
-    title: "删除图表对象",
+    title: "删除技术指标",
     description: item => item.name,
     onConfirm: async item => {
-      onSave({
-        ...layout, indicators: layout.indicators.filter(value => value.id !== item.id),
-        drawings: layout.drawings.filter(value => value.id !== item.id),
-      });
+      if (!layout) return;
+      onSave({ ...layout, indicators: layout.indicators.filter(value => value.id !== item.id) });
       setEditor(current => current?.item?.id === item.id ? undefined : current);
     },
-    fallbackFocus: () => fallback.current,
+    fallbackFocus: () => trigger.current,
   });
-  const indicators = layout.indicators.map(item => ({ id: item.id, name: indicatorNames[item.kind], editor: { kind: "indicator", item } as const }));
-  const drawings = layout.drawings.map(item => ({
-    id: item.id, name: item.symbol + " " + drawingNames[item.kind], editor: { kind: "drawing", item } as const,
-  }));
 
-  return <section className="preview-panel" aria-label="指标与画线">
-    <details>
-      <summary ref={fallback}>指标与画线</summary>
-      <div className="preview-tool-form">
-        <div className="preview-row-controls">
-          <Button type="button" size="sm" variant="secondary" disabled={layout.indicators.length >= maxIndicators}
-            onClick={() => setEditor({ kind: "indicator" })}>添加指标</Button>
-          <ImportLayout layout={layout} onImport={onSave} />
-        </div>
-        <div className="preview-row-controls" aria-label="画线工具">
-          {Object.entries(drawingNames).map(([kind, name]) => (
-            <Button key={kind} type="button" size="sm" variant="ghost" disabled={!plotReady || layout.drawings.length >= maxDrawings}
-              onClick={() => {
-                if (kind === "horizontal" || kind === "trend" || kind === "fib") onArm(kind);
-              }}>{name}</Button>
-          ))}
-        </div>
-        {drawingMessage && <p role="status">{drawingMessage}
-          <Button type="button" size="sm" variant="ghost" onClick={onCancelDrawing}>取消绘制</Button>
-        </p>}
-        <ul className="preview-tool-form" aria-label="图表对象">
-          {[...indicators, ...drawings].map(item => <li key={item.id} className="preview-row-controls">
-            <span>{item.name}</span>
-            <Button type="button" size="sm" variant="ghost" aria-label={"编辑 " + item.name} onClick={() => setEditor(item.editor)}>编辑</Button>
-            <Button type="button" size="sm" variant="ghost" aria-label={"删除 " + item.name}
-              onClick={event => remove.request(item, event.currentTarget)}>删除</Button>
-          </li>)}
-        </ul>
-        {editor?.kind === "indicator" && <IndicatorEditor key={editor.item?.id ?? "new"} item={editor.item}
-          onCancel={() => setEditor(undefined)} onSave={item => {
-            const exists = layout.indicators.some(value => value.id === item.id);
-            const indicators = exists ? layout.indicators.map(value => value.id === item.id ? item : value) : [...layout.indicators, item];
-            onSave({ ...layout, indicators });
-            setEditor(undefined);
-          }} />}
-        {editor?.kind === "drawing" && <DrawingEditor key={editor.item.id} item={editor.item}
-          onCancel={() => setEditor(undefined)} onSave={item => {
-            onSave({ ...layout, drawings: layout.drawings.map(value => value.id === item.id ? item : value) });
-            setEditor(undefined);
-          }} />}
-      </div>
-    </details>
-    <ConfirmDialog {...remove.dialogProps} />
-  </section>;
+  const count = layout?.indicators.length ?? 0;
+
+  return (
+    <>
+      <Dialog.Root open={open} onOpenChange={next => { setOpen(next); if (!next) setEditor(undefined); }}>
+        <Dialog.Trigger asChild>
+          <button ref={trigger} type="button" className="tv-tool-btn" disabled={disabled || !layout} aria-label="技术指标">
+            <Activity size={14} aria-hidden="true" />
+            <span>指标</span>
+            {count > 0 && <span className="tv-badge-count">{count}</span>}
+          </button>
+        </Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="command-overlay tv-overlay" />
+          <Dialog.Content className="module-settings-dialog tv-dialog" aria-describedby={undefined}>
+            <div className="tv-dialog-head">
+              <Dialog.Title>技术指标</Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="tv-icon-btn" aria-label="关闭指标面板"><X size={15} /></button>
+              </Dialog.Close>
+            </div>
+            {layout && (
+              <>
+                <div className="preview-row-controls">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={layout.indicators.length >= maxIndicators}
+                    onClick={() => setEditor({ kind: "indicator" })}
+                  >
+                    添加指标
+                  </Button>
+                  <ImportLayout layout={layout} onImport={onSave} />
+                </div>
+                {layout.indicators.length === 0 && !editor && <p className="tv-muted" style={{ marginTop: 10 }}>暂无技术指标</p>}
+                {layout.indicators.length > 0 && (
+                  <ul className="tv-obj-list" aria-label="已添加指标">
+                    {layout.indicators.map(item => {
+                      const label = indicatorSummary(item);
+                      return (
+                        <li key={item.id} className="tv-obj-row">
+                          <span className="preview-row-controls">
+                            <span className="tv-study-swatch" style={{ background: item.color }} />
+                            <span>{label}</span>
+                          </span>
+                          <span className="preview-row-controls">
+                            <button
+                              type="button"
+                              className="tv-icon-btn"
+                              aria-label={"编辑 " + label}
+                              onClick={() => setEditor({ kind: "indicator", item })}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="tv-icon-btn"
+                              aria-label={"删除 " + label}
+                              onClick={event => remove.request({ id: item.id, name: label }, event.currentTarget)}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {editor?.kind === "indicator" && (
+                  <div style={{ marginTop: 10 }}>
+                    <IndicatorEditor
+                      key={editor.item?.id ?? "new"}
+                      item={editor.item}
+                      onCancel={() => setEditor(undefined)}
+                      onSave={item => {
+                        const exists = layout.indicators.some(value => value.id === item.id);
+                        const indicators = exists
+                          ? layout.indicators.map(value => value.id === item.id ? item : value)
+                          : [...layout.indicators, item];
+                        onSave({ ...layout, indicators });
+                        setEditor(undefined);
+                      }}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <ConfirmDialog {...remove.dialogProps} />
+    </>
+  );
+}
+
+const drawingButtons: ReadonlyArray<{ kind: Drawing["kind"]; label: string; Icon: typeof TrendingUp }> = [
+  { kind: "trend", label: drawingNames.trend, Icon: TrendingUp },
+  { kind: "horizontal", label: drawingNames.horizontal, Icon: Minus },
+  { kind: "fib", label: drawingNames.fib, Icon: AlignJustify },
+];
+
+export function DrawingRail({ layout, plotReady, activeKind, onSave, onArm, onCancelDrawing }: {
+  layout: PreviewLayout | undefined; plotReady: boolean; activeKind?: Drawing["kind"];
+  onSave(layout: PreviewLayout): void; onArm(kind: Drawing["kind"]): void; onCancelDrawing(): void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editor, setEditor] = useState<Drawing>();
+  const objectsBtn = useRef<HTMLButtonElement>(null);
+  const remove = useConfirmDelete<{ id: string; name: string }>({
+    title: "删除画线对象",
+    description: item => item.name,
+    onConfirm: async item => {
+      if (!layout) return;
+      onSave({ ...layout, drawings: layout.drawings.filter(value => value.id !== item.id) });
+      setEditor(current => current?.id === item.id ? undefined : current);
+    },
+    fallbackFocus: () => objectsBtn.current,
+  });
+
+  const drawingCount = layout?.drawings.length ?? 0;
+
+  return (
+    <aside className="tv-rail" aria-label="画线工具栏">
+      <button
+        type="button"
+        className="tv-rail-btn"
+        title="十字光标"
+        aria-label="十字光标"
+        aria-pressed={!activeKind}
+        onClick={onCancelDrawing}
+      >
+        <Crosshair size={17} />
+      </button>
+      <div className="tv-rail-sep" />
+      {drawingButtons.map(({ kind, label, Icon }) => (
+        <button
+          key={kind}
+          type="button"
+          className="tv-rail-btn"
+          title={label}
+          aria-label={label}
+          aria-pressed={activeKind === kind}
+          disabled={!plotReady || !layout || drawingCount >= maxDrawings}
+          onClick={() => activeKind === kind ? onCancelDrawing() : onArm(kind)}
+        >
+          <Icon size={17} />
+        </button>
+      ))}
+      <div className="tv-rail-sep" />
+      <Dialog.Root open={open} onOpenChange={next => { setOpen(next); if (!next) setEditor(undefined); }}>
+        <Dialog.Trigger asChild>
+          <button
+            ref={objectsBtn}
+            type="button"
+            className="tv-rail-btn"
+            title="画线对象管理"
+            aria-label="画线对象管理"
+            aria-expanded={open}
+            disabled={!layout}
+          >
+            <Layers size={17} />
+            {drawingCount > 0 && <span className="tv-rail-badge">{drawingCount}</span>}
+          </button>
+        </Dialog.Trigger>
+        <Dialog.Portal>
+          <Dialog.Overlay className="command-overlay tv-overlay" />
+          <Dialog.Content className="module-settings-dialog tv-dialog" aria-describedby={undefined}>
+            <div className="tv-dialog-head">
+              <Dialog.Title>画线对象</Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="tv-icon-btn" aria-label="关闭对象列表"><X size={15} /></button>
+              </Dialog.Close>
+            </div>
+            {layout && layout.drawings.length === 0 && <p className="tv-muted">暂无画线，在左侧工具栏选择工具后点击图表锚点绘制。</p>}
+            {layout && layout.drawings.length > 0 && (
+              <ul className="tv-obj-list" aria-label="图表画线">
+                {layout.drawings.map(item => {
+                  const name = `${item.symbol} · ${drawingNames[item.kind]} (${item.resolution})`;
+                  return (
+                    <li key={item.id} className="tv-obj-row">
+                      <span className="preview-row-controls">
+                        <span className="tv-study-swatch" style={{ background: item.color }} />
+                        <span>{name}</span>
+                      </span>
+                      <span className="preview-row-controls">
+                        <button
+                          type="button"
+                          className="tv-icon-btn"
+                          aria-label={"编辑 " + name}
+                          onClick={() => setEditor(item)}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="tv-icon-btn"
+                          aria-label={"删除 " + name}
+                          onClick={event => remove.request({ id: item.id, name }, event.currentTarget)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {layout && editor && (
+              <div style={{ marginTop: 10 }}>
+                <DrawingEditor
+                  key={editor.id}
+                  item={editor}
+                  onCancel={() => setEditor(undefined)}
+                  onSave={updated => {
+                    onSave({ ...layout, drawings: layout.drawings.map(value => value.id === updated.id ? updated : value) });
+                    setEditor(undefined);
+                  }}
+                />
+              </div>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+      <ConfirmDialog {...remove.dialogProps} />
+    </aside>
+  );
 }

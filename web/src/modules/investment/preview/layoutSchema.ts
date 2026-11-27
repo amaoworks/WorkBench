@@ -48,6 +48,12 @@ export const emptyLayout: PreviewLayout = { version: 1, indicators: [], drawings
 export const indicatorNames = { ma: "移动平均线", rsi: "RSI", macd: "MACD" } as const;
 export const drawingNames = { horizontal: "水平线", trend: "趋势线", fib: "斐波那契回撤" } as const;
 
+export function indicatorSummary(item: Indicator) {
+  return item.kind === "macd"
+    ? `MACD (${item.fast}, ${item.slow}, ${item.signal})`
+    : `${item.kind === "ma" ? "MA" : "RSI"} (${item.length})`;
+}
+
 export function layoutID() {
   return Array.from(crypto.getRandomValues(new Uint8Array(12)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
