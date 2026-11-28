@@ -6,10 +6,11 @@ import { loadPreferences } from "../../../../../internal/modules/investment/char
 import { errorMessage, type SaveIssue } from "./queries";
 import { tradingAccountsSchema, tradingSnapshotSchema, type TradingAccount, type TradingSnapshot } from "./tradingSchema";
 
-type Trading = { broker: Broker; accounts: TradingAccount[]; account: string; connected: boolean };
+export type TradingState = { broker: Broker; accounts: TradingAccount[]; account: string; connected: boolean };
+export type TradingController = ReturnType<typeof useTrading>;
 
-export function useTrading() {
-  const [state, setState] = useState<Trading>();
+export function useTrading(enabled = true) {
+  const [state, setState] = useState<TradingState>();
   const [snapshot, setSnapshot] = useState<TradingSnapshot>();
   const [error, setError] = useState("");
   const [issue, setIssue] = useState<SaveIssue | null>(null);
@@ -17,6 +18,7 @@ export function useTrading() {
   const [store, setStore] = useState<Awaited<ReturnType<typeof loadPreferences>>>();
 
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     let stream: SchwabStream | undefined;
     let broker: Broker | undefined;
@@ -76,8 +78,13 @@ export function useTrading() {
       stop();
       preferences?.leave();
       window.removeEventListener("terminal:identity-lost", lost);
+      setState(undefined);
+      setSnapshot(undefined);
+      setStore(undefined);
+      setError("");
+      setIssue(null);
     };
-  }, [attempt]);
+  }, [enabled, attempt]);
 
   function reload() {
     store?.discard();
@@ -95,6 +102,13 @@ export function useTrading() {
     setError("");
   }
 
-  return { state, snapshot: snapshot && snapshot.account === state?.account ? snapshot : undefined,
-    error, issue, reload, choose, retry: () => void store?.retry() };
+  return {
+    state: enabled ? state : undefined,
+    snapshot: enabled && snapshot && snapshot.account === state?.account ? snapshot : undefined,
+    error: enabled ? error : "",
+    issue: enabled ? issue : null,
+    reload,
+    choose,
+    retry: () => void store?.retry(),
+  };
 }

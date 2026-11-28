@@ -216,13 +216,15 @@ func validPreviewLayout(value json.RawMessage) bool {
 		Version        int             `json:"version"`
 		SourceRevision json.RawMessage `json:"sourceRevision,omitempty"`
 		Indicators     []struct {
-			ID     string          `json:"id"`
-			Kind   string          `json:"kind"`
-			Length json.RawMessage `json:"length,omitempty"`
-			Fast   json.RawMessage `json:"fast,omitempty"`
-			Slow   json.RawMessage `json:"slow,omitempty"`
-			Signal json.RawMessage `json:"signal,omitempty"`
-			Color  string          `json:"color"`
+			ID      string          `json:"id"`
+			Kind    string          `json:"kind"`
+			Length  json.RawMessage `json:"length,omitempty"`
+			Fast    json.RawMessage `json:"fast,omitempty"`
+			Slow    json.RawMessage `json:"slow,omitempty"`
+			Signal  json.RawMessage `json:"signal,omitempty"`
+			Mult    json.RawMessage `json:"mult,omitempty"`
+			Visible json.RawMessage `json:"visible,omitempty"`
+			Color   string          `json:"color"`
 		} `json:"indicators"`
 		Drawings []struct {
 			ID         string          `json:"id"`
@@ -255,9 +257,24 @@ func validPreviewLayout(value json.RawMessage) bool {
 			return false
 		}
 		ids[item.ID] = true
+		if item.Visible != nil && string(item.Visible) != "true" && string(item.Visible) != "false" {
+			return false
+		}
+		if item.Kind == "boll" {
+			var mult float64
+			if json.Unmarshal(item.Mult, &mult) != nil || mult < 0.1 || mult > 10 {
+				return false
+			}
+		} else if item.Mult != nil {
+			return false
+		}
 		switch item.Kind {
-		case "ma", "rsi":
+		case "ma", "ema", "rsi", "boll":
 			if previewPeriod(item.Length) == 0 || item.Fast != nil || item.Slow != nil || item.Signal != nil {
+				return false
+			}
+		case "vwap":
+			if item.Length != nil || item.Fast != nil || item.Slow != nil || item.Signal != nil {
 				return false
 			}
 		case "macd":
@@ -290,7 +307,7 @@ func validPreviewLayout(value json.RawMessage) bool {
 			if len(item.Points) != 1 || item.Points[0].Price == nil || item.Points[0].Time != nil || item.Reverse != nil {
 				return false
 			}
-		case "trend", "fib":
+		case "trend", "ray", "rect", "fib":
 			if len(item.Points) != 2 || (item.Reverse != nil &&
 				(item.Kind != "fib" || (string(item.Reverse) != "true" && string(item.Reverse) != "false"))) {
 				return false

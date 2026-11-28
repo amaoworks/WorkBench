@@ -11,7 +11,7 @@ const server = await createServer({
 });
 after(() => server.close());
 
-const { ema, movingAverage, movingAverageConvergence, relativeStrength } =
+const { bollingerBands, ema, movingAverage, movingAverageConvergence, relativeStrength, volumeWeightedAverage } =
   await server.ssrLoadModule("/src/modules/investment/preview/chartOverlay.ts");
 const { previewLayoutSchema } =
   await server.ssrLoadModule("/src/modules/investment/preview/layoutSchema.ts");
@@ -19,6 +19,8 @@ const { convertLegacyLayout } =
   await server.ssrLoadModule("/src/modules/investment/preview/legacyLayout.ts");
 const { orderInputFromReview, readReviewedOrder, tradeReviewText, tradeSymbol, working } =
   await server.ssrLoadModule("/src/modules/investment/preview/tradingSchema.ts");
+const { quoteChange, quoteNumber, quotePrice, quoteVolume } =
+  await server.ssrLoadModule("/src/modules/investment/preview/quoteFormat.ts");
 
 test("indicator calculations produce expected SMA, RSI, EMA and MACD values", () => {
   assert.deepEqual(movingAverage([10, 20, 30, 40], 3), [undefined, undefined, 20, 30]);
@@ -42,6 +44,24 @@ test("indicator calculations produce expected SMA, RSI, EMA and MACD values", ()
   assert.equal(macd.macd[0], 0);
   assert.ok(macd.macd[4] > 0);
   assert.equal(macd.histogram[4], macd.macd[4] - macd.average[4]);
+
+  const boll = bollingerBands([10, 10, 10, 12], 3, 2);
+  assert.equal(boll.middle[0], undefined);
+  assert.equal(boll.middle[2], 10);
+  assert.equal(boll.upper[2], 10);
+  assert.equal(boll.lower[2], 10);
+  assert.ok(boll.upper[3] > boll.middle[3] && boll.lower[3] < boll.middle[3]);
+
+  const day1 = Date.parse("2026-11-04T15:00:00Z");
+  const day2 = Date.parse("2026-11-05T15:00:00Z");
+  const vwap = volumeWeightedAverage([
+    { time: day1, open: 100, high: 103, low: 97, close: 100, volume: 100 },
+    { time: day1 + 60_000, open: 110, high: 113, low: 107, close: 110, volume: 300 },
+    { time: day2, open: 200, high: 200, low: 200, close: 200, volume: 50 },
+  ], false);
+  assert.equal(vwap[0], 100);
+  assert.equal(vwap[1], 107.5);
+  assert.equal(vwap[2], 200);
 });
 
 test("previewLayoutSchema validates ids, MACD periods, drawing anchors and optional fields", () => {
@@ -50,10 +70,17 @@ test("previewLayoutSchema validates ids, MACD periods, drawing anchors and optio
     sourceRevision: 3,
     indicators: [
       { id: "ma-1", kind: "ma", length: 20, color: "#2962ff" },
-      { id: "macd-1", kind: "macd", fast: 12, slow: 26, signal: 9, color: "#1655ef" },
+      { id: "ema-1", kind: "ema", length: 12, color: "#f59e0b" },
+      { id: "boll-1", kind: "boll", length: 20, mult: 2, color: "#8b5cf6" },
+      { id: "vwap-1", kind: "vwap", color: "#06b6d4" },
+      { id: "macd-1", kind: "macd", fast: 12, slow: 26, signal: 9, color: "#1655ef", visible: false },
     ],
     drawings: [
       { id: "h-1", kind: "horizontal", symbol: "AAPL", resolution: "1D", color: "#f6902a", width: 2, style: "solid", points: [{ price: 100 }] },
+      { id: "r-1", kind: "ray", symbol: "AAPL", resolution: "1D", color: "#2962ff", width: 1, style: "solid",
+        points: [{ time: 1700000000, price: 95 }, { time: 1700086400, price: 110 }] },
+      { id: "rect-1", kind: "rect", symbol: "AAPL", resolution: "1D", color: "#089981", width: 1, style: "dashed",
+        points: [{ time: 1700000000, price: 95 }, { time: 1700086400, price: 110 }] },
       { id: "f-1", kind: "fib", symbol: "AAPL", resolution: "1D", color: "#406aab", width: 1, style: "dashed", reverse: true,
         points: [{ time: 1700000000, price: 95 }, { time: 1700086400, price: 110 }] },
     ],
@@ -194,4 +221,19 @@ test("tradingSchema validates symbols, order review guards and edit conversion",
   assert.throws(() => readReviewedOrder({ ...baseOrder, filledQuantity: 1 }, "41", "edit"), /请在 Schwab 修改/);
   assert.throws(() => readReviewedOrder({ ...baseOrder, orderStrategyType: "OCO" }, "41", "edit"), /请在 Schwab 修改/);
   assert.throws(() => readReviewedOrder({ ...baseOrder, stopPriceOffset: 1 }, "41", "edit"), /请在 Schwab 修改/);
+});
+
+test("quoteFormat formats prices, changes, compact volumes and quantities consistently", () => {
+  assert.equal(quotePrice(185), "185.00");
+  assert.equal(quotePrice(185.5), "185.50");
+  assert.equal(quotePrice(0.0456), "0.0456");
+  assert.equal(quotePrice(null), "—");
+  assert.equal(quoteChange(1.5), "+1.50");
+  assert.equal(quoteChange(-0.5, true), "-0.50%");
+  assert.equal(quoteChange(0, true), "0.00%");
+  assert.equal(quoteVolume(850), "850");
+  assert.equal(quoteVolume(2500), "2.50K");
+  assert.equal(quoteVolume(48_291_034), "48.29M");
+  assert.equal(quoteVolume(1_240_000_000), "1.24B");
+  assert.equal(quoteNumber(10), "10");
 });

@@ -1,34 +1,73 @@
 import { ChevronDown, Maximize2, Minimize2, Plus, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "../../../components/ui/Button";
-import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { Notice } from "../../../components/ui/Notice";
+import { Select } from "../../../components/ui/Select";
 import { formatDateTime } from "../../../shared/format";
 import { orderInstructions, orderStatusLabels, orderTypeLabels } from "../orderLabels";
-import { OrderTicket } from "./OrderTicket";
+import type { OrderDraftSeed } from "./OrderPanel";
 import { errorMessage } from "./queries";
-import { quoteNumber, quoteTone } from "./quoteFormat";
+import { quoteChange, quoteNumber, quotePrice, quoteTone } from "./quoteFormat";
 import { SaveFeedback } from "./SaveFeedback";
-import {
-  executionsSchema, orderInputFromReview, readReviewedOrder, tradeSymbol, working,
-  type Execution, type ReviewedOrder, type TradingSnapshot,
-} from "./tradingSchema";
-import { useTrading } from "./useTrading";
+import { executionsSchema, tradeSymbol, working, type Execution, type TradingSnapshot } from "./tradingSchema";
+import type { TradingController } from "./useTrading";
 
-type Ticket = { kind: "new"; symbol: string } | { kind: "edit" | "cancel"; order: ReviewedOrder };
 type TradingTab = "positions" | "working" | "history" | "executions";
+type Position = TradingSnapshot["positions"][number];
 
-export default function TradingPanel({ symbol, tall, onToggleTall, onCollapse, onSelectSymbol, onExecutions }: {
-  symbol: string; tall: boolean; onToggleTall(): void; onCollapse(): void;
-  onSelectSymbol(symbol: string): void; onExecutions(rows: Execution[] | undefined): void;
+function normalizeSymbol(code: string) {
+  return code.trim().replace(/ +/g, " ");
+}
+
+export default function TradingPanel({
+  trading, symbol, tall, notice, reviewing,
+  onToggleTall, onCollapse, onSelectSymbol, onExecutions,
+  onOpenOrder, onEditOrder, onCancelOrder,
+}: {
+  trading: TradingController;
+  symbol: string;
+  tall: boolean;
+  notice?: { text: string; error?: boolean };
+  reviewing: boolean;
+  onToggleTall(): void;
+  onCollapse(): void;
+  onSelectSymbol(symbol: string): void;
+  onExecutions(rows: Execution[] | undefined): void;
+  onOpenOrder(draft: Omit<OrderDraftSeed, "nonce">): void;
+  onEditOrder(orderId: string): void;
+  onCancelOrder(orderId: string, trigger: HTMLElement): void;
 }) {
-  const trading = useTrading();
   const { state, snapshot } = trading;
   const [tab, setTab] = useState<TradingTab>("positions");
   const account = state?.accounts.find(entry => entry.id === state.account);
   const positions = snapshot?.positions ?? [];
   const workingOrders = snapshot?.orders.filter(order => working(order.rawStatus)) ?? [];
   const historyOrders = snapshot?.orders.filter(order => !working(order.rawStatus)) ?? [];
+
+  function openPositionOrder(position: Position, mode: "close" | "add") {
+    const code = normalizeSymbol(position.symbol);
+    const isShort = position.direction === "卖空";
+    const isOption = position.assetTypeLabel === "期权";
+    onSelectSymbol(code);
+    if (mode === "close") {
+      onOpenOrder({
+        symbol: code,
+        side: isShort ? 1 : -1,
+        isClose: isShort || isOption,
+        type: 1,
+        qty: Math.abs(position.qty),
+        limitPrice: position.marketPrice ?? undefined,
+      });
+    } else {
+      onOpenOrder({
+        symbol: code,
+        side: isShort ? -1 : 1,
+        isClose: false,
+        type: 1,
+        limitPrice: position.marketPrice ?? undefined,
+      });
+    }
+  }
 
   return (
     <>
@@ -55,18 +94,18 @@ export default function TradingPanel({ symbol, tall, onToggleTall, onCollapse, o
         <div className="tv-dock-meta">
           {state && account && (
             <>
-              <select
+              <Select
+                className="tv-select"
                 aria-label="交易账户"
                 value={account.id}
-                onChange={event => trading.choose(event.target.value)}
-              >
-                {state.accounts.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
+                options={state.accounts.map(item => ({ value: item.id, label: item.name }))}
+                onValueChange={next => trading.choose(next)}
+              />
               {snapshot?.balances && (
                 <div className="tv-dock-balances" aria-label="账户余额">
-                  <div><span>净值</span><strong>{quoteNumber(snapshot.balances.equity)}</strong></div>
-                  <div><span>现金</span><strong>{quoteNumber(snapshot.balances.cash)}</strong></div>
-                  <div><span>购买力</span><strong>{quoteNumber(snapshot.balances.buyingPower)}</strong></div>
+                  <div><span>净值</span><strong>{quotePrice(snapshot.balances.equity)}</strong></div>
+                  <div><span>现金</span><strong>{quotePrice(snapshot.balances.cash)}</strong></div>
+                  <div><span>购买力</span><strong>{quotePrice(snapshot.balances.buyingPower)}</strong></div>
                 </div>
               )}
             </>
@@ -107,280 +146,197 @@ export default function TradingPanel({ symbol, tall, onToggleTall, onCollapse, o
         )}
         {!state && !trading.error && <p className="tv-dock-msg" role="status">正在读取 Schwab 账户…</p>}
         {state && account && (
-          <AccountTrading
-            key={account.id}
-            account={account}
-            broker={state.broker}
-            connected={state.connected}
-            snapshot={snapshot}
-            symbol={symbol}
-            tab={tab}
-            positions={positions}
-            orders={tab === "working" ? workingOrders : historyOrders}
-            onSelectSymbol={onSelectSymbol}
-            onExecutions={onExecutions}
-          />
+          <>
+            <div className="tv-dock-alert preview-row-controls">
+              <Button
+                size="sm"
+                disabled={!state.connected || !snapshot || !tradeSymbol(symbol)}
+                onClick={() => onOpenOrder({ symbol })}
+              >
+                <Plus size={13} aria-hidden="true" />下单 {tradeSymbol(symbol) ? symbol : ""}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => state.broker.refresh()}>
+                <RefreshCw size={12} aria-hidden="true" />刷新
+              </Button>
+              {!state.connected && <span role="status" className="tv-muted">正在恢复交易连接…</span>}
+              {reviewing && <span role="status" className="tv-muted">正在核对订单…</span>}
+              {notice && (
+                <span role={notice.error ? "alert" : "status"} className={notice.error ? "pnl-up" : "tv-muted"}>
+                  {notice.text}
+                </span>
+              )}
+            </div>
+
+            {!snapshot && <p className="tv-dock-msg" role="status">正在读取持仓和订单…</p>}
+
+            {snapshot && tab === "positions" && (
+              positions.length === 0 ? <p className="tv-dock-msg">暂无持仓</p> : (
+                <table className="tv-table" aria-label="Schwab 持仓">
+                  <thead>
+                    <tr>
+                      <th>标的</th>
+                      <th>方向</th>
+                      <th className="num">数量</th>
+                      <th className="num">均价</th>
+                      <th className="num">现价</th>
+                      <th className="num">市值</th>
+                      <th className="num">未实现盈亏</th>
+                      <th className="num">当日盈亏</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {positions.map(position => {
+                      const mult = position.assetTypeLabel === "期权" ? 100 : 1;
+                      const marketValue = position.marketPrice != null ? Math.abs(position.qty) * position.marketPrice * mult : null;
+                      const costBasis = Math.abs(position.qty) * position.avgPrice * mult;
+                      const plPct = position.pl != null && costBasis > 0 ? (position.pl / costBasis) * 100 : null;
+                      const canTradePos = state.connected && Boolean(tradeSymbol(normalizeSymbol(position.symbol)));
+                      return (
+                        <tr key={position.id}>
+                          <td>
+                            <button
+                              type="button"
+                              className="tv-wl-sym"
+                              onClick={() => onSelectSymbol(normalizeSymbol(position.symbol))}
+                            >
+                              {position.symbol}
+                            </button>
+                          </td>
+                          <td>
+                            <span>{position.direction}</span>
+                            {position.assetTypeLabel && <span className="tv-muted"> · {position.assetTypeLabel}</span>}
+                          </td>
+                          <td className="num">{quoteNumber(position.qty)}</td>
+                          <td className="num">{quotePrice(position.avgPrice)}</td>
+                          <td className="num">{quotePrice(position.marketPrice)}</td>
+                          <td className="num">{quotePrice(marketValue)}</td>
+                          <td className={"num " + (quoteTone(position.pl) ?? "")}>
+                            {quotePrice(position.pl)}
+                            {plPct != null && <span className="tv-pl-pct"> ({quoteChange(plPct, true)})</span>}
+                          </td>
+                          <td className={"num " + (quoteTone(position.dailyPnL) ?? "")}>{quotePrice(position.dailyPnL)}</td>
+                          <td>
+                            <div className="preview-row-controls">
+                              <button
+                                type="button"
+                                className="tv-link-btn"
+                                disabled={!canTradePos}
+                                onClick={() => openPositionOrder(position, "add")}
+                              >
+                                加仓
+                              </button>
+                              <button
+                                type="button"
+                                className="tv-link-btn pnl-up"
+                                disabled={!canTradePos}
+                                onClick={() => openPositionOrder(position, "close")}
+                              >
+                                平仓
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )
+            )}
+
+            {tab === "executions" && (
+              <Executions
+                key={symbol}
+                account={account.id}
+                symbol={symbol}
+                broker={state.broker}
+                connected={state.connected}
+                onExecutions={onExecutions}
+                fillVersion={snapshot?.orders.reduce((sum, order) => sum + (order.filledQty ?? 0), 0) ?? 0}
+              />
+            )}
+
+            {snapshot && (tab === "working" || tab === "history") && (
+              (tab === "working" ? workingOrders : historyOrders).length === 0 ? <p className="tv-dock-msg">暂无订单</p> : (
+                <table className="tv-table" aria-label={tab === "working" ? "Schwab 当前订单" : "Schwab 历史订单"}>
+                  <thead>
+                    <tr>
+                      <th>标的</th>
+                      <th>状态</th>
+                      <th>方向</th>
+                      <th>类型</th>
+                      <th className="num">限价</th>
+                      <th className="num">止损价</th>
+                      <th className="num">委托 / 成交</th>
+                      <th className="num">成交均价</th>
+                      <th>更新时间</th>
+                      {tab === "working" && <th>操作</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(tab === "working" ? workingOrders : historyOrders).map(order => (
+                      <tr key={order.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className="tv-wl-sym"
+                            onClick={() => onSelectSymbol(normalizeSymbol(order.symbol))}
+                          >
+                            {order.symbol}
+                          </button>
+                        </td>
+                        <td>{orderStatusLabels[order.rawStatus ?? ""] ?? order.rawStatus ?? "—"}</td>
+                        <td>{orderInstructions[order.instruction ?? ""] ?? order.instruction ?? "—"}</td>
+                        <td>{orderTypeLabels[order.rawType ?? ""] ?? order.rawType ?? "—"}</td>
+                        <td className="num">{quotePrice(order.limitPrice)}</td>
+                        <td className="num">{quotePrice(order.stopPrice)}</td>
+                        <td className="num">{quoteNumber(order.qty)} / {quoteNumber(order.filledQty)}</td>
+                        <td className="num">{quotePrice(order.avgPrice)}</td>
+                        <td className="tv-muted">{formatDateTime(order.updateTime)}</td>
+                        {tab === "working" && (
+                          <td>
+                            <div className="preview-row-controls">
+                              {order.editable !== false && (
+                                <button
+                                  type="button"
+                                  className="tv-link-btn"
+                                  aria-label={"改单 " + order.id}
+                                  disabled={!state.connected || reviewing}
+                                  onClick={() => onEditOrder(order.id)}
+                                >
+                                  改单
+                                </button>
+                              )}
+                              {order.cancelable !== false && (
+                                <button
+                                  type="button"
+                                  className="tv-link-btn pnl-up"
+                                  aria-label={"撤单 " + order.id}
+                                  disabled={!state.connected || reviewing}
+                                  onClick={event => onCancelOrder(order.id, event.currentTarget)}
+                                >
+                                  撤单
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            )}
+          </>
         )}
       </div>
     </>
   );
 }
 
-type Account = NonNullable<ReturnType<typeof useTrading>["state"]>;
-function AccountTrading({ account, broker, connected, snapshot, symbol, tab, positions, orders, onSelectSymbol, onExecutions }: {
-  account: Account["accounts"][number]; broker: Account["broker"]; connected: boolean; snapshot?: TradingSnapshot;
-  symbol: string; tab: TradingTab; positions: TradingSnapshot["positions"]; orders: TradingSnapshot["orders"];
-  onSelectSymbol(symbol: string): void; onExecutions(rows: Execution[] | undefined): void;
-}) {
-  const [ticket, setTicket] = useState<Ticket>();
-  const [result, setResult] = useState<{ text: string; error?: boolean }>();
-  const [reading, setReading] = useState(false);
-  const [canceling, setCanceling] = useState(false);
-  const cancelPending = useRef(false);
-  const request = useRef<AbortController | null>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const heading = useRef<HTMLDivElement>(null);
-  useEffect(() => () => request.current?.abort(), []);
-
-  function restoreFocus() {
-    if (opener.current?.isConnected) opener.current.focus();
-    else heading.current?.focus();
-  }
-
-  async function review(event: MouseEvent<HTMLButtonElement>, kind: "edit" | "cancel", id: string) {
-    opener.current = event.currentTarget;
-    const controller = new AbortController();
-    request.current?.abort();
-    request.current = controller;
-    setReading(true);
-    setResult(undefined);
-    try {
-      const raw = await broker.orderForReview(account.id, id, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
-      const order = readReviewedOrder(raw, id, kind);
-      if (kind === "edit") orderInputFromReview(order);
-      if (!controller.signal.aborted) setTicket({ kind, order });
-    } catch (error) {
-      if (!controller.signal.aborted) setResult({ text: errorMessage(error), error: true });
-    } finally {
-      if (!controller.signal.aborted) setReading(false);
-    }
-  }
-
-  async function cancel(order: ReviewedOrder) {
-    if (!connected || cancelPending.current) return;
-    cancelPending.current = true;
-    setCanceling(true);
-    setResult(undefined);
-    try {
-      await broker.cancelOrder(order.orderId, account.id, fresh => {
-        const current = readReviewedOrder(fresh, order.orderId, "cancel");
-        if (JSON.stringify(current) !== JSON.stringify(order)) throw new Error("订单已变化，请重新核对");
-      });
-      setResult({ text: "已提交撤单请求 · " + order.orderId });
-    } catch (error) {
-      setResult({ text: errorMessage(error), error: true });
-    } finally {
-      cancelPending.current = false;
-      setCanceling(false);
-      setTicket(undefined);
-    }
-  }
-
-  return (
-    <>
-      <div className="tv-dock-alert preview-row-controls" ref={heading} tabIndex={-1}>
-        <Button
-          size="sm"
-          disabled={!connected || !snapshot || !tradeSymbol(symbol)}
-          onClick={event => {
-            opener.current = event.currentTarget;
-            setResult(undefined);
-            setTicket({ kind: "new", symbol });
-          }}
-        >
-          <Plus size={13} aria-hidden="true" />下单 {tradeSymbol(symbol) ? symbol : ""}
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => broker.refresh()}>
-          <RefreshCw size={12} aria-hidden="true" />刷新
-        </Button>
-        {!connected && <span role="status" className="tv-muted">正在恢复交易连接…</span>}
-        {reading && <span role="status" className="tv-muted">正在核对订单…</span>}
-        {result && <span role={result.error ? "alert" : "status"} className={result.error ? "pnl-up" : "tv-muted"}>{result.text}</span>}
-      </div>
-
-      {!snapshot && <p className="tv-dock-msg" role="status">正在读取持仓和订单…</p>}
-
-      {snapshot && tab === "positions" && (
-        positions.length === 0 ? <p className="tv-dock-msg">暂无持仓</p> : (
-          <table className="tv-table" aria-label="Schwab 持仓">
-            <thead>
-              <tr>
-                <th>标的</th>
-                <th>方向</th>
-                <th className="num">数量</th>
-                <th className="num">均价</th>
-                <th className="num">现价</th>
-                <th className="num">未实现盈亏</th>
-                <th className="num">当日盈亏</th>
-                <th>类型</th>
-              </tr>
-            </thead>
-            <tbody>
-              {positions.map(position => (
-                <tr key={position.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className="tv-wl-sym"
-                      onClick={() => onSelectSymbol(position.symbol.trim().replace(/ +/g, " "))}
-                    >
-                      {position.symbol}
-                    </button>
-                  </td>
-                  <td>{position.direction}</td>
-                  <td className="num">{quoteNumber(position.qty)}</td>
-                  <td className="num">{quoteNumber(position.avgPrice)}</td>
-                  <td className="num">{quoteNumber(position.marketPrice)}</td>
-                  <td className={"num " + (quoteTone(position.pl) ?? "")}>{quoteNumber(position.pl)}</td>
-                  <td className={"num " + (quoteTone(position.dailyPnL) ?? "")}>{quoteNumber(position.dailyPnL)}</td>
-                  <td className="tv-muted">{position.assetTypeLabel}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )
-      )}
-
-      {tab === "executions" && (
-        <Executions
-          key={symbol}
-          account={account.id}
-          symbol={symbol}
-          broker={broker}
-          connected={connected}
-          onExecutions={onExecutions}
-          fillVersion={snapshot?.orders.reduce((sum, order) => sum + (order.filledQty ?? 0), 0) ?? 0}
-        />
-      )}
-
-      {snapshot && (tab === "working" || tab === "history") && (
-        orders.length === 0 ? <p className="tv-dock-msg">暂无订单</p> : (
-          <table className="tv-table" aria-label={tab === "working" ? "Schwab 当前订单" : "Schwab 历史订单"}>
-            <thead>
-              <tr>
-                <th>标的</th>
-                <th>状态</th>
-                <th>方向</th>
-                <th>类型</th>
-                <th className="num">限价</th>
-                <th className="num">止损价</th>
-                <th className="num">委托 / 成交</th>
-                <th className="num">成交均价</th>
-                <th>更新时间</th>
-                {tab === "working" && <th>操作</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map(order => (
-                <tr key={order.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className="tv-wl-sym"
-                      onClick={() => onSelectSymbol(order.symbol.trim().replace(/ +/g, " "))}
-                    >
-                      {order.symbol}
-                    </button>
-                  </td>
-                  <td>{orderStatusLabels[order.rawStatus ?? ""] ?? order.rawStatus ?? "—"}</td>
-                  <td>{orderInstructions[order.instruction ?? ""] ?? order.instruction ?? "—"}</td>
-                  <td>{orderTypeLabels[order.rawType ?? ""] ?? order.rawType ?? "—"}</td>
-                  <td className="num">{quoteNumber(order.limitPrice)}</td>
-                  <td className="num">{quoteNumber(order.stopPrice)}</td>
-                  <td className="num">{quoteNumber(order.qty)} / {quoteNumber(order.filledQty)}</td>
-                  <td className="num">{quoteNumber(order.avgPrice)}</td>
-                  <td className="tv-muted">{formatDateTime(order.updateTime)}</td>
-                  {tab === "working" && (
-                    <td>
-                      <div className="preview-row-controls">
-                        {order.editable !== false && (
-                          <button
-                            type="button"
-                            className="tv-link-btn"
-                            aria-label={"改单 " + order.id}
-                            disabled={!connected || reading}
-                            onClick={event => void review(event, "edit", order.id)}
-                          >
-                            改单
-                          </button>
-                        )}
-                        {order.cancelable !== false && (
-                          <button
-                            type="button"
-                            className="tv-link-btn pnl-up"
-                            aria-label={"撤单 " + order.id}
-                            disabled={!connected || reading}
-                            onClick={event => void review(event, "cancel", order.id)}
-                          >
-                            撤单
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )
-      )}
-
-      {ticket?.kind === "new" && (
-        <OrderTicket
-          account={account}
-          broker={broker}
-          connected={connected}
-          symbol={ticket.symbol}
-          onClose={() => setTicket(undefined)}
-          onClosed={restoreFocus}
-          onResult={setResult}
-        />
-      )}
-      {ticket?.kind === "edit" && (
-        <OrderTicket
-          account={account}
-          broker={broker}
-          connected={connected}
-          original={ticket.order}
-          symbol={ticket.order.orderLegCollection[0]!.instrument.symbol}
-          onClose={() => setTicket(undefined)}
-          onClosed={restoreFocus}
-          onResult={setResult}
-        />
-      )}
-      <ConfirmDialog
-        open={ticket?.kind === "cancel"}
-        title="撤销订单"
-        busy={canceling}
-        confirmLabel="确认撤单"
-        busyLabel="提交中…"
-        description={ticket?.kind === "cancel" ? [
-          account.name, "订单 " + ticket.order.orderId,
-          ...ticket.order.orderLegCollection.map(leg => [
-            leg.instrument.symbol, orderInstructions[leg.instruction] ?? leg.instruction, leg.quantity ?? "—",
-          ].join(" · ")),
-        ].join("\n") : undefined}
-        onCancel={() => setTicket(undefined)}
-        onClosed={restoreFocus}
-        onConfirm={() => { if (ticket?.kind === "cancel") void cancel(ticket.order); }}
-      />
-    </>
-  );
-}
-
 function Executions({ account, symbol, broker, connected, fillVersion, onExecutions }: {
-  account: string; symbol: string; broker: Account["broker"]; connected: boolean; fillVersion: number;
-  onExecutions(rows: Execution[] | undefined): void;
+  account: string; symbol: string; broker: NonNullable<TradingController["state"]>["broker"];
+  connected: boolean; fillVersion: number; onExecutions(rows: Execution[] | undefined): void;
 }) {
   const [rows, setRows] = useState<ReturnType<typeof executionsSchema.parse>>();
   const [error, setError] = useState("");
@@ -429,7 +385,7 @@ function Executions({ account, symbol, broker, connected, fillVersion, onExecuti
             <td><strong>{row.symbol}</strong></td>
             <td className={row.side === 1 ? "pnl-up" : "pnl-down"}>{row.side === 1 ? "买入" : "卖出"}</td>
             <td className="num">{quoteNumber(row.qty)}</td>
-            <td className="num">{quoteNumber(row.price)}</td>
+            <td className="num">{quotePrice(row.price)}</td>
             <td className="tv-muted">{formatDateTime(row.time * 1000)}</td>
           </tr>
         ))}

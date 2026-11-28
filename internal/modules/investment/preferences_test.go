@@ -96,7 +96,13 @@ func TestPreferencesReadCanExcludeLegacyLayout(t *testing.T) {
 func TestPreviewLayoutPreference(t *testing.T) {
 	m := openInvestmentModule(t)
 	const old = `{"charts":[{}]}`
-	const current = `{"version":1,"sourceRevision":1,"indicators":[{"id":"ma","kind":"ma","length":13,"color":"#123abc"}],"drawings":[]}`
+	const current = `{"version":1,"sourceRevision":1,"indicators":[` +
+		`{"id":"ma","kind":"ma","length":13,"color":"#123abc"},` +
+		`{"id":"ema","kind":"ema","length":20,"color":"#123abc","visible":false},` +
+		`{"id":"boll","kind":"boll","length":20,"mult":2,"color":"#123abc"},` +
+		`{"id":"vwap","kind":"vwap","color":"#123abc"}],"drawings":[` +
+		`{"id":"ray","kind":"ray","symbol":"AAPL","resolution":"1D","color":"#123abc","width":1,"style":"solid","points":[{"time":1,"price":10},{"time":2,"price":11}]},` +
+		`{"id":"rect","kind":"rect","symbol":"AAPL","resolution":"1D","color":"#123abc","width":1,"style":"solid","points":[{"time":1,"price":10},{"time":2,"price":11}]}]}`
 	putPreference(t, m, "layout", 0, 1, "legacy", old, http.StatusOK)
 	putPreference(t, m, previewLayoutName, 0, 1, "preview", current, http.StatusOK)
 	putPreference(t, m, previewLayoutName, 0, 1, "other-tab", current, http.StatusConflict)
@@ -132,8 +138,9 @@ func TestPreviewLayoutPreference(t *testing.T) {
 		strings.Replace(current, `"version":1`, `"version":2`, 1),
 		strings.Replace(current, `"sourceRevision":1`, `"sourceRevision":null`, 1),
 		strings.Replace(current, `"length":13`, `"length":13,"fast":null`, 1),
-		strings.Replace(current, `"drawings":[]`,
-			`"drawings":[{"id":"trend","kind":"trend","symbol":"AAPL","resolution":"1D","color":"#123abc","width":1,"style":"solid","points":[{"time":1,"price":10},{"time":1,"price":11}]}]`, 1),
+		strings.Replace(current, `"visible":false`, `"visible":null`, 1),
+		strings.Replace(current, `"mult":2`, `"mult":11`, 1),
+		strings.Replace(current, `"time":2`, `"time":1`, 1),
 	} {
 		putPreference(t, m, previewLayoutName, 1, 1, "other-tab", invalid, http.StatusBadRequest)
 	}
