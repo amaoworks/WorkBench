@@ -4,10 +4,12 @@ import {
   type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import type { Anchor, Drawing, Indicator } from "./layoutSchema";
+import { applyPriceVolumeStretch } from "./chartHelpers.js";
 import { quoteChange, quotePrice } from "./quoteFormat";
 
 type Point = { time: Time; value: number };
 export type OHLCVBar = { time: number; open: number; high: number; low: number; close: number; volume: number };
+export type PriceSeries = ISeriesApi<"Candlestick"> | ISeriesApi<"Bar"> | ISeriesApi<"Line"> | ISeriesApi<"Area">;
 
 export type IndicatorReading =
   | { kind: "ma" | "ema" | "vwap" | "rsi"; value: number }
@@ -110,7 +112,7 @@ export function volumeWeightedAverage(bars: ReadonlyArray<OHLCVBar>, daily: bool
 
 export function attachIndicators(
   chart: IChartApi,
-  candles: ISeriesApi<"Candlestick">,
+  candles: PriceSeries,
   indicators: Indicator[],
   getBars: () => ReadonlyArray<OHLCVBar>,
   daily: boolean,
@@ -119,7 +121,7 @@ export function attachIndicators(
   const disposables: (() => void)[] = [];
   const updates: ((bars: ReadonlyArray<OHLCVBar>, values: number[], times: Time[]) => void)[] = [];
   const readings = new Map<string, Map<Time, IndicatorReading>>();
-  let pane = 0;
+  let pane = 1; // pane 0 is price, pane 1 is volume; oscillators start at 2
   for (const item of indicators) {
     if (item.visible === false) continue;
     const isOverlay = item.kind === "ma" || item.kind === "ema" || item.kind === "boll" || item.kind === "vwap";
@@ -201,11 +203,7 @@ export function attachIndicators(
       });
     }
   }
-  if (pane) {
-    const [main, ...studies] = chart.panes();
-    main?.setStretchFactor(Math.max(3, studies.length));
-    for (const study of studies) study.setStretchFactor(1);
-  }
+  applyPriceVolumeStretch(chart);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const emit = () => {
@@ -294,7 +292,7 @@ function formatDuration(seconds: number) {
 
 export function hitTestDrawing(
   chart: IChartApi,
-  candles: ISeriesApi<"Candlestick">,
+  candles: PriceSeries,
   drawings: ReadonlyArray<Drawing>,
   x: number,
   y: number,
@@ -344,7 +342,7 @@ export function hitTestDrawing(
 
 export function attachDrawings(
   chart: IChartApi,
-  candles: ISeriesApi<"Candlestick">,
+  candles: PriceSeries,
   drawings: Drawing[],
   options?: {
     hidden?: boolean;

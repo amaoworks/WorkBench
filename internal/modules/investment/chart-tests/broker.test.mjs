@@ -41,7 +41,19 @@ async function setup(t, handler = () => undefined, options = {}) {
 test('buildOrder enforces session, duration, type and option constraints', () => {
     assert.equal(buildOrder(order).duration, 'DAY');
     assert.equal(buildOrder(order).session, 'NORMAL');
-    assert.equal(buildOrder({ ...order, session: 'AM', duration: { type: 'GTC' } }).duration, 'GOOD_TILL_CANCEL');
+    assert.equal(buildOrder({ ...order, session: 'SEAMLESS', duration: { type: 'GTC' } }).duration, 'GOOD_TILL_CANCEL');
+    assert.equal(buildOrder({ ...order, session: 'AM' }).session, 'AM');
+    assert.throws(() => buildOrder({ ...order, session: 'AM', duration: { type: 'GTC' } }), /盘前和盘后/);
+    assert.throws(() => buildOrder({ ...order, session: 'PM', duration: { type: 'GTC' } }), /盘前和盘后/);
+    assert.equal(buildOrder(
+        { ...order, session: 'AM', duration: { type: 'GTC' } },
+        { ...rawOrder, session: 'AM', duration: 'GOOD_TILL_CANCEL' },
+    ).duration, 'GOOD_TILL_CANCEL');
+    assert.throws(() => buildOrder({ ...order, side: -1 }), /持仓/);
+    assert.equal(buildOrder({ ...order, side: -1, longQuantity: 0 }).orderLegCollection[0].instruction, 'SELL_SHORT');
+    assert.equal(buildOrder({ ...order, side: -1, longQuantity: 8 }).orderLegCollection[0].instruction, 'SELL');
+    assert.equal(buildOrder({ ...order, side: -1, isClose: true }).orderLegCollection[0].instruction, 'SELL');
+    assert.equal(buildOrder({ ...order, side: 1, isClose: true }).orderLegCollection[0].instruction, 'BUY_TO_COVER');
     assert.equal(buildOrder({ ...order, symbol: 'AAPL  261218C00200000', side: -1, isClose: true }).orderLegCollection[0].instruction, 'SELL_TO_CLOSE');
     assert.throws(() => buildOrder({ ...order, qty: 0 }), /数量/);
     assert.throws(() => buildOrder({ ...order, type: 2, session: 'AM' }), /股票限价单/);

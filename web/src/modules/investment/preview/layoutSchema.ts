@@ -34,21 +34,59 @@ export const drawingSchema = z.discriminatedUnion("kind", [
 
 export const maxIndicators = 12;
 export const maxDrawings = 250;
+export const chartTypeSchema = z.enum(["candles", "hollow", "bars", "line", "area", "heikin"]);
+export const chartSettingsSchema = z.object({
+  grid: z.boolean().optional(),
+  lastPriceLine: z.boolean().optional(),
+  scaleMode: z.enum(["normal", "percent", "log"]).optional(),
+  autoScale: z.boolean().optional(),
+  precision: z.int().min(0).max(8).optional(),
+  gridContrast: z.enum(["default", "strong"]).optional(),
+}).strict();
+
 export const previewLayoutName = "lwc:layout";
 export const previewLayoutSchema = z.object({
   version: z.literal(1),
   sourceRevision: z.int().positive().optional(),
   indicators: z.array(indicatorSchema).max(maxIndicators),
   drawings: z.array(drawingSchema).max(maxDrawings),
+  chartType: chartTypeSchema.optional(),
+  chartSettings: chartSettingsSchema.optional(),
 }).strict().refine(({ indicators, drawings }) => {
   const ids = [...indicators, ...drawings].map(item => item.id);
   return new Set(ids).size === ids.length;
 });
 
+// Earlier preference writes could persist an unset appearance field as null or an empty enum.
+export const savedPreviewLayoutSchema = z.preprocess(value => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const layout = { ...value };
+  if ("chartType" in layout && (layout.chartType === null || layout.chartType === "")) delete layout.chartType;
+  if ("chartSettings" in layout) {
+    const settings = layout.chartSettings;
+    if (settings === null) delete layout.chartSettings;
+    else if (typeof settings === "object" && !Array.isArray(settings)) {
+      layout.chartSettings = Object.fromEntries(Object.entries(settings).filter(([key, field]) => {
+        if (field === null) return !Object.hasOwn(chartSettingsSchema.shape, key);
+        return field !== "" || (key !== "scaleMode" && key !== "gridContrast");
+      }));
+    }
+  }
+  return layout;
+}, previewLayoutSchema);
+
 export type PreviewLayout = z.infer<typeof previewLayoutSchema>;
 export type Indicator = z.infer<typeof indicatorSchema>;
 export type Drawing = z.infer<typeof drawingSchema>;
 export type Anchor = z.infer<typeof point>;
+export type ChartType = z.infer<typeof chartTypeSchema>;
+export type ChartSettings = z.infer<typeof chartSettingsSchema>;
+export type ScaleMode = NonNullable<ChartSettings["scaleMode"]>;
+
+export const defaultChartType: ChartType = "candles";
+export const defaultChartSettings = {
+  grid: true, lastPriceLine: true, scaleMode: "normal", autoScale: true, gridContrast: "default",
+} as const satisfies ChartSettings;
 
 export const emptyLayout: PreviewLayout = { version: 1, indicators: [], drawings: [] };
 export const indicatorNames = {

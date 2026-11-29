@@ -3,11 +3,11 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import {
-  CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineStyle, PriceScaleMode, TickMarkType,
+  AreaSeries, BarSeries, CandlestickSeries, createChart, createSeriesMarkers, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, TickMarkType,
   type IChartApi, type IPriceLine, type ISeriesApi, type Time, type UTCTimestamp,
 } from "lightweight-charts";
 import {
-  createPreviewMarket, futuBarTime, getBucketTime, observeMarket, supportsNight,
+  aggregateBars, createPreviewMarket, futuBarTime, getBucketTime, heikinAshiBars, hourSourceResolution, observeMarket, supportsNight, updateDisplayBar, updateHeikinAshiBar,
   type Bar, type Connection, type MarketStatus, type PreviewMarket, type Provider, type Resolution, type Session,
 } from "./market.js";
 
@@ -22,32 +22,37 @@ import { SymbolSearch } from "./SymbolSearch";
 import { WatchlistsPanel } from "./WatchlistsPanel";
 import { QuoteDetails } from "./QuoteDetails";
 import { OrderPanel, type OrderDraftSeed } from "./OrderPanel";
-import { MonitorSidePanel } from "./MonitorSidePanel";
+import { MonitorSidePanel, type MonitorDraft } from "./MonitorSidePanel";
 import { SaveFeedback } from "./SaveFeedback";
 import { DrawingRail, IndicatorsDialog, SelectedDrawingToolbar } from "./ChartTools";
+import { ChartContextMenu, ChartSettingsDialog, ChartTypeMenu } from "./ChartMenus";
+import { resolvedChartSettings, resolvedChartType } from "./chartAppearance";
+import {
+  PRICE_PANE_INDEX, applyPriceVolumeStretch, fallbackIntraday,
+  isLongPeriod, replaceSeries, selectionForPeriod, selectionForQuickRange,
+} from "./chartHelpers.js";
 import {
   attachDrawings, attachIndicators, hitTestDrawing,
-  type DrawingPreview, type IndicatorReading, type MeasureSpan,
+  type DrawingPreview, type IndicatorReading, type MeasureSpan, type PriceSeries,
 } from "./chartOverlay";
 import { usePreviewLayout } from "./usePreviewLayout";
 import { useTrading, type TradingController } from "./useTrading";
 import {
   emptyLayout, indicatorSummary, layoutID, maxDrawings,
-  type Anchor, type Drawing as LayoutDrawing, type PreviewLayout,
+  type Anchor, type ChartSettings, type ChartType, type Drawing as LayoutDrawing, type PreviewLayout,
 } from "./layoutSchema";
-import { quoteChange, quoteNumber, quotePrice, quoteTone, quoteVolume } from "./quoteFormat";
+import { monitorThresholdAtPrice, quoteChange, quoteNumber, quotePrice, quoteTone, quoteVolume } from "./quoteFormat";
 import {
   orderInputFromReview, readReviewedOrder, tradeSymbol, working,
   type Execution, type ReviewedOrder, type TradingSnapshot,
 } from "./tradingSchema";
 
 type Theme = "light" | "dark";
-type ScaleMode = "normal" | "percent" | "log";
 type SideTab = "watchlist" | "order" | "monitor";
 type QuickRangeId = "1D" | "5D" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL";
 type BarWithPrev = { bar: Bar; prevClose?: number };
 type ChartView = { last?: Bar; prevClose?: number; loading?: boolean; loadingEarlier?: boolean; oldest?: boolean; error?: string };
-type Drawing = { chart: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram"> };
+type Drawing = { chart: IChartApi; candles: PriceSeries; volume: ISeriesApi<"Histogram">; heikinBars: Bar[] };
 type Position = TradingSnapshot["positions"][number];
 type OrderRow = TradingSnapshot["orders"][number];
 type ActiveStroke = { kind: LayoutDrawing["kind"]; symbol: string; resolution: Resolution; first?: Anchor };
@@ -59,6 +64,9 @@ const periods: ReadonlyArray<{ value: Resolution; short: string; name: string; d
   { value: "5", short: "5m", name: "5 分钟", days: 14 },
   { value: "15", short: "15m", name: "15 分钟", days: 21 },
   { value: "30", short: "30m", name: "30 分钟", days: 28 },
+  { value: "60", short: "1h", name: "1 小时", days: 60 },
+  { value: "120", short: "2h", name: "2 小时", days: 120 },
+  { value: "240", short: "4h", name: "4 小时", days: 180 },
   { value: "1D", short: "日", name: "日线", days: 365 },
   { value: "1W", short: "周", name: "周线", days: 365 * 3 },
   { value: "1M", short: "月", name: "月线", days: 365 * 8 },
@@ -108,10 +116,6 @@ function canShowNight(market: MarketStatus, symbol: string) {
   return market.overnightEnabled && supportsNight(symbol);
 }
 
-function isLongPeriod(resolution: Resolution) {
-  return resolution.endsWith("D") || resolution.endsWith("W") || resolution.endsWith("M");
-}
-
 function chartTime(value: number): UTCTimestamp {
   return Math.floor(value / 1000) as UTCTimestamp;
 }
@@ -124,8 +128,69 @@ function volumeBar(bar: Bar) {
   return {
     time: chartTime(bar.time),
     value: bar.volume,
-    color: bar.close >= bar.open ? "rgba(217, 77, 90, 0.45)" : "rgba(8, 153, 129, 0.45)",
+    color: bar.close >= bar.open ? "rgba(217, 77, 90, 0.78)" : "rgba(8, 153, 129, 0.78)",
   };
+}
+
+function pricePoint(bar: Bar, chartType: ChartType) {
+  return chartType === "line" || chartType === "area" ? { time: chartTime(bar.time), value: bar.close } : candle(bar);
+}
+
+function setPriceData(renderer: Drawing, bars: readonly Bar[], chartType: ChartType) {
+  renderer.heikinBars = chartType === "heikin" ? heikinAshiBars(bars) : [];
+  const source = chartType === "heikin" ? renderer.heikinBars : bars;
+  renderer.candles.setData(source.map(bar => pricePoint(bar, chartType)) as never);
+}
+
+function updatePricePoint(renderer: Drawing, bar: Bar, chartType: ChartType) {
+  const price = chartType === "heikin" ? updateHeikinAshiBar(renderer.heikinBars, bar) : bar;
+  renderer.candles.update(pricePoint(price, chartType) as never);
+}
+
+function seriesFamily(chartType: ChartType) {
+  if (chartType === "bars") return "bar" as const;
+  if (chartType === "line") return "line" as const;
+  if (chartType === "area") return "area" as const;
+  return "candlestick" as const;
+}
+
+function priceFormat(precision = 2) {
+  return { type: "price" as const, precision, minMove: Number((10 ** -precision).toFixed(precision)) };
+}
+
+function priceSeriesOptions(chartType: ChartType, theme: Theme, settings: ReturnType<typeof resolvedChartSettings>) {
+  const last = settings.lastPriceLine;
+  const base = { priceLineVisible: last, lastValueVisible: last, priceFormat: priceFormat(settings.precision) };
+  if (chartType === "line") return { ...base, color: "#2962ff", lineWidth: 2 as const };
+  if (chartType === "area") {
+    return {
+      ...base, lineColor: "#2962ff", topColor: "rgba(41, 98, 255, 0.28)",
+      bottomColor: "rgba(41, 98, 255, 0.02)", lineWidth: 2 as const,
+    };
+  }
+  if (chartType === "bars") return { ...base, upColor: positive, downColor: negative, thinBars: false };
+  if (chartType === "hollow") {
+    return {
+      ...base, upColor: "rgba(0, 0, 0, 0)", downColor: negative, wickUpColor: positive, wickDownColor: negative,
+      borderVisible: true, borderUpColor: positive, borderDownColor: negative,
+    };
+  }
+  return {
+    ...base, upColor: positive, downColor: negative, wickUpColor: positive, wickDownColor: negative, borderVisible: false,
+  };
+}
+
+function addPriceSeries(chart: IChartApi, chartType: ChartType, theme: Theme, settings: ReturnType<typeof resolvedChartSettings>, paneIndex: number = PRICE_PANE_INDEX): PriceSeries {
+  const options = priceSeriesOptions(chartType, theme, settings);
+  const family = seriesFamily(chartType);
+  if (family === "bar") return chart.addSeries(BarSeries, options, paneIndex);
+  if (family === "line") return chart.addSeries(LineSeries, options, paneIndex);
+  if (family === "area") return chart.addSeries(AreaSeries, options, paneIndex);
+  return chart.addSeries(CandlestickSeries, options, paneIndex);
+}
+
+function replacePriceSeries(chart: IChartApi, previous: PriceSeries, chartType: ChartType, theme: Theme, settings: ReturnType<typeof resolvedChartSettings>): PriceSeries {
+  return replaceSeries<PriceSeries>(chart, previous, paneIndex => addPriceSeries(chart, chartType, theme, settings, paneIndex));
 }
 
 function reportTerminal(state: "progress" | "ready" | "failed") {
@@ -344,6 +409,7 @@ export function InvestmentPreview() {
   const [rangeRequest, setRangeRequest] = useState<{ id: QuickRangeId; nonce: number }>();
 
   const [orderSeed, setOrderSeed] = useState<OrderDraftSeed>();
+  const [monitorDraft, setMonitorDraft] = useState<MonitorDraft>();
   const [cancelTarget, setCancelTarget] = useState<ReviewedOrder>();
   const [tradingNotice, setTradingNotice] = useState<{ text: string; error?: boolean }>();
   const [reviewingOrder, setReviewingOrder] = useState(false);
@@ -353,11 +419,12 @@ export function InvestmentPreview() {
   const cancelOpener = useRef<HTMLElement | null>(null);
   const orderNonce = useRef(0);
 
-  const { symbol, resolution, session: savedSession } = settings.selection ?? defaultSelection;
+  const { symbol, resolution: savedResolution, session: savedSession } = settings.selection ?? defaultSelection;
   const night = market ? canShowNight(market.status, symbol) : false;
   const session = !night && (savedSession === "night" || savedSession === "equity24h") ? "regular" : savedSession;
   const enabled = Boolean(settings.selection);
   const provider = market?.status.provider;
+  const resolution = fallbackIntraday(savedResolution, session, provider);
   const canTrade = Boolean(provider === "schwab" && market?.status.schwabConnected && !market.status.reauthorizationRequired);
   const feed = market?.feed ?? null;
 
@@ -475,6 +542,22 @@ export function InvestmentPreview() {
     openSideTab("order");
   }
 
+  function addHorizontalAt(price: number) {
+    if (!tools.layout || tools.layout.drawings.length >= maxDrawings) return;
+    const drawing: LayoutDrawing = {
+      id: layoutID(), symbol, resolution, color: "#2962ff", width: 1, style: "solid",
+      kind: "horizontal", points: [{ price }],
+    };
+    tools.save({ ...tools.layout, drawings: [...tools.layout.drawings, drawing] });
+    setSelectedDrawingId(drawing.id);
+    if (hideDrawings) setHideDrawings(false);
+  }
+
+  function openMonitorFromPrice(price: number) {
+    setMonitorDraft({ nonce: Date.now(), ...monitorThresholdAtPrice(price, currentQuote) });
+    openSideTab("monitor");
+  }
+
   async function reviewOrder(kind: "edit" | "cancel", orderId: string, trigger?: HTMLElement) {
     const { state } = trading;
     if (!state?.connected) return;
@@ -527,14 +610,13 @@ export function InvestmentPreview() {
   function applyQuickRange(rangeId: QuickRangeId) {
     const spec = quickRanges.find(item => item.id === rangeId);
     if (!spec || !enabled) return;
-    const targetRes = session === "regular" ? spec.regularRes : spec.extendedRes;
-    if (!targetRes) return;
+    const next = selectionForQuickRange({ symbol, session, provider, spec });
     setStroke(undefined);
     setMeasuring(false);
     setSelectedDrawingId(undefined);
     setRangeRequest(current => ({ id: rangeId, nonce: (current?.nonce ?? 0) + 1 }));
-    if (resolution !== targetRes) {
-      settings.save({ symbol, resolution: targetRes, session });
+    if (resolution !== next.resolution || session !== next.session) {
+      settings.save({ symbol, resolution: next.resolution, session: next.session });
     }
   }
 
@@ -636,27 +718,30 @@ export function InvestmentPreview() {
             provider={provider === "none" ? undefined : provider} onSelect={selectSymbol} />
           <div className="tv-sep" />
           <div className="tv-header-group" role="group" aria-label="周期">
-            {periods.map(item => (
+            {periods.map(item => {
+              const next = selectionForPeriod({ symbol, session, provider, nextResolution: item.value });
+              return (
               <button
                 key={item.value}
                 type="button"
                 className="tv-tool-btn"
-                title={item.name}
-                aria-label={item.name}
+                title={next.sessionSwitched ? item.name + "（将切换至常规时段）" : item.name}
+                aria-label={next.sessionSwitched ? item.name + "（将切换至常规时段）" : item.name}
                 aria-pressed={resolution === item.value}
-                disabled={!enabled || (session !== "regular" && isLongPeriod(item.value))}
+                disabled={!enabled}
                 onClick={() => {
-                  if (resolution === item.value) return;
+                  if (resolution === item.value && session === next.session) return;
                   setStroke(undefined);
                   setMeasuring(false);
                   setSelectedDrawingId(undefined);
                   setRangeRequest(undefined);
-                  settings.save({ symbol, resolution: item.value, session });
+                  settings.save({ symbol, resolution: next.resolution, session: next.session });
                 }}
               >
                 {item.short}
               </button>
-            ))}
+              );
+            })}
           </div>
           <div className="tv-sep" />
           <IndicatorsDialog
@@ -667,6 +752,23 @@ export function InvestmentPreview() {
             editingId={editingIndicatorId}
             onEditingIdChange={setEditingIndicatorId}
             onSave={next => { setStroke(undefined); tools.save(next); }}
+          />
+          <div className="tv-sep" />
+          <ChartTypeMenu
+            value={resolvedChartType(tools.layout?.chartType)}
+            disabled={!enabled || !tools.layout}
+            onChange={chartType => {
+              if (!tools.layout) return;
+              tools.save({ ...tools.layout, chartType });
+            }}
+          />
+          <ChartSettingsDialog
+            settings={resolvedChartSettings(tools.layout?.chartSettings)}
+            disabled={!enabled || !tools.layout}
+            onChange={chartSettings => {
+              if (!tools.layout) return;
+              tools.save({ ...tools.layout, chartSettings: { ...tools.layout.chartSettings, ...chartSettings } });
+            }}
           />
         </div>
 
@@ -687,7 +789,7 @@ export function InvestmentPreview() {
               settings.save({
                 symbol,
                 session: option.value,
-                resolution: option.value !== "regular" && isLongPeriod(resolution) ? "5" : resolution,
+                resolution: fallbackIntraday(resolution, option.value, provider),
               });
             }}
           />
@@ -783,7 +885,16 @@ export function InvestmentPreview() {
                 selectedDrawing={selectedDrawing}
                 rangeRequest={rangeRequest}
                 onQuickRange={applyQuickRange}
+                chartType={resolvedChartType(tools.layout?.chartType)}
+                chartSettings={resolvedChartSettings(tools.layout?.chartSettings)}
+                canAddLine={Boolean(tools.layout) && (tools.layout?.drawings.length ?? 0) < maxDrawings}
+                onChartSettings={chartSettings => {
+                  if (!tools.layout) return;
+                  tools.save({ ...tools.layout, chartSettings: { ...tools.layout.chartSettings, ...chartSettings } });
+                }}
                 onQuickTrade={(side, price) => openOrderPanel({ symbol, side, type: 1, limitPrice: price })}
+                onAddHorizontal={addHorizontalAt}
+                onAddMonitor={openMonitorFromPrice}
                 onClosePosition={pos => {
                   const isShort = pos.direction === "卖空";
                   const isOption = pos.assetTypeLabel === "期权";
@@ -874,7 +985,7 @@ export function InvestmentPreview() {
                 />
               )}
               {effectiveSideTab === "monitor" && (
-                <MonitorSidePanel symbol={symbol} onSelectSymbol={selectSymbol} />
+                <MonitorSidePanel symbol={symbol} onSelectSymbol={selectSymbol} draft={monitorDraft} />
               )}
             </aside>
           </>
@@ -1035,8 +1146,8 @@ function TradingDock({
 function MarketChart({
   provider, feed, selection: { symbol, resolution, session }, theme, quote, canTrade,
   positions, workingOrders, layout, executions, activeStroke, measuring, magnet, hideDrawings,
-  selectedDrawing, rangeRequest,
-  onQuickRange, onQuickTrade, onClosePosition, onEditOrder, onCancelOrder,
+  selectedDrawing, rangeRequest, chartType, chartSettings, canAddLine,
+  onQuickRange, onQuickTrade, onAddHorizontal, onAddMonitor, onChartSettings, onClosePosition, onEditOrder, onCancelOrder,
   onToggleIndicator, onEditIndicator, onRemoveIndicator,
   onSelectDrawing, onUpdateDrawing, onDeleteDrawing, onCancelDrawing, onConnectionChange, onAnchor,
 }: {
@@ -1046,8 +1157,12 @@ function MarketChart({
   activeStroke?: ActiveStroke; measuring: boolean; magnet: boolean; hideDrawings: boolean;
   selectedDrawing?: LayoutDrawing;
   rangeRequest?: { id: QuickRangeId; nonce: number };
+  chartType: ChartType; chartSettings: ReturnType<typeof resolvedChartSettings>; canAddLine: boolean;
   onQuickRange(id: QuickRangeId): void;
   onQuickTrade(side: 1 | -1, price?: number): void;
+  onAddHorizontal(price: number): void;
+  onAddMonitor(price: number): void;
+  onChartSettings(patch: ChartSettings): void;
   onClosePosition(position: Position): void;
   onEditOrder(orderId: string): void;
   onCancelOrder(orderId: string, trigger: HTMLElement): void;
@@ -1074,21 +1189,28 @@ function MarketChart({
   } | null>(null);
   const onConnectionRef = useRef(onConnectionChange);
   const pendingRange = useRef<QuickRangeId | null>(null);
+  const oldestSourceMs = useRef<number | undefined>(undefined);
   useEffect(() => { onConnectionRef.current = onConnectionChange; }, [onConnectionChange]);
 
   const [view, setView] = useState<ChartView>({ loading: true });
   const [hovered, setHovered] = useState<BarWithPrev>();
   const [studyData, setStudyData] = useState<Map<string, Map<Time, IndicatorReading>>>(() => new Map());
-  const [scaleMode, setScaleMode] = useState<ScaleMode>("normal");
-  const [autoScale, setAutoScale] = useState(true);
   const [offLatest, setOffLatest] = useState(false);
   const [connection, setConnection] = useState<Connection>("connecting");
   const [attempt, setAttempt] = useState(0);
   const [hoverAnchor, setHoverAnchor] = useState<Anchor>();
   const [measureDraft, setMeasureDraft] = useState<{ first: Anchor; current: Anchor; locked: boolean }>();
   const [dragDraft, setDragDraft] = useState<LayoutDrawing>();
+  const [seriesVersion, setSeriesVersion] = useState(0);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; price: number }>();
+  const [volumeLegendTop, setVolumeLegendTop] = useState<number>();
+  const familyRef = useRef(seriesFamily(chartType));
+  const chartTypeRef = useRef(chartType);
+  useEffect(() => { chartTypeRef.current = chartType; }, [chartType]);
 
   const daily = isLongPeriod(resolution);
+  const scaleMode = chartSettings.scaleMode;
+  const autoScale = chartSettings.autoScale;
 
   useEffect(() => {
     if (!chartElement.current) return;
@@ -1099,13 +1221,15 @@ function MarketChart({
       timeScale: { rightOffset: 6, borderVisible: true },
       rightPriceScale: { borderVisible: true },
     });
-    const candles = chart.addSeries(CandlestickSeries, {
-      upColor: positive, downColor: negative, wickUpColor: positive, wickDownColor: negative, borderVisible: false,
-    });
-    const volume = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "" });
-    volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-    chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.2 } });
-    drawing.current = { chart, candles, volume };
+    const candles = addPriceSeries(chart, chartType, theme, chartSettings);
+    const volume = chart.addSeries(HistogramSeries, {
+      priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false,
+    }, 1);
+    volume.priceScale().applyOptions({ scaleMargins: { top: 0.12, bottom: 0 } });
+    chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.08, bottom: 0.04 } });
+    applyPriceVolumeStretch(chart);
+    drawing.current = { chart, candles, volume, heikinBars: [] };
+    familyRef.current = seriesFamily(chartType);
     chart.subscribeCrosshairMove(param => {
       setHovered(param.time !== undefined ? barsByTime.current.get(param.time) : undefined);
     });
@@ -1115,13 +1239,20 @@ function MarketChart({
       drawing.current = null;
       chart.remove();
     };
+    // The chart instance is created once; series, theme and settings are updated in later effects.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     const dark = theme === "dark";
+    const strong = chartSettings.gridContrast === "strong";
+    const gridColor = dark ? (strong ? "#2a2e39" : "#1f2430") : (strong ? "#d8dee8" : "#f0f3fa");
     drawing.current?.chart.applyOptions({
       layout: { background: { color: dark ? "#131722" : "#ffffff" }, textColor: dark ? "#b2b5be" : "#131722" },
-      grid: { vertLines: { color: dark ? "#1f2430" : "#f0f3fa" }, horzLines: { color: dark ? "#1f2430" : "#f0f3fa" } },
+      grid: {
+        vertLines: { color: gridColor, visible: chartSettings.grid },
+        horzLines: { color: gridColor, visible: chartSettings.grid },
+      },
       rightPriceScale: { borderColor: dark ? "#2a2e39" : "#e0e3eb" },
       timeScale: { borderColor: dark ? "#2a2e39" : "#e0e3eb" },
       crosshair: {
@@ -1129,7 +1260,25 @@ function MarketChart({
         horzLine: { color: dark ? "#758696" : "#9598a1", labelBackgroundColor: dark ? "#2a2e39" : "#131722" },
       },
     });
-  }, [theme]);
+  }, [theme, chartSettings.grid, chartSettings.gridContrast]);
+
+  useEffect(() => {
+    const renderer = drawing.current;
+    if (!renderer) return;
+    const family = seriesFamily(chartType);
+    if (familyRef.current !== family) {
+      renderer.candles = replacePriceSeries(renderer.chart, renderer.candles, chartType, theme, chartSettings);
+      applyPriceVolumeStretch(renderer.chart);
+      familyRef.current = family;
+      setSeriesVersion(value => value + 1);
+    } else {
+      renderer.candles.applyOptions(priceSeriesOptions(chartType, theme, chartSettings));
+    }
+    const bars = orderedBarsRef.current;
+    setPriceData(renderer, bars, chartType);
+    // Primitive fields are listed so a new settings object does not rebuild the series.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartType, theme, chartSettings.lastPriceLine, chartSettings.precision]);
 
   useEffect(() => {
     const mode = scaleMode === "percent"
@@ -1155,7 +1304,7 @@ function MarketChart({
       layer.dispose();
       indicatorLayer.current = null;
     };
-  }, [layout.indicators, daily]);
+  }, [layout.indicators, daily, seriesVersion]);
 
   const activeShapes = layout.drawings
     .filter(item => item.symbol === symbol && (item.kind === "horizontal" || item.resolution === resolution))
@@ -1187,7 +1336,7 @@ function MarketChart({
       measure,
     });
     return () => { if (drawing.current === renderer) dispose(); };
-  }, [layout.drawings, symbol, resolution, dragDraft, hideDrawings, selectedDrawing?.id, activeStroke, hoverAnchor, measuring, measureDraft]);
+  }, [layout.drawings, symbol, resolution, dragDraft, hideDrawings, selectedDrawing?.id, activeStroke, hoverAnchor, measuring, measureDraft, seriesVersion]);
 
   const quoteLastPrice = quote?.s === "ok" ? quote.v.lp : undefined;
   useEffect(() => {
@@ -1240,8 +1389,8 @@ function MarketChart({
       pendingRange.current = null;
       return;
     }
-    const oldestTime = renderer.candles.data()[0]?.time;
-    const oldestSec = typeof oldestTime === "number" ? oldestTime : latestSec;
+    const oldestMs = oldestSourceMs.current ?? orderedBarsRef.current[0]?.time;
+    const oldestSec = oldestMs === undefined ? latestSec : chartTime(oldestMs);
     if (oldestSec > fromSec && !view.oldest) {
       earlier.current?.(fromSec);
       return;
@@ -1272,8 +1421,10 @@ function MarketChart({
     };
     const onData = (scope: "full" | "update") => {
       if (scope === "full") { show(); return; }
-      const latest = candles.data().at(-1)?.time;
-      if (latest !== undefined && !populated.has(latest) && fills.some(fill => fill.candleTime === latest)) show();
+      const latestBar = orderedBarsRef.current.at(-1);
+      if (!latestBar) return;
+      const latest = chartTime(latestBar.time);
+      if (!populated.has(latest) && fills.some(fill => fill.candleTime === latest)) show();
     };
     show();
     candles.subscribeDataChanged(onData);
@@ -1282,9 +1433,9 @@ function MarketChart({
       candles.unsubscribeDataChanged(onData);
       markers.detach();
     };
-  }, [executions, symbol, resolution, session]);
+  }, [executions, symbol, resolution, session, seriesVersion]);
 
-  function resolvePointer(event: PointerEvent<HTMLDivElement>) {
+  function resolvePointer(event: { clientX: number; clientY: number }) {
     const renderer = drawing.current;
     if (!renderer) return null;
     const { chart, candles } = renderer;
@@ -1318,6 +1469,80 @@ function MarketChart({
     }
     return { x, y, width, height, anchor: { time, price: Number(price.toFixed(6)) } };
   }
+
+  function openContextMenu(clientX: number, clientY: number) {
+    if (activeStroke || measuring) return;
+    const pt = resolvePointer({ clientX, clientY });
+    if (!pt) return;
+    setContextMenu({
+      x: Math.min(clientX, window.innerWidth - 220),
+      y: Math.min(clientY, window.innerHeight - 280),
+      price: pt.anchor.price,
+    });
+  }
+
+  const openContextMenuRef = useRef(openContextMenu);
+  useEffect(() => { openContextMenuRef.current = openContextMenu; });
+  useEffect(() => {
+    const el = chartElement.current;
+    if (!el) return;
+    const onContextMenu = (event: globalThis.MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openContextMenuRef.current(event.clientX, event.clientY);
+    };
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (event.button !== 2) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openContextMenuRef.current(event.clientX, event.clientY);
+    };
+    const inChart = (event: globalThis.MouseEvent) => {
+      const rect = el.getBoundingClientRect();
+      return el.contains(event.target as Node) || (
+        event.clientX >= rect.left && event.clientX <= rect.right &&
+        event.clientY >= rect.top && event.clientY <= rect.bottom
+      );
+    };
+    const onDocMenu = (event: globalThis.MouseEvent) => {
+      if (!inChart(event)) return;
+      onContextMenu(event);
+    };
+    const onDocPointer = (event: globalThis.PointerEvent) => {
+      if (event.button !== 2 || !inChart(event)) return;
+      onPointerDown(event);
+    };
+    el.addEventListener("contextmenu", onContextMenu, { capture: true });
+    el.addEventListener("pointerdown", onPointerDown, { capture: true });
+    document.addEventListener("contextmenu", onDocMenu, { capture: true });
+    document.addEventListener("pointerdown", onDocPointer, { capture: true });
+    return () => {
+      el.removeEventListener("contextmenu", onContextMenu, { capture: true });
+      el.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      document.removeEventListener("contextmenu", onDocMenu, { capture: true });
+      document.removeEventListener("pointerdown", onDocPointer, { capture: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    const renderer = drawing.current;
+    if (!renderer) return;
+    const update = () => {
+      const pane = renderer.chart.panes()[1]?.getHTMLElement();
+      const stage = chartElement.current?.parentElement;
+      if (!pane || !stage) return;
+      setVolumeLegendTop(pane.getBoundingClientRect().top - stage.getBoundingClientRect().top + 6);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    const pane = renderer.chart.panes()[1]?.getHTMLElement();
+    if (pane) observer.observe(pane);
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [seriesVersion, view.last, layout.indicators]);
 
   function handlePointerDown(event: PointerEvent<HTMLDivElement>) {
     if (!event.isPrimary || event.button !== 0) return;
@@ -1418,14 +1643,16 @@ function MarketChart({
   useEffect(() => {
     const renderer = drawing.current;
     if (!renderer) return;
-    const { chart, candles, volume } = renderer;
+    const { chart, volume } = renderer;
     const selectionLife = new AbortController();
     let historyRequest: AbortController | undefined;
     let unsubscribe: (() => void) | undefined;
+    let sourceBars: Bar[] = [];
     let orderedBars: Bar[] = [];
     let last: Bar | undefined;
-    let oldest: Bar | undefined;
+    let oldestSource: Bar | undefined;
     let reachedStart = false;
+    oldestSourceMs.current = undefined;
     let hasHistory = false;
     let autoLoadBlocked = false;
     let loadingLive: Map<number, Bar> | undefined;
@@ -1444,14 +1671,26 @@ function MarketChart({
       barsByTime.current = index;
     }
 
-    orderedBarsRef.current = [];
+    orderedBarsRef.current = orderedBars;
     barsByTime.current.clear();
     setHovered(undefined);
     setOffLatest(false);
     setMeasureDraft(undefined);
     setHoverAnchor(undefined);
-    candles.setData([]);
+    setPriceData(renderer, [], chartTypeRef.current);
     volume.setData([]);
+    const sourceRes = hourSourceResolution(resolution);
+    function paint(source: Bar[]) {
+      sourceBars = source;
+      const bars = aggregateBars(source, resolution);
+      rebuildBarIndex(bars);
+      const current = drawing.current;
+      if (current) {
+        setPriceData(current, bars, chartTypeRef.current);
+        current.volume.setData(bars.map(volumeBar));
+      }
+      return bars;
+    }
     indicatorLayer.current?.refresh();
     chart.applyOptions({
       localization: { timeFormatter: labelTime },
@@ -1463,21 +1702,20 @@ function MarketChart({
       },
     });
 
-    function onBar(bar: Bar) {
+    function onBar(sourceBar: Bar) {
       if (selectionLife.signal.aborted) return;
-      if (loadingLive) loadingLive.set(bar.time, bar);
-      if (!hasHistory || (last && bar.time < last.time)) return;
-      const ts = chartTime(bar.time);
-      const prevBar = orderedBars.length && orderedBars.at(-1)!.time === bar.time
-        ? orderedBars.at(-2)
-        : orderedBars.at(-1);
-      if (orderedBars.length && orderedBars.at(-1)!.time === bar.time) orderedBars[orderedBars.length - 1] = bar;
-      else orderedBars.push(bar);
-      orderedBarsRef.current = orderedBars;
+      if (loadingLive) loadingLive.set(sourceBar.time, sourceBar);
+      if (!hasHistory) return;
+      const bar = updateDisplayBar(sourceBars, orderedBars, sourceBar, resolution);
+      if (!bar) return;
+      const prevBar = orderedBars.at(-2);
+      barsByTime.current.set(chartTime(bar.time), { bar, prevClose: prevBar?.close });
       last = bar;
-      barsByTime.current.set(ts, { bar, prevClose: prevBar?.close });
-      candles.update(candle(bar));
-      volume.update(volumeBar(bar));
+      const current = drawing.current;
+      if (current) {
+        updatePricePoint(current, bar, chartTypeRef.current);
+        current.volume.update(volumeBar(bar));
+      }
       indicatorLayer.current?.tick();
       setView(current => ({ ...current, last: bar, prevClose: prevBar?.close }));
     }
@@ -1493,32 +1731,32 @@ function MarketChart({
       if (info.subsession_id !== session) throw new Error("当前标的或行情源不支持所选时段。");
 
       async function history(older = false, targetFrom?: number) {
-        if (selectionLife.signal.aborted || (older && (!oldest || reachedStart || historyRequest))) return;
+        if (selectionLife.signal.aborted || (older && (!oldestSource || reachedStart || historyRequest))) return;
         historyRequest?.abort();
         const request = new AbortController();
         historyRequest = request;
         const live = new Map<number, Bar>();
         if (!older) loadingLive = live;
-        const to = older && oldest ? chartTime(oldest.time) : Math.floor(Date.now() / 1000) + 1;
+        const to = older && oldestSource ? chartTime(oldestSource.time) : Math.floor(Date.now() / 1000) + 1;
         const span = targetFrom !== undefined ? Math.max(days * daySeconds, to - targetFrom + daySeconds) : days * daySeconds;
         const signal = AbortSignal.any([selectionLife.signal, request.signal, AbortSignal.timeout(requestTimeout)]);
         setView(current => ({ ...current, loading: !older, loadingEarlier: older, error: undefined }));
         try {
-          const historyBars = await feed.read(info, resolution, { from: to - span, to }, signal);
+          const historyBars = await feed.read(info, sourceRes, { from: to - span, to }, signal);
           if (signal.aborted || request !== historyRequest) return;
           autoLoadBlocked = false;
           if (older) {
             const range = chart.timeScale().getVisibleLogicalRange();
-            const unique = new Map<UTCTimestamp, Bar>();
+            const unique = new Map<number, Bar>();
             for (const bar of historyBars) {
-              if (bar.time < to * 1000) unique.set(chartTime(bar.time), bar);
+              if (bar.time < to * 1000) unique.set(bar.time, bar);
             }
             const additions = [...unique.values()].sort((a, b) => a.time - b.time);
-            const combined = [...additions, ...orderedBars];
-            rebuildBarIndex(combined);
-            candles.setData(combined.map(candle));
-            volume.setData(combined.map(volumeBar));
-            if (additions[0]) oldest = additions[0];
+            const previousDisplayCount = orderedBars.length;
+            const combinedSource = [...additions, ...sourceBars.filter(bar => !unique.has(bar.time))];
+            const combined = paint(combinedSource);
+            oldestSource = sourceBars[0];
+            oldestSourceMs.current = oldestSource?.time;
             reachedStart = additions.length === 0;
             if (pendingRange.current && last) {
               const requested = pendingRange.current;
@@ -1526,36 +1764,35 @@ function MarketChart({
               const latestSec = chartTime(last.time);
               const fromSec = rangeStartSeconds(requested, latestSec);
               if (fromSec === null) chart.timeScale().fitContent();
-              else if (oldest) {
-                chart.timeScale().setVisibleRange({ from: Math.max(chartTime(oldest.time), fromSec) as UTCTimestamp, to: latestSec });
+              else if (oldestSource) {
+                chart.timeScale().setVisibleRange({ from: Math.max(chartTime(oldestSource.time), fromSec) as UTCTimestamp, to: latestSec });
               }
-            } else if (range && additions.length) {
+            } else if (range && combined.length > previousDisplayCount) {
+              const added = combined.length - previousDisplayCount;
               chart.timeScale().setVisibleLogicalRange({
-                from: range.from + additions.length, to: range.to + additions.length,
+                from: range.from + added, to: range.to + added,
               });
             }
           } else {
-            const merged = new Map<UTCTimestamp, Bar>();
-            for (const bar of historyBars) merged.set(chartTime(bar.time), bar);
-            for (const bar of live.values()) merged.set(chartTime(bar.time), bar);
-            const bars = [...merged.values()].sort((a, b) => a.time - b.time);
-            rebuildBarIndex(bars);
+            const merged = new Map<number, Bar>();
+            for (const bar of historyBars) merged.set(bar.time, bar);
+            for (const bar of live.values()) merged.set(bar.time, bar);
+            const bars = paint([...merged.values()].sort((a, b) => a.time - b.time));
             const firstLoad = !last;
-            candles.setData(bars.map(candle));
-            volume.setData(bars.map(volumeBar));
-            oldest = bars[0];
+            oldestSource = sourceBars[0];
+            oldestSourceMs.current = oldestSource?.time;
             last = bars.at(-1);
-            reachedStart = !oldest;
+            reachedStart = !oldestSource;
             hasHistory = true;
-            if (pendingRange.current && last && oldest) {
+            if (pendingRange.current && last && oldestSource) {
               const requested = pendingRange.current;
               const latestSec = chartTime(last.time);
               const fromSec = rangeStartSeconds(requested, latestSec);
               if (fromSec === null) {
                 chart.timeScale().fitContent();
                 pendingRange.current = null;
-              } else if (chartTime(oldest.time) <= fromSec || reachedStart) {
-                chart.timeScale().setVisibleRange({ from: Math.max(chartTime(oldest.time), fromSec) as UTCTimestamp, to: latestSec });
+              } else if (chartTime(oldestSource.time) <= fromSec || reachedStart) {
+                chart.timeScale().setVisibleRange({ from: Math.max(chartTime(oldestSource.time), fromSec) as UTCTimestamp, to: latestSec });
                 pendingRange.current = null;
               }
             } else if (firstLoad) {
@@ -1596,7 +1833,7 @@ function MarketChart({
         chart.timeScale().unsubscribeVisibleLogicalRangeChange(onVisibleRange);
       }, { once: true });
 
-      unsubscribe = feed.subscribe(info, resolution, {
+      unsubscribe = feed.subscribe(info, sourceRes, {
         onBar,
         onConnection(state) {
           if (selectionLife.signal.aborted) return;
@@ -1620,6 +1857,7 @@ function MarketChart({
     });
     return () => {
       selectionLife.abort();
+      oldestSourceMs.current = undefined;
       earlier.current = null;
       unsubscribe?.();
     };
@@ -1835,20 +2073,50 @@ function MarketChart({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onContextMenu={event => {
+          event.preventDefault();
+          event.stopPropagation();
+          openContextMenu(event.clientX, event.clientY);
+        }}
       />
+      {contextMenu && (
+        <ChartContextMenu
+          position={{ x: contextMenu.x, y: contextMenu.y }}
+          price={contextMenu.price}
+          canTrade={canTrade}
+          canAddLine={canAddLine}
+          onBuy={() => onQuickTrade(1, contextMenu.price)}
+          onSell={() => onQuickTrade(-1, contextMenu.price)}
+          onAddLine={() => onAddHorizontal(contextMenu.price)}
+          onAddMonitor={() => onAddMonitor(contextMenu.price)}
+          onReset={() => {
+            drawing.current?.chart.timeScale().fitContent();
+            drawing.current?.chart.priceScale("right").applyOptions({ autoScale: true });
+            if (!autoScale) onChartSettings({ autoScale: true });
+          }}
+          onClose={() => setContextMenu(undefined)}
+        />
+      )}
+
+      {volumeLegendTop != null && activeBar && (
+        <div className="tv-volume-legend" style={{ top: volumeLegendTop }}>
+          <b>成交量</b>
+          <span className="tv-num">{quoteVolume(activeBar.volume)}</span>
+        </div>
+      )}
 
       <footer className="tv-chart-footer">
         <div className="tv-chart-footer-group" role="group" aria-label="时间区间">
           {quickRanges.map(item => {
-            const disabled = session !== "regular" && !item.extendedRes;
+            const next = selectionForQuickRange({ symbol, session, provider, spec: item });
             return (
               <button
                 key={item.id}
                 type="button"
                 className="tv-footer-btn"
-                disabled={disabled || view.loading}
+                disabled={view.loading}
                 aria-pressed={rangeRequest?.id === item.id}
-                title={disabled ? "仅常规时段支持" : item.label}
+                title={next.sessionSwitched ? item.label + "（将切换至常规时段）" : item.label}
                 onClick={() => onQuickRange(item.id)}
               >
                 {item.label}
@@ -1879,7 +2147,7 @@ function MarketChart({
               title="百分比坐标"
               aria-label="百分比坐标"
               aria-pressed={scaleMode === "percent"}
-              onClick={() => setScaleMode(current => current === "percent" ? "normal" : "percent")}
+              onClick={() => onChartSettings({ scaleMode: scaleMode === "percent" ? "normal" : "percent" })}
             >
               %
             </button>
@@ -1889,7 +2157,7 @@ function MarketChart({
               title="对数坐标"
               aria-label="对数坐标"
               aria-pressed={scaleMode === "log"}
-              onClick={() => setScaleMode(current => current === "log" ? "normal" : "log")}
+              onClick={() => onChartSettings({ scaleMode: scaleMode === "log" ? "normal" : "log" })}
             >
               log
             </button>
@@ -1900,11 +2168,9 @@ function MarketChart({
               aria-label="自动缩放"
               aria-pressed={autoScale}
               onClick={() => {
-                setAutoScale(current => {
-                  const next = !current;
-                  drawing.current?.chart.priceScale("right").applyOptions({ autoScale: next });
-                  return next;
-                });
+                const next = !autoScale;
+                drawing.current?.chart.priceScale("right").applyOptions({ autoScale: next });
+                onChartSettings({ autoScale: next });
               }}
             >
               auto

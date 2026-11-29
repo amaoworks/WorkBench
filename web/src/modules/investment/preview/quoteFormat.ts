@@ -1,3 +1,5 @@
+import type { PreviewQuote } from "../schema";
+
 const plainNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 6 });
 const standardPrice = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const subDollarPrice = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -30,4 +32,15 @@ export function quoteVolume(value: number | null | undefined) {
 
 export function quoteTone(value: number | null | undefined) {
   return value && value > 0 ? "pnl-up" : value && value < 0 ? "pnl-down" : undefined;
+}
+
+export function monitorThresholdAtPrice(price: number, quote?: PreviewQuote) {
+  const previousClose = quote?.s === "ok" ? quote.v.prev_close_price : undefined;
+  if (previousClose == null || previousClose <= 0) return { direction: "up" as const, threshold: "" };
+  const percent = (price / previousClose - 1) * 100;
+  const threshold = Math.abs(percent).toFixed(2);
+  return {
+    direction: percent < 0 ? "down" as const : "up" as const,
+    threshold: threshold === "0.00" ? "" : threshold,
+  };
 }

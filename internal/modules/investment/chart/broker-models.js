@@ -31,8 +31,14 @@ export function buildOrder(order, original) {
     if (!duration || order.duration?.datetime) throw new Error('不支持的订单有效期');
     const session = String(order.customFields?.session ?? order.session ?? original?.session ?? 'NORMAL');
     if (!SESSIONS.includes(session)) throw new Error('不支持的交易时段，请重新选择');
-    if (session !== 'NORMAL' && (type !== 'LIMIT' || assetType !== 'EQUITY' || !['DAY', 'GOOD_TILL_CANCEL'].includes(duration))) {
-        throw new Error('盘前、盘后和延长时段仅支持当天有效或取消前有效的股票限价单');
+    if (session !== 'NORMAL') {
+        const allowed = session === 'SEAMLESS' ? ['DAY', 'GOOD_TILL_CANCEL'] : ['DAY'];
+        const preserved = original?.session === session && original?.duration === duration && !allowed.includes(duration);
+        if (type !== 'LIMIT' || assetType !== 'EQUITY' || (!allowed.includes(duration) && !preserved)) {
+            throw new Error(session === 'SEAMLESS'
+                ? '延长时段仅支持当天有效或取消前有效的股票限价单'
+                : '盘前和盘后仅支持当天有效的股票限价单');
+        }
     }
     if (type !== 'LIMIT' && ['FILL_OR_KILL', 'IMMEDIATE_OR_CANCEL'].includes(duration)) throw new Error('FOK/IOC 仅支持限价单');
     if (['STOP', 'STOP_LIMIT'].includes(type) && !['DAY', 'GOOD_TILL_CANCEL'].includes(duration)) throw new Error('止损单仅支持 DAY/GTC');
@@ -44,7 +50,10 @@ export function buildOrder(order, original) {
             const closing = order.isClose === true || order.isOpening === false;
             instruction = `${buy ? 'BUY' : 'SELL'}_TO_${closing ? 'CLOSE' : 'OPEN'}`;
         } else {
-            instruction = order.isClose && buy ? 'BUY_TO_COVER' : buy ? 'BUY' : 'SELL';
+            if (buy) instruction = order.isClose ? 'BUY_TO_COVER' : 'BUY';
+            else if (order.isClose || order.longQuantity > 0) instruction = 'SELL';
+            else if (order.longQuantity === 0) instruction = 'SELL_SHORT';
+            else throw new Error('请等待账户持仓加载后再核对卖单');
         }
     }
     const payload = {

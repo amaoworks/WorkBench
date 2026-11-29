@@ -7,6 +7,7 @@ import { loadMarketData, watchMarketData } from '../../../../../internal/modules
 import { SchwabStream } from '../../../../../internal/modules/investment/chart/stream.js';
 
 export { futuBarTime, getBucketTime } from '../../../../../internal/modules/investment/chart/datafeed-bars.js';
+export { aggregateBars, heikinAshiBars, hourBucketTime, hourSourceResolution, isHourResolution, updateDisplayBar, updateHeikinAshiBar } from '../../../../../internal/modules/investment/chart/chart-series.js';
 
 export function supportsNight(symbol) {
     return identifyAssetType(symbol) === 'EQUITIES';

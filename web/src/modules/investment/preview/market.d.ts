@@ -2,7 +2,7 @@ import type { PreviewQuote, PreviewSymbol } from "../schema";
 
 export type Provider = "schwab" | "futu";
 export type Session = "regular" | "extended" | "night" | "equity24h";
-export type Resolution = "1" | "5" | "15" | "30" | "1D" | "1W" | "1M";
+export type Resolution = "1" | "5" | "15" | "30" | "60" | "120" | "240" | "1D" | "1W" | "1M";
 
 export interface MarketStatus {
   provider: Provider | "none";
@@ -45,3 +45,11 @@ export function futuBarTime(resolution: Resolution, timestamp: number): number;
 export function getBucketTime(resolution: Resolution, timestamp: number): number;
 export function observeMarket(onChange: (market: MarketStatus) => void, onError: (error: Error) => void, signal: AbortSignal): Promise<void>;
 export function createPreviewMarket(provider: Provider): PreviewMarket;
+
+export function isHourResolution(resolution: Resolution): boolean;
+export function hourSourceResolution(resolution: Resolution): Resolution;
+export function hourBucketTime(resolution: Resolution, timestamp: number): number;
+export function aggregateBars(bars: readonly Bar[], resolution: Resolution): Bar[];
+export function heikinAshiBars(bars: readonly Bar[]): Bar[];
+export function updateDisplayBar(source: Bar[], displayed: Bar[], bar: Bar, resolution: Resolution): Bar | undefined;
+export function updateHeikinAshiBar(result: Bar[], bar: Bar): Bar;

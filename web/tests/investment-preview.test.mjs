@@ -13,13 +13,13 @@ after(() => server.close());
 
 const { bollingerBands, ema, movingAverage, movingAverageConvergence, relativeStrength, volumeWeightedAverage } =
   await server.ssrLoadModule("/src/modules/investment/preview/chartOverlay.ts");
-const { previewLayoutSchema } =
+const { previewLayoutSchema, savedPreviewLayoutSchema } =
   await server.ssrLoadModule("/src/modules/investment/preview/layoutSchema.ts");
 const { convertLegacyLayout } =
   await server.ssrLoadModule("/src/modules/investment/preview/legacyLayout.ts");
 const { orderInputFromReview, readReviewedOrder, tradeReviewText, tradeSymbol, working } =
   await server.ssrLoadModule("/src/modules/investment/preview/tradingSchema.ts");
-const { quoteChange, quoteNumber, quotePrice, quoteVolume } =
+const { monitorThresholdAtPrice, quoteChange, quoteNumber, quotePrice, quoteVolume } =
   await server.ssrLoadModule("/src/modules/investment/preview/quoteFormat.ts");
 
 test("indicator calculations produce expected SMA, RSI, EMA and MACD values", () => {
@@ -86,6 +86,14 @@ test("previewLayoutSchema validates ids, MACD periods, drawing anchors and optio
     ],
   };
   assert.equal(previewLayoutSchema.safeParse(valid).success, true);
+
+  const oldAppearance = { ...valid, chartType: "", chartSettings: { grid: false, scaleMode: "", precision: null } };
+  assert.equal(previewLayoutSchema.safeParse(oldAppearance).success, false);
+  const restored = savedPreviewLayoutSchema.parse(oldAppearance);
+  assert.deepEqual(restored.chartSettings, { grid: false });
+  assert.deepEqual(restored.drawings, valid.drawings);
+  assert.equal(restored.chartType, undefined);
+  assert.equal(savedPreviewLayoutSchema.parse({ ...valid, chartSettings: null }).chartSettings, undefined);
 
   // Duplicate ID across indicators and drawings
   assert.equal(previewLayoutSchema.safeParse({
@@ -236,4 +244,12 @@ test("quoteFormat formats prices, changes, compact volumes and quantities consis
   assert.equal(quoteVolume(48_291_034), "48.29M");
   assert.equal(quoteVolume(1_240_000_000), "1.24B");
   assert.equal(quoteNumber(10), "10");
+});
+
+test("monitor drafts use yesterday's close and leave unavailable thresholds blank", () => {
+  const quote = { s: "ok", n: "AAPL", v: { lp: 110, prev_close_price: 100 } };
+  assert.deepEqual(monitorThresholdAtPrice(115, quote), { direction: "up", threshold: "15.00" });
+  assert.deepEqual(monitorThresholdAtPrice(95, quote), { direction: "down", threshold: "5.00" });
+  assert.equal(monitorThresholdAtPrice(100, quote).threshold, "");
+  assert.equal(monitorThresholdAtPrice(115, { ...quote, v: { lp: 110 } }).threshold, "");
 });

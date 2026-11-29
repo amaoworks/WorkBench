@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strings"
@@ -151,10 +152,10 @@ func validPreferenceValue(name string, value json.RawMessage) bool {
 		if decodePreferenceValue(value, &state, true) != nil || strings.TrimSpace(state.Symbol) == "" || utf8.RuneCountInString(state.Symbol) > 200 {
 			return false
 		}
-		minute := state.Resolution == "1" || state.Resolution == "5" || state.Resolution == "15" || state.Resolution == "30"
-		resolution := minute || state.Resolution == "1D" || state.Resolution == "1W" || state.Resolution == "1M"
+		ok, intraday := previewResolution(state.Resolution)
 		session := state.Session == "regular" || state.Session == "extended" || state.Session == "night" || state.Session == "equity24h"
-		return resolution && session && (state.Session == "regular" || minute)
+		overnight := state.Session == "night" || state.Session == "equity24h"
+		return ok && session && !(overnight && !intraday)
 	case "account":
 		var account string
 		return json.Unmarshal(value, &account) == nil && strings.TrimSpace(account) != "" && utf8.RuneCountInString(account) <= 200
@@ -203,6 +204,51 @@ var (
 	previewLayoutSymbol = regexp.MustCompile("^[A-Z0-9$/.][A-Z0-9$./ _-]{0,199}$")
 )
 
+func previewResolution(value string) (ok bool, intraday bool) {
+	switch value {
+	case "1", "5", "15", "30", "60", "120", "240":
+		return true, true
+	case "1D", "1W", "1M":
+		return true, false
+	default:
+		return false, false
+	}
+}
+
+func validPreviewChartSettings(raw json.RawMessage) bool {
+	if raw == nil {
+		return true
+	}
+	var settings map[string]any
+	if json.Unmarshal(raw, &settings) != nil || settings == nil {
+		return false
+	}
+	for key, value := range settings {
+		switch key {
+		case "grid", "lastPriceLine", "autoScale":
+			if _, ok := value.(bool); !ok {
+				return false
+			}
+		case "scaleMode":
+			if value != "normal" && value != "percent" && value != "log" {
+				return false
+			}
+		case "gridContrast":
+			if value != "default" && value != "strong" {
+				return false
+			}
+		case "precision":
+			n, ok := value.(float64)
+			if !ok || n != math.Trunc(n) || n < 0 || n > 8 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func previewPeriod(raw json.RawMessage) int {
 	var value int
 	if json.Unmarshal(raw, &value) != nil || value < 1 || value > 500 {
@@ -212,47 +258,72 @@ func previewPeriod(raw json.RawMessage) int {
 }
 
 func validPreviewLayout(value json.RawMessage) bool {
-	var layout struct {
-		Version        int             `json:"version"`
-		SourceRevision json.RawMessage `json:"sourceRevision,omitempty"`
-		Indicators     []struct {
-			ID      string          `json:"id"`
-			Kind    string          `json:"kind"`
-			Length  json.RawMessage `json:"length,omitempty"`
-			Fast    json.RawMessage `json:"fast,omitempty"`
-			Slow    json.RawMessage `json:"slow,omitempty"`
-			Signal  json.RawMessage `json:"signal,omitempty"`
-			Mult    json.RawMessage `json:"mult,omitempty"`
-			Visible json.RawMessage `json:"visible,omitempty"`
-			Color   string          `json:"color"`
-		} `json:"indicators"`
-		Drawings []struct {
-			ID         string          `json:"id"`
-			Kind       string          `json:"kind"`
-			Symbol     string          `json:"symbol"`
-			Resolution string          `json:"resolution"`
-			Color      string          `json:"color"`
-			Width      int             `json:"width"`
-			Style      string          `json:"style"`
-			Reverse    json.RawMessage `json:"reverse,omitempty"`
-			Points     []struct {
-				Time  json.RawMessage `json:"time,omitempty"`
-				Price *float64        `json:"price"`
-			} `json:"points"`
-		} `json:"drawings"`
-	}
-	if decodePreferenceValue(value, &layout, true) != nil || layout.Version != 1 ||
-		layout.Indicators == nil || len(layout.Indicators) > 12 || layout.Drawings == nil || len(layout.Drawings) > 250 {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(value, &fields) != nil {
 		return false
 	}
-	if layout.SourceRevision != nil {
-		var revision int64
-		if json.Unmarshal(layout.SourceRevision, &revision) != nil || revision <= 0 || revision > maxPreferenceInteger {
+	for key := range fields {
+		switch key {
+		case "version", "sourceRevision", "indicators", "drawings", "chartType", "chartSettings":
+		default:
 			return false
 		}
 	}
+	var version int
+	if json.Unmarshal(fields["version"], &version) != nil || version != 1 {
+		return false
+	}
+	var indicators []struct {
+		ID      string          `json:"id"`
+		Kind    string          `json:"kind"`
+		Length  json.RawMessage `json:"length,omitempty"`
+		Fast    json.RawMessage `json:"fast,omitempty"`
+		Slow    json.RawMessage `json:"slow,omitempty"`
+		Signal  json.RawMessage `json:"signal,omitempty"`
+		Mult    json.RawMessage `json:"mult,omitempty"`
+		Visible json.RawMessage `json:"visible,omitempty"`
+		Color   string          `json:"color"`
+	}
+	var drawings []struct {
+		ID         string          `json:"id"`
+		Kind       string          `json:"kind"`
+		Symbol     string          `json:"symbol"`
+		Resolution string          `json:"resolution"`
+		Color      string          `json:"color"`
+		Width      int             `json:"width"`
+		Style      string          `json:"style"`
+		Reverse    json.RawMessage `json:"reverse,omitempty"`
+		Points     []struct {
+			Time  json.RawMessage `json:"time,omitempty"`
+			Price *float64        `json:"price"`
+		} `json:"points"`
+	}
+	if decodePreferenceValue(fields["indicators"], &indicators, true) != nil || indicators == nil || len(indicators) > 12 ||
+		decodePreferenceValue(fields["drawings"], &drawings, true) != nil || drawings == nil || len(drawings) > 250 {
+		return false
+	}
+	if raw := fields["sourceRevision"]; raw != nil {
+		var revision int64
+		if json.Unmarshal(raw, &revision) != nil || revision <= 0 || revision > maxPreferenceInteger {
+			return false
+		}
+	}
+	if raw := fields["chartType"]; raw != nil {
+		var chartType string
+		if json.Unmarshal(raw, &chartType) != nil {
+			return false
+		}
+		switch chartType {
+		case "candles", "hollow", "bars", "line", "area", "heikin":
+		default:
+			return false
+		}
+	}
+	if !validPreviewChartSettings(fields["chartSettings"]) {
+		return false
+	}
 	ids := make(map[string]bool)
-	for _, item := range layout.Indicators {
+	for _, item := range indicators {
 		if !previewLayoutID.MatchString(item.ID) || ids[item.ID] || !previewLayoutColor.MatchString(item.Color) {
 			return false
 		}
@@ -286,15 +357,13 @@ func validPreviewLayout(value json.RawMessage) bool {
 			return false
 		}
 	}
-	for _, item := range layout.Drawings {
+	for _, item := range drawings {
 		if !previewLayoutID.MatchString(item.ID) || ids[item.ID] || !previewLayoutSymbol.MatchString(item.Symbol) ||
 			!previewLayoutColor.MatchString(item.Color) || item.Width < 1 || item.Width > 4 {
 			return false
 		}
 		ids[item.ID] = true
-		switch item.Resolution {
-		case "1", "5", "15", "30", "1D", "1W", "1M":
-		default:
+		if ok, _ := previewResolution(item.Resolution); !ok {
 			return false
 		}
 		switch item.Style {

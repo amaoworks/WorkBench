@@ -54,7 +54,10 @@ export function useTrading(enabled = true) {
         showNotification(_title, message) { report(new Error(message)); },
       }, {
         events, preferredAccount: preferred,
-        onAccountChanged(account) { preferences?.set("account", account); },
+        onAccountChanged(account) {
+          setSnapshot(undefined);
+          preferences?.set("account", account);
+        },
         onSnapshot(raw) {
           if (!active) return;
           const parsed = tradingSnapshotSchema.safeParse(raw);

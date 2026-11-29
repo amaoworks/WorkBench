@@ -112,6 +112,7 @@ export function OrderPanel({ trading, symbol, quote, seed, onClearEdit, onResult
           connected={state.connected}
           balances={snapshot?.balances}
           position={position}
+          positionsReady={snapshot !== undefined}
           symbol={targetSymbol}
           quote={normalizeSymbol(quote?.n ?? "") === normalizedTarget ? quote : undefined}
           seed={seed}
@@ -125,7 +126,7 @@ export function OrderPanel({ trading, symbol, quote, seed, onClearEdit, onResult
 }
 
 function OrderForm({
-  account, accounts, broker, connected, balances, position, symbol, quote, seed,
+  account, accounts, broker, connected, balances, position, positionsReady, symbol, quote, seed,
   onChooseAccount, onClearEdit, onResult,
 }: {
   account: { id: string; name: string };
@@ -134,6 +135,7 @@ function OrderForm({
   connected: boolean;
   balances?: TradingSnapshot["balances"];
   position?: Position;
+  positionsReady: boolean;
   symbol: string;
   quote?: PreviewQuote;
   seed?: OrderDraftSeed;
@@ -142,7 +144,7 @@ function OrderForm({
   onResult(result: { text: string; error?: boolean }): void;
 }) {
   const original = seed?.original;
-  const [input, setInput] = useState<OrderInput>(() => initialOrderInput(symbol, quote, seed));
+  const [input, setInput] = useState<OrderInput & { longQuantity?: number }>(() => initialOrderInput(symbol, quote, seed));
   const [qtyText, setQtyText] = useState(() => String(initialOrderInput(symbol, quote, seed).qty));
   const [limitText, setLimitText] = useState(() => {
     const val = initialOrderInput(symbol, quote, seed).limitPrice;
@@ -161,6 +163,7 @@ function OrderForm({
 
   const normalizedCode = tradeSymbol(symbol);
   const isOption = original?.orderLegCollection[0]?.instrument.assetType === "OPTION" || input.symbol.includes(" ");
+  const waitingForPosition = !positionsReady && !original && !isOption && input.side === -1 && !input.isClose;
   const hasLimit = input.type === 1 || input.type === 4;
   const hasStop = input.type === 3 || input.type === 4;
   const qv = quote?.s === "ok" ? quote.v : undefined;
@@ -184,6 +187,7 @@ function OrderForm({
   const durationOptions = Object.entries(orderDurations)
     .filter(([key]) => input.type === 1 || key === "DAY" || key === "GTC")
     .filter(([key]) => input.session === "NORMAL" || (key !== "FOK" && key !== "IOC"))
+    .filter(([key]) => key !== "GTC" || input.session === "NORMAL" || input.session === "SEAMLESS" || Boolean(original && input.duration.type === "GTC"))
     .map(([key, title]) => ({ value: key, label: `${key}（${title}）` }));
 
   const sessionOptions = Object.entries(orderSessions)
@@ -237,8 +241,10 @@ function OrderForm({
         stopPrice: hasStop ? Number(stopText) : undefined,
       });
       if (isOption && !Number.isSafeInteger(draft.qty)) throw new Error("期权数量须为整数");
-      setReview(tradePayloadSchema.parse(buildOrder(draft, original)));
-      setInput(draft);
+      const held = position?.direction === "持有" ? position.qty : 0;
+      const priced = { ...draft, longQuantity: positionsReady ? held : undefined };
+      setReview(tradePayloadSchema.parse(buildOrder(priced, original)));
+      setInput(priced);
       setError("");
       setStatus(undefined);
       requestAnimationFrame(() => back.current?.focus());
@@ -504,7 +510,11 @@ function OrderForm({
                 options={sessionOptions}
                 onValueChange={next => {
                   if (next === "NORMAL" || next === "AM" || next === "PM" || next === "SEAMLESS") {
-                    setInput(current => ({ ...current, session: next }));
+                    setInput(current => ({
+                      ...current,
+                      session: next,
+                      duration: next === "AM" || next === "PM" ? { type: "DAY" } : current.duration,
+                    }));
                   }
                 }}
               />
@@ -544,10 +554,10 @@ function OrderForm({
 
           <button
             type="submit"
-            disabled={!connected}
+            disabled={!connected || waitingForPosition}
             className={input.side === 1 ? "tv-submit-btn tv-submit-buy" : "tv-submit-btn tv-submit-sell"}
           >
-            {original ? "核对改单" : `${input.side === 1 ? "买入" : "卖出"} ${symbol} · 核对`}
+            {waitingForPosition ? "等待读取持仓" : original ? "核对改单" : `${input.side === 1 ? "买入" : "卖出"} ${symbol} · 核对`}
           </button>
         </form>
       )}

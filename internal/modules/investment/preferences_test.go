@@ -228,3 +228,44 @@ func compactJSON(t *testing.T, value json.RawMessage) any {
 	}
 	return decoded
 }
+
+func TestPreviewLayoutChartAppearanceAndHourResolution(t *testing.T) {
+	m := openInvestmentModule(t)
+	layout := `{"version":1,"indicators":[],"drawings":[],"chartType":"bars","chartSettings":{"grid":true,"lastPriceLine":true,"scaleMode":"log","autoScale":true,"precision":2,"gridContrast":"strong"}}`
+	if got := putPreference(t, m, previewLayoutName, 0, 1, "tab", layout, http.StatusOK); got["revision"] != 1 {
+		t.Fatalf("save layout: %v", got)
+	}
+	hour := `{"symbol":"SOXL","resolution":"60","session":"equity24h"}`
+	if got := putPreference(t, m, "chart", 0, 1, "tab", hour, http.StatusOK); got["revision"] != 1 {
+		t.Fatalf("save hour chart: %v", got)
+	}
+	extendedDaily := `{"symbol":"SOXL","resolution":"1D","session":"extended"}`
+	if got := putPreference(t, m, "chart", 1, 2, "tab", extendedDaily, http.StatusOK); got["revision"] != 2 {
+		t.Fatalf("save extended daily chart: %v", got)
+	}
+	drawing := `{"version":1,"indicators":[],"drawings":[{"id":"h1","kind":"horizontal","symbol":"SOXL","resolution":"120","color":"#2962ff","width":1,"style":"solid","points":[{"price":35.5}]}]}`
+	if got := putPreference(t, m, previewLayoutName, 1, 2, "tab", drawing, http.StatusOK); got["revision"] != 2 {
+		t.Fatalf("save hour drawing: %v", got)
+	}
+
+	for i, invalid := range []string{
+		`{"version":1,"indicators":[],"drawings":[],"chartType":"renko"}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartType":null}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartType":""}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":null}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"grid":null}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"precision":null}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"scaleMode":""}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"gridContrast":null}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"Grid":false}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"scaleMode":"linear"}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"precision":9}}`,
+		`{"version":1,"indicators":[],"drawings":[],"chartSettings":{"unknown":true}}`,
+		`{"version":1,"indicators":[],"drawings":[{"id":"h1","kind":"horizontal","symbol":"SOXL","resolution":"3","color":"#2962ff","width":1,"style":"solid","points":[{"price":35.5}]}]}`,
+	} {
+		putPreference(t, m, previewLayoutName, 2, 3+int64(i), "tab", invalid, http.StatusBadRequest)
+	}
+	putPreference(t, m, "chart", 2, 3, "tab", `{"symbol":"SOXL","resolution":"90","session":"regular"}`, http.StatusBadRequest)
+	putPreference(t, m, "chart", 2, 4, "tab", `{"symbol":"SOXL","resolution":"1W","session":"equity24h"}`, http.StatusBadRequest)
+	putPreference(t, m, "chart", 2, 5, "tab", `{"symbol":"SOXL","resolution":"1M","session":"night"}`, http.StatusBadRequest)
+}

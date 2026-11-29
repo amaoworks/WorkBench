@@ -12,15 +12,24 @@ import { quoteChange, quotePrice, quoteTone } from "./quoteFormat";
 
 const MONITOR = "/api/modules/investment/monitor";
 
-export function MonitorSidePanel({ symbol, onSelectSymbol }: {
-  symbol: string; onSelectSymbol(code: string): void;
+export type MonitorDraft = { nonce: number; direction: "up" | "down"; threshold: string };
+
+export function MonitorSidePanel({ symbol, onSelectSymbol, draft }: {
+  symbol: string; onSelectSymbol(code: string): void; draft?: MonitorDraft;
 }) {
   const [rules, setRules] = useState<PriceRule[]>();
   const [statusError, setStatusError] = useState("");
   const [readError, setReadError] = useState("");
   const [formError, setFormError] = useState("");
-  const [direction, setDirection] = useState<"up" | "down">("up");
-  const [threshold, setThreshold] = useState("3");
+  const [direction, setDirection] = useState<"up" | "down">(draft?.direction ?? "up");
+  const [threshold, setThreshold] = useState(draft?.threshold ?? "3");
+  const [appliedNonce, setAppliedNonce] = useState(draft?.nonce);
+  if (draft && draft.nonce !== appliedNonce) {
+    setAppliedNonce(draft.nonce);
+    setDirection(draft.direction);
+    setThreshold(draft.threshold);
+    setFormError("");
+  }
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);

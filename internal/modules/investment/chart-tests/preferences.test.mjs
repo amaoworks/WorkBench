@@ -28,6 +28,15 @@ function fixture(initial = {}) {
     };
 }
 
+test('hour charts and Schwab extended daily charts load without being rewritten', async () => {
+    const hour = { symbol: 'SOXL', resolution: '60', session: 'equity24h' };
+    const extendedDaily = { symbol: 'SOXL', resolution: '1D', session: 'extended' };
+    const hourStore = await loadPreferences(fixture({ chart: { revision: 1, value: hour } }).options);
+    assert.deepEqual(hourStore.get('chart'), hour);
+    const dailyStore = await loadPreferences(fixture({ chart: { revision: 1, value: extendedDaily } }).options);
+    assert.deepEqual(dailyStore.get('chart'), extendedDaily);
+});
+
 test('chart and TradingView settings save to the workspace and restore in another browser', async () => {
     const chart = { symbol: 'MSFT', resolution: '15', session: 'extended' };
     const f = fixture();

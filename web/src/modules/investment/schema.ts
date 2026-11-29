@@ -171,7 +171,7 @@ export function chartSymbolCode(symbol: string) {
 
 export const chartSelectionSchema = z.object({
   symbol: z.string().trim().min(1).max(200),
-  resolution: z.enum(["1", "5", "15", "30", "1D", "1W", "1M"]),
+  resolution: z.enum(["1", "5", "15", "30", "60", "120", "240", "1D", "1W", "1M"]),
   session: z.enum(["regular", "extended", "night", "equity24h"]),
 });
 

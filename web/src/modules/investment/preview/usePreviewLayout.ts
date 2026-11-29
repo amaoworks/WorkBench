@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { apiValidated } from "../../../shared/api";
 import { loadPreferences } from "../../../../../internal/modules/investment/chart/preferences.js";
-import { emptyLayout, previewLayoutName, previewLayoutSchema, type PreviewLayout } from "./layoutSchema";
+import { emptyLayout, previewLayoutName, savedPreviewLayoutSchema, type PreviewLayout } from "./layoutSchema";
 import { errorMessage, type SaveIssue } from "./queries";
 
 const legacyEntry = z.object({
@@ -35,7 +35,7 @@ export function usePreviewLayout() {
     window.addEventListener("terminal:identity-lost", identityLost);
     void loadPreferences({ name: previewLayoutName, report: issue => { if (active) setSaveIssue(issue); } }).then(result => {
       if (!active) return;
-      const saved = previewLayoutSchema.nullish().parse(result.get(previewLayoutName));
+      const saved = savedPreviewLayoutSchema.nullish().parse(result.get(previewLayoutName));
       store.current = result;
       setLayout(saved ?? emptyLayout);
     }).catch(error => { if (active) setReadError(errorMessage(error)); });

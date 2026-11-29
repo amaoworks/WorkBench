@@ -118,8 +118,8 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 38px;
-  padding: 0 8px;
+  min-height: 36px;
+  padding: 0 6px;
   background: var(--tv-panel);
   position: relative;
   z-index: 20;
@@ -148,25 +148,25 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 8px;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
   border-radius: 4px;
   color: var(--tv-ink);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color .12s, color .12s;
 }
 .tv-tool-btn:hover:not(:disabled) { background: var(--tv-hover); }
-.tv-tool-btn:disabled { opacity: .38; cursor: not-allowed; }
+.tv-tool-btn:disabled { color: var(--tv-muted); opacity: 1; cursor: not-allowed; }
 .tv-tool-btn[aria-pressed="true"],
 .tv-tool-btn[aria-expanded="true"] {
   background: var(--tv-active);
   color: var(--tv-brand);
 }
-.tv-tool-btn-icon { width: 28px; padding: 0; }
+.tv-tool-btn-icon { width: 26px; padding: 0; }
 
 .tv-symbol-trigger {
   font-weight: 700;
@@ -649,8 +649,8 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 30px;
-  padding: 2px 8px;
+  min-height: 28px;
+  padding: 1px 6px;
   border-top: 1px solid var(--tv-border);
   background: var(--tv-panel);
   color: var(--tv-muted);
@@ -688,7 +688,7 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   transition: background-color .12s, color .12s;
 }
 .tv-footer-btn:hover:not(:disabled) { background: var(--tv-hover); }
-.tv-footer-btn:disabled { opacity: .35; cursor: not-allowed; }
+.tv-footer-btn:disabled { color: var(--tv-muted); opacity: 1; cursor: not-allowed; }
 .tv-footer-btn[aria-pressed="true"] {
   background: var(--tv-active);
   color: var(--tv-brand);
@@ -1639,3 +1639,85 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   .tv-shell input, .tv-shell select { font-size: 16px; }
   .tv-dock-balances { display: none; }
 }
+
+/* ── Chart type / settings menus and context menu ── */
+.tv-menu-wrap { position: relative; }
+.tv-menu-portal {
+  position: fixed;
+  z-index: 80;
+  top: auto;
+  left: auto;
+}
+.tv-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 196px;
+  padding: 6px 0;
+  background: var(--tv-panel);
+  color: var(--tv-ink);
+  border: 1px solid var(--tv-border);
+  border-radius: 6px;
+  box-shadow: var(--tv-shadow);
+  font-size: 12.5px;
+}
+.tv-menu-item {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  text-align: left;
+  color: var(--tv-ink);
+  cursor: pointer;
+  background: transparent;
+}
+.tv-menu-item:hover:not(:disabled),
+.tv-menu-item:focus-visible { background: var(--tv-hover); }
+.tv-menu-item[aria-checked="true"] { color: var(--tv-brand); font-weight: 600; }
+.tv-menu-item:disabled { opacity: .38; cursor: not-allowed; }
+.tv-menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--tv-border);
+}
+.tv-menu-hint {
+  padding: 4px 12px 6px;
+  font-size: 11px;
+  color: var(--tv-muted);
+}
+
+.tv-settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--tv-hair);
+}
+.tv-settings-group:last-of-type { border-bottom: 0; padding-bottom: 0; }
+.tv-settings-group h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tv-muted);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.tv-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+}
+.tv-settings-row .ui-select { min-width: 132px; }
+
+.tv-volume-legend {
+  position: absolute;
+  left: 10px;
+  z-index: 5;
+  pointer-events: none;
+  font-size: 11px;
+  color: var(--tv-muted);
+  line-height: 1.2;
+}
+.tv-volume-legend b { color: var(--tv-ink); font-weight: 600; margin-right: 6px; }
