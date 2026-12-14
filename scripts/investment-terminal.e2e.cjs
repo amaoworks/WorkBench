@@ -336,7 +336,7 @@ async function pollUntil(check, message, timeout = 30000) {
         }
         if (path === "/api/modules/investment/futu") {
           assert.equal(route.request().method(), "GET");
-          return await route.fulfill({ json: { host: "127.0.0.1", port: 11111, enabled: false, allowNonLocal: false, connected: false, qotLogined: false, lastError: "" } });
+          return await route.fulfill({ json: { enabled: false, overnightEnabled: false, appKey: "", keyFileConfigured: false, connected: false, realtime: false, nightPermission: false, streaming: false, lastError: "" } });
         }
         if (useApp && !path.startsWith("/api/modules/investment/")) return await route.continue();
         calls.push({ path, method: route.request().method(), search: url.search });

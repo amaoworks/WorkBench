@@ -13,27 +13,23 @@ import (
 )
 
 type Config struct {
-	ListenAddress     string
-	DataPath          string
-	DBDriver          string
-	DatabaseURL       string
-	AuthMode          auth.Mode
-	Password          string
-	PublicURL         string
-	AllowedHosts      []string
-	AllowInsecureHTTP bool
-	CORSAllowOrigins  []string
-	OpenAIAPIKey      string
-	OpenAIBaseURL     string
-	OpenAIModel       string
-	ShutdownGrace     time.Duration
-	LogLevel          string
-	FutuConfigDir     string
-	FutuRuntimeDir    string
-	FutuOpenDBinary   string
-	FutuOpenDAddress  string
-	FutuAllowNonLocal bool
-	MobilePush        MobilePushDeployment
+	ListenAddress      string
+	DataPath           string
+	DBDriver           string
+	DatabaseURL        string
+	AuthMode           auth.Mode
+	Password           string
+	PublicURL          string
+	AllowedHosts       []string
+	AllowInsecureHTTP  bool
+	CORSAllowOrigins   []string
+	OpenAIAPIKey       string
+	OpenAIBaseURL      string
+	OpenAIModel        string
+	ShutdownGrace      time.Duration
+	LogLevel           string
+	FutuPrivateKeyFile string
+	MobilePush         MobilePushDeployment
 }
 
 func DefaultConfig() (Config, error) {

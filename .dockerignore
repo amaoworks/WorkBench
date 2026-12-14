@@ -20,3 +20,4 @@ internal/webui/dist
 *.pem
 *.key
 coverage.out
+secrets

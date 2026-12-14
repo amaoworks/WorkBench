@@ -20,9 +20,8 @@ func TestOvernightRequiresProviderAndStaysOffAfterReenable(t *testing.T) {
 	if got := saveNight(true); got.Code != 409 {
 		t.Fatalf("night without Futu: %d %s", got.Code, got.Body.String())
 	}
-	fake := startFakeOpenD(t)
-	m.deps.FutuOpenDAddress = fake.addr()
-	providerBody := `{"enabled":true}`
+	setupFutu(t, m)
+	providerBody := `{"enabled":true,"appKey":"fixture-app"}`
 	saveProvider := func(body string) {
 		t.Helper()
 		r := httptest.NewRecorder()
@@ -32,13 +31,13 @@ func TestOvernightRequiresProviderAndStaysOffAfterReenable(t *testing.T) {
 		}
 	}
 	saveProvider(providerBody)
-	if _, err := m.futu.ensureOverlay(testContext(context.Background())); err != errOverlayOff {
+	if _, err := m.futu.market(testContext(context.Background()), true); err != errOverlayOff {
 		t.Fatalf("Futu alone enabled night: %v", err)
 	}
 	if got := saveNight(true); got.Code != 200 {
 		t.Fatal(got.Body.String())
 	}
-	if _, err := m.futu.ensureOverlay(testContext(context.Background())); err != nil {
+	if _, err := m.futu.market(testContext(context.Background()), true); err != nil {
 		t.Fatal(err)
 	}
 	// Both explicit provider disable and disconnect must clear the business choice.

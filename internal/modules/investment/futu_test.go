@@ -2,552 +2,286 @@ package investment
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
-func TestFutuReconnectsAfterOpenDRestart(t *testing.T) {
-	fake := startFakeOpenD(t)
-	_, portStr, _ := strings.Cut(fake.addr(), ":")
-	port, _ := strconv.Atoi(portStr)
-	m := openInvestmentModule(t)
-	m.deps.FutuOpenDAddress = fake.addr()
-	if err := m.storeFutu(testContext(context.Background()), futuRecord{Host: "127.0.0.1", Port: port, Enabled: true, OvernightEnabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	first, err := m.futu.ensure(testContext(context.Background()))
+const testFutuKey = "fixture-app"
+
+type fakeFutu struct {
+	server       *httptest.Server
+	mu           sync.Mutex
+	basicQotList []map[string]any
+	quoteN       int
+	quoteError   string
+	staticTypes  map[string]string
+	history      func(*http.Request) (int, any)
+	lastInterval string
+	lastSession  string
+	loggedOut    bool
+	subStarted   chan struct{}
+	releaseSub   chan struct{}
+	conn         *websocket.Conn
+	writeMu      sync.Mutex
+}
+
+func setupFutu(t *testing.T, m *Module) *fakeFutu {
+	t.Helper()
+	pub, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate the TCP closure caused by the managed OpenD process restarting.
-	first.conn.Close()
-	select {
-	case <-first.stop:
-	case <-time.After(time.Second):
-		t.Fatal("client did not observe disconnect")
+	f := &fakeFutu{basicQotList: []map[string]any{
+		{"code": "US.AAPL", "name": "Apple", "last_price": 100, "overnight": map[string]any{"price": 101}},
+	}}
+	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/ws" {
+			f.serveStream(t, w, r, pub)
+			return
+		}
+		if r.URL.Path == "/api/v1.0/server-time" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"server_time_ms": "1797256800000"})
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		digest := ""
+		if len(body) > 0 {
+			hash := sha256.Sum256(body)
+			digest = hex.EncodeToString(hash[:])
+		}
+		line := strings.Join([]string{r.Header.Get("X-Timestamp"), r.Method, r.URL.EscapedPath(), r.URL.RawQuery, digest}, "\n")
+		sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("Authorization"))
+		if r.Header.Get("X-Api-Key") != testFutuKey || r.Header.Get("X-Nonce") == "" || !ed25519.Verify(pub, []byte(line), sig) {
+			t.Error("incorrect signed REST request")
+			w.WriteHeader(401)
+			return
+		}
+		var request struct {
+			Codes []string `json:"code_list"`
+		}
+		_ = json.Unmarshal(body, &request)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		code, data := 0, any(map[string]any{})
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/permissions"):
+			data = map[string]any{"open_api_granted": true, "markets": []any{map[string]any{"market": "US", "items": []any{
+				map[string]string{"category": "stock", "level": "LV1"}, map[string]string{"category": "overnight", "level": "LV1"},
+			}}}}
+		case strings.Contains(r.URL.Path, "/quotas/"):
+			data = map[string]any{"used": 0, "remaining": 100}
+		case strings.HasSuffix(r.URL.Path, "/stock-basicinfo"):
+			rows := make([]map[string]any, 0)
+			for _, symbol := range request.Codes {
+				kind := f.staticTypes[strings.TrimPrefix(symbol, "US.")]
+				if kind == "" {
+					kind = "STOCK"
+				}
+				rows = append(rows, map[string]any{"code": symbol, "name": symbol, "stock_type": kind, "exchange": "NASDAQ", "state": "NORMAL"})
+			}
+			data = map[string]any{"basic_list": rows}
+		case strings.HasSuffix(r.URL.Path, "/stock-quote"):
+			f.quoteN++
+			if f.loggedOut {
+				code = -12001
+			}
+			if f.quoteError != "" {
+				code = -9
+			}
+			data = map[string]any{"quote_list": f.basicQotList}
+		case strings.HasSuffix(r.URL.Path, "/history-kline"), strings.HasSuffix(r.URL.Path, "/cur-kline"):
+			f.lastSession, f.lastInterval = r.URL.Query().Get("extended_time"), r.URL.Query().Get("ktype")
+			if f.history != nil {
+				status, payload := f.history(r)
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(payload)
+				return
+			}
+			data = map[string]any{"kline_list": []any{}}
+		default:
+			t.Errorf("unexpected upstream REST endpoint %s", r.URL.Path)
+			w.WriteHeader(404)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ret_code": code, "data": data})
+	}))
+	t.Cleanup(f.server.Close)
+	m.futu.rest.origin = f.server.URL
+	m.futu.deps.streamURL = "ws" + strings.TrimPrefix(f.server.URL, "http") + "/ws"
+	m.futu.deps.credentials = func(appKey string) (futuCredentials, error) {
+		if appKey != "" && appKey != testFutuKey {
+			t.Errorf("unexpected key %q", appKey)
+		}
+		return futuCredentials{testFutuKey, key}, nil
 	}
-	second, err := m.futu.ensureOverlay(testContext(context.Background()))
+	m.futu.deps.load = m.loadFutu
+	return f
+}
+
+func (f *fakeFutu) serveStream(t *testing.T, w http.ResponseWriter, r *http.Request, pub ed25519.PublicKey) {
+	upgrader := websocket.Upgrader{}
+	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
-		t.Fatal(err)
+		return
 	}
-	if first == second {
-		t.Fatal("gateway reused the closed connection")
-	}
-	if loggedIn, err := second.globalState(testContext(context.Background())); err != nil || !loggedIn {
-		t.Fatal("replacement connection is unusable", err)
-	}
-}
-
-func TestFutuSettingsDefaultAndValidation(t *testing.T) {
-	module := openInvestmentModule(t)
-	got := httptest.NewRecorder()
-	module.getFutu(got, testRequest(http.MethodGet, "/api/modules/investment/futu", nil))
-	if got.Code != 200 || !strings.Contains(got.Body.String(), `"enabled":false`) || strings.Contains(got.Body.String(), `"host"`) || strings.Contains(got.Body.String(), `"port"`) {
-		t.Fatalf("default: %s", got.Body.String())
-	}
-	bad := httptest.NewRecorder()
-	module.saveFutu(bad, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(`{"host":"futu-opend","port":11111,"enabled":true,"allowNonLocal":false}`)))
-	if bad.Code != 400 {
-		t.Fatalf("deployment fields accepted: %d %s", bad.Code, bad.Body.String())
-	}
-	unknown := httptest.NewRecorder()
-	module.saveFutu(unknown, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(`{"enabled":false,"allowHistoryKline":true}`)))
-	if unknown.Code != 400 {
-		t.Fatalf("unknown field: %d %s", unknown.Code, unknown.Body.String())
-	}
-}
-
-func TestFutuConnectionComesFromDeploymentConfiguration(t *testing.T) {
-	m := openInvestmentModule(t)
-	if _, err := m.deps.DB.Exec(`UPDATE investment_futu SET host='old-host',port=9999,allow_non_local=1`); err != nil {
-		t.Fatal(err)
-	}
-	m.deps.FutuOpenDAddress = "configured-opend:11112"
-	m.deps.FutuAllowNonLocal = true
-	rec, err := m.loadFutu(testContext(context.Background()))
-	if err != nil || rec.Host != "configured-opend" || rec.Port != 11112 || !rec.AllowNonLocal {
-		t.Fatal("database connection overrode deployment configuration", err)
-	}
-	for _, address := range []string{"http://opend:11111", "127.0.0.1:0", "127.0.0.1:abc"} {
-		m.deps.FutuOpenDAddress = address
-		if _, _, err := m.futuConnection(); err == nil {
-			t.Fatal("invalid OpenD deployment address accepted", address)
+	defer conn.Close()
+	f.mu.Lock()
+	f.conn = conn
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		if f.conn == conn {
+			f.conn = nil
 		}
-	}
-}
-
-func TestFutuKlineDisabledConflict(t *testing.T) {
-	module := openInvestmentModule(t)
-	rec := httptest.NewRecorder()
-	module.getFutuKline(rec, testRequest(http.MethodGet, "/api/modules/investment/futu/kline?symbol=AAPL&resolution=1", nil))
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("disabled kline: %d %s", rec.Code, rec.Body.String())
-	}
-	ws := httptest.NewRecorder()
-	module.serveFutuStream(ws, testRequest(http.MethodGet, "/api/modules/investment/futu/quote/ws", nil))
-	if ws.Code != http.StatusConflict {
-		t.Fatalf("disabled ws: %d %s", ws.Code, ws.Body.String())
-	}
-}
-
-func TestFutuKlineUsesCurrentWindowAndHistoryFallback(t *testing.T) {
-	fake := startFakeOpenD(t)
-	module := openInvestmentModule(t)
-	save := httptest.NewRecorder()
-	module.deps.FutuOpenDAddress = fake.addr()
-	body := `{"enabled":true}`
-	module.saveFutu(save, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(body)))
-	if save.Code != 200 {
-		t.Fatalf("save: %d %s", save.Code, save.Body.String())
-	}
-	night := httptest.NewRecorder()
-	module.saveOvernight(night, testRequest(http.MethodPut, "/api/modules/investment/overnight", strings.NewReader(`{"enabled":true}`)))
-	if night.Code != 200 {
-		t.Fatal(night.Body.String())
-	}
-
-	req := testRequest(http.MethodGet, "/api/modules/investment/futu/kline?symbol=AAPL&resolution=1", nil)
-	rec := httptest.NewRecorder()
-	module.getFutuKline(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("kline: %d %s", rec.Code, rec.Body.String())
-	}
-	var payload struct {
-		Candles []futuBar `json:"candles"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
-	if len(payload.Candles) != 1 || payload.Candles[0].Close != 101 {
-		t.Fatalf("current window should drop RTH: %+v", payload.Candles)
-	}
-	fake.mu.Lock()
-	hist := fake.historyN
-	fake.mu.Unlock()
-	if hist != 0 {
-		t.Fatalf("current-night request must not burn 3103, got %d", hist)
-	}
-
-	from := time.Date(2026, 1, 14, 20, 0, 0, 0, nyZone).Unix()
-	to := time.Date(2026, 1, 16, 4, 0, 0, 0, nyZone).Unix()
-	rangeURL := "/api/modules/investment/futu/kline?symbol=AAPL&resolution=1&from=" + strconv.FormatInt(from, 10) + "&to=" + strconv.FormatInt(to, 10)
-	rangeRec := httptest.NewRecorder()
-	module.getFutuKline(rangeRec, testRequest(http.MethodGet, rangeURL, nil))
-	if rangeRec.Code != 200 {
-		t.Fatalf("range kline: %d %s", rangeRec.Code, rangeRec.Body.String())
-	}
-	if err := json.Unmarshal(rangeRec.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
-	if len(payload.Candles) != 2 {
-		t.Fatalf("history fallback should merge previous night: %+v", payload.Candles)
-	}
-	fake.mu.Lock()
-	hist = fake.historyN
-	fake.mu.Unlock()
-	if hist != 1 {
-		t.Fatalf("3103 calls=%d", hist)
-	}
-
-	ten := httptest.NewRecorder()
-	module.getFutuKline(ten, testRequest(http.MethodGet, "/api/modules/investment/futu/kline?symbol=AAPL&resolution=10", nil))
-	if ten.Code != 200 || !strings.Contains(ten.Body.String(), `"candles":[]`) {
-		t.Fatalf("resolution 10: %s", ten.Body.String())
-	}
-}
-
-func TestFutuCommandLeaseGenerationChangesAfterGatewayReset(t *testing.T) {
-	fake := startFakeOpenD(t)
-	module := openInvestmentModule(t)
-	module.deps.FutuOpenDAddress = fake.addr()
-	provider := httptest.NewRecorder()
-	module.saveFutu(provider, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(`{"enabled":true}`)))
-	if provider.Code != http.StatusOK {
-		t.Fatal(provider.Body.String())
-	}
-	night := httptest.NewRecorder()
-	module.saveOvernight(night, testRequest(http.MethodPut, "/api/modules/investment/overnight", strings.NewReader(`{"enabled":true}`)))
-	if night.Code != http.StatusOK {
-		t.Fatal(night.Body.String())
-	}
-	command := func() string {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		browser := openFutuBrowser(t, module)
-		body, _ := json.Marshal(map[string]string{"command": "ADD", "symbol": "AAPL", "resolution": "5", "owner": browser.owner, "generation": browser.generation})
-		module.futuCommand(rec, testRequest(http.MethodPost, "/api/modules/investment/futu/quote/ws/command", strings.NewReader(string(body))))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("ADD: %d %s", rec.Code, rec.Body.String())
-		}
-		var response struct {
-			Success    bool   `json:"success"`
-			Applied    bool   `json:"applied"`
-			Generation string `json:"generation"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || !response.Success || !response.Applied || response.Generation == "" {
-			t.Fatalf("online owner ADD must be applied and report its lease generation: %s (%v)", rec.Body.String(), err)
-		}
-		return response.Generation
-	}
-	first := command()
-	module.futu.reset()
-	second := command()
-	if first == second {
-		t.Fatalf("gateway reset reused the lease generation %q", first)
-	}
-	other := newFutuGateway(module.futu.deps)
-	other.mu.Lock()
-	otherGeneration := other.generationTokenLocked()
-	other.mu.Unlock()
-	if otherGeneration == second {
-		t.Fatalf("new gateway instance reused lease generation %q", second)
-	}
-}
-
-func TestFutuHTTPRejectsDelayedOldGenerationUnsubWithoutChangingReferences(t *testing.T) {
-	fake := startFakeOpenD(t)
-	module := openInvestmentModule(t)
-	module.deps.FutuOpenDAddress = fake.addr()
-	provider := httptest.NewRecorder()
-	module.saveFutu(provider, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(`{"enabled":true}`)))
-	if provider.Code != http.StatusOK {
-		t.Fatal(provider.Body.String())
-	}
-	night := httptest.NewRecorder()
-	module.saveOvernight(night, testRequest(http.MethodPut, "/api/modules/investment/overnight", strings.NewReader(`{"enabled":true}`)))
-	if night.Code != http.StatusOK {
-		t.Fatal(night.Body.String())
-	}
-
-	type commandResult struct {
-		Success    bool   `json:"success"`
-		Applied    bool   `json:"applied"`
-		Generation string `json:"generation"`
-	}
-	command := func(name, generation, owner string) commandResult {
-		t.Helper()
-		body := map[string]any{"command": name, "symbol": "AAPL", "resolution": "5", "owner": owner}
-		if generation != "" {
-			body["generation"] = generation
-		}
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		recorder := httptest.NewRecorder()
-		module.futuCommand(recorder, testRequest(http.MethodPost, "/api/modules/investment/futu/quote/ws/command", strings.NewReader(string(encoded))))
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("%s: %d %s", name, recorder.Code, recorder.Body.String())
-		}
-		var result commandResult
-		if err := json.Unmarshal(recorder.Body.Bytes(), &result); err != nil || !result.Success || result.Generation == "" {
-			t.Fatalf("invalid %s response: %s (%v)", name, recorder.Body.String(), err)
-		}
-		return result
-	}
-
-	// Tab A's lease belongs to generation 1. Reset, then let tabs B and C
-	// establish independent references in generation 2 before A's delayed
-	// UNSUB reaches the HTTP handler.
-	browserA := openFutuBrowser(t, module)
-	tabA := command("ADD", browserA.generation, browserA.owner)
-	if !tabA.Applied {
-		t.Fatal("online owner ADD was not applied")
-	}
-	module.futu.reset()
-	browserB := openFutuBrowser(t, module)
-	tabB := command("ADD", browserB.generation, browserB.owner)
-	if !tabB.Applied || tabB.Generation == tabA.Generation {
-		t.Fatalf("tab B did not establish a new generation: A=%+v B=%+v", tabA, tabB)
-	}
-	browserC := openFutuBrowser(t, module)
-	if tabC := command("ADD", tabB.Generation, browserC.owner); !tabC.Applied || tabC.Generation != tabB.Generation {
-		t.Fatalf("tab C ADD: %+v", tabC)
-	}
-
-	if stale := command("UNSUB", tabA.Generation, browserA.owner); stale.Applied || stale.Generation != tabB.Generation {
-		t.Fatalf("delayed old UNSUB must be reported unapplied with the current token: %+v", stale)
-	}
-	if unversioned := command("UNSUB", "", browserB.owner); unversioned.Applied || unversioned.Generation != tabB.Generation {
-		t.Fatalf("unversioned UNSUB must not release a current lease: %+v", unversioned)
-	}
-
-	_, subType, _ := futuKLTypes("5")
-	module.futu.mu.Lock()
-	defer module.futu.mu.Unlock()
-	for _, sub := range []int{subTypeBasic, subType} {
-		lease := module.futu.refs[subKey{symbol: "AAPL", sub: sub}]
-		if lease == nil || lease.count != 2 || lease.generation != module.futu.generation {
-			t.Fatalf("old UNSUB changed generation-2 subscription %d: generation=%d lease=%+v", sub, module.futu.generation, lease)
-		}
-	}
-}
-
-func TestFutuKlineStrictHistoryRejectsPartialCurrentWindow(t *testing.T) {
-	fake := startFakeOpenD(t)
-	fake.mu.Lock()
-	fake.historyFail = true
-	fake.mu.Unlock()
-	module := openInvestmentModule(t)
-	module.deps.FutuOpenDAddress = fake.addr()
-	provider := httptest.NewRecorder()
-	module.saveFutu(provider, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(`{"enabled":true}`)))
-	if provider.Code != http.StatusOK {
-		t.Fatal(provider.Body.String())
-	}
-	night := httptest.NewRecorder()
-	module.saveOvernight(night, testRequest(http.MethodPut, "/api/modules/investment/overnight", strings.NewReader(`{"enabled":true}`)))
-	if night.Code != http.StatusOK {
-		t.Fatal(night.Body.String())
-	}
-
-	from := time.Date(2026, 1, 14, 20, 0, 0, 0, nyZone).Unix()
-	to := time.Date(2026, 1, 16, 4, 0, 0, 0, nyZone).Unix()
-	// An old edge bar alone cannot prove that the middle of the requested range exists.
-	if _, err := module.deps.DB.Exec(`INSERT INTO investment_futu_bars(symbol,resolution,time_ms,open,high,low,close,volume) VALUES(?,?,?,?,?,?,?,?)`,
-		"AAPL", "1", from*1000, 100, 100, 100, 100, 1); err != nil {
-		t.Fatal(err)
-	}
-	url := "/api/modules/investment/futu/kline?symbol=AAPL&resolution=1&requireHistory=true&from=" + strconv.FormatInt(from, 10) + "&to=" + strconv.FormatInt(to, 10)
-	rec := httptest.NewRecorder()
-	module.getFutuKline(rec, testRequest(http.MethodGet, url, nil))
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "futu_unavailable") {
-		t.Fatalf("incomplete strict history must fail instead of returning current-window bars: %d %s", rec.Code, rec.Body.String())
-	}
-	fake.mu.Lock()
-	historyN, historyBegin, historyEnd := fake.historyN, fake.historyBegin, fake.historyEnd
-	fake.mu.Unlock()
-	if historyN != 1 || historyBegin != "2026-01-14" || historyEnd != "2026-01-16" {
-		t.Fatalf("strict request must retry the entire date range despite an old edge bar, requests=%d range=%s..%s", historyN, historyBegin, historyEnd)
-	}
-}
-
-func TestFutuResetDuringOldHoldPreservesNewGenerationTabReferences(t *testing.T) {
-	fake := startFakeOpenD(t)
-	fake.subStarted = make(chan struct{}, 1)
-	fake.releaseSub = make(chan struct{})
-	ctx, cancel := context.WithTimeout(testContext(context.Background()), 3*time.Second)
-	defer cancel()
-	oldClient, err := dialOpend(ctx, fake.addr(), "workbench-old-lease-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway := &futuGateway{client: oldClient, generation: 1, refs: make(map[subKey]*subLease)}
-	key := subKey{symbol: "AAPL", sub: subTypeKL5Min}
-	oldHold := make(chan error, 1)
-	go func() { oldHold <- gateway.hold(ctx, oldClient, key.symbol, key.sub, true) }()
-	select {
-	case <-fake.subStarted:
-	case <-ctx.Done():
-		t.Fatal("old-generation hold never reached the controlled OpenD subscription")
-	}
-	gateway.reset()
-	select {
-	case err := <-oldHold:
-		if err == nil {
-			t.Fatal("hold interrupted by reset unexpectedly succeeded")
-		}
-	case <-ctx.Done():
-		t.Fatal("hold did not notice the reset")
-	}
-	close(fake.releaseSub)
-
-	currentClient, err := dialOpend(ctx, fake.addr(), "workbench-new-lease-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway.mu.Lock()
-	gateway.client = currentClient
-	gateway.mu.Unlock()
-	for range 2 { // two independent browser tabs restore one reference apiece
-		if err := gateway.hold(ctx, currentClient, key.symbol, key.sub, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	gateway.mu.Lock()
-	lease := gateway.refs[key]
-	generation := gateway.generation
-	gateway.mu.Unlock()
-	if generation != 2 || lease == nil || lease.generation != generation || lease.count != 2 {
-		t.Fatalf("reset-era old hold contaminated new references: generation=%d lease=%+v", generation, lease)
-	}
-	gateway.reset()
-}
-
-func TestFutuExpirySerializesUnsubscribeBeforeSameGenerationNewHold(t *testing.T) {
-	fake := startFakeOpenD(t)
-	fake.unsubStarted = make(chan struct{}, 1)
-	fake.releaseUnsub = make(chan struct{})
-	var releaseOnce sync.Once
-	releaseUnsub := func() { releaseOnce.Do(func() { close(fake.releaseUnsub) }) }
-	defer releaseUnsub()
-	ctx, cancel := context.WithTimeout(testContext(context.Background()), 3*time.Second)
-	defer cancel()
-	client, err := dialOpend(ctx, fake.addr(), "workbench-expiry-order-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway := &futuGateway{client: client, generation: 1, refs: make(map[subKey]*subLease)}
-	key := subKey{symbol: "AAPL", sub: subTypeKL5Min}
-	lease := &subLease{since: time.Now(), generation: 1}
-	gateway.refs[key] = lease
-	client.mu.Lock()
-	initialSerial := client.serial
-	client.mu.Unlock()
-
-	expiryDone := make(chan struct{})
-	go func() {
-		gateway.expireSub(client, 1, key, lease, key.symbol, key.sub)
-		close(expiryDone)
+		f.mu.Unlock()
 	}()
-	select {
-	case <-fake.unsubStarted:
-	case <-ctx.Done():
-		t.Fatal("lease expiry did not reach controlled UNSUB")
-	}
-	unsubSerial := func() uint32 {
-		client.mu.Lock()
-		defer client.mu.Unlock()
-		return client.serial
-	}()
-	if unsubSerial != initialSerial+1 {
-		t.Fatalf("UNSUB request serial=%d want %d", unsubSerial, initialSerial+1)
-	}
-
-	newHold := make(chan error, 1)
-	go func() { newHold <- gateway.hold(ctx, client, key.symbol, key.sub, true) }()
-	// The in-flight network UNSUB must finish before a same-generation SUB is
-	// sent, while the gateway mutex remains available to unrelated work.
-	mutexAvailable := make(chan struct{})
-	go func() { gateway.mu.Lock(); gateway.mu.Unlock(); close(mutexAvailable) }()
-	select {
-	case <-mutexAvailable:
-	case <-ctx.Done():
-		t.Fatal("gateway mutex was held while the timer awaited OpenD")
-	}
-	timer := time.NewTimer(40 * time.Millisecond)
-	select {
-	case err := <-newHold:
-		t.Fatalf("new hold overtook the pending timer UNSUB: %v", err)
-	case <-timer.C:
-	}
-	client.mu.Lock()
-	serialBeforeUnsubCompletes := client.serial
-	client.mu.Unlock()
-	if serialBeforeUnsubCompletes != unsubSerial {
-		t.Fatalf("new SUB was sent before UNSUB completed: serial=%d want %d", serialBeforeUnsubCompletes, unsubSerial)
-	}
-
-	releaseUnsub()
-	select {
-	case <-expiryDone:
-	case <-ctx.Done():
-		t.Fatal("timer UNSUB did not finish")
-	}
-	select {
-	case err := <-newHold:
-		if err != nil {
-			t.Fatal(err)
+	for {
+		var event struct {
+			ID     string
+			Action string
+			Data   struct {
+				Key       string      `json:"credential_id"`
+				Signature string      `json:"authorization"`
+				Timestamp json.Number `json:"timestamp_ms"`
+				Nonce     string
+			}
 		}
-	case <-ctx.Done():
-		t.Fatal("new hold did not run after the serialized UNSUB")
+		if err := conn.ReadJSON(&event); err != nil {
+			return
+		}
+		var reply any
+		switch event.Action {
+		case "auth", "refresh":
+			raw := event.Data.Timestamp.String() + "\n" + event.Data.Nonce + "\nWEBSOCKET\nws/auth"
+			sig, _ := base64.StdEncoding.DecodeString(event.Data.Signature)
+			if event.Data.Key != testFutuKey || event.Data.Nonce == "" || !ed25519.Verify(pub, []byte(raw), sig) {
+				t.Error("incorrect signed stream request")
+				return
+			}
+			reply = map[string]any{"id": event.ID, "session_id": "123"}
+		case "subscribe", "unsubscribe":
+			if f.subStarted != nil && event.Action == "subscribe" {
+				f.subStarted <- struct{}{}
+				<-f.releaseSub
+			}
+			reply = map[string]any{"ret_code": 0, "data": map[string]any{"id": event.ID}}
+		default:
+			t.Errorf("unexpected action %q", event.Action)
+			return
+		}
+		f.writeMu.Lock()
+		err = conn.WriteJSON(reply)
+		f.writeMu.Unlock()
+		if err != nil {
+			return
+		}
 	}
-	fake.mu.Lock()
-	actions := append([]bool(nil), fake.subActions...)
-	fake.mu.Unlock()
-	if len(actions) != 2 || actions[0] || !actions[1] {
-		t.Fatalf("same-generation sub operations ran in wrong order: %v", actions)
-	}
-	gateway.mu.Lock()
-	currentLease := gateway.refs[key]
-	gateway.mu.Unlock()
-	if currentLease == nil || currentLease.count != 1 || currentLease.generation != 1 {
-		t.Fatalf("timer removed the new same-generation lease: %+v", currentLease)
-	}
-	gateway.reset()
 }
 
-func TestFutuStaleClientCannotHoldReleaseOrExpireNewGenerationLeases(t *testing.T) {
-	newClient := func() *opendClient {
-		return &opendClient{conn: discardConn{}, pending: make(map[uint32]chan opendReply), stop: make(chan struct{})}
-	}
-	oldClient := newClient()
-	gateway := &futuGateway{client: oldClient, generation: 1, refs: make(map[subKey]*subLease)}
-	ctx := testContext(context.Background())
-	key := subKey{symbol: "AAPL", sub: subTypeKL5Min}
-
-	// Two old-generation tabs hold the same lease. Both can release their own
-	// references; the final release leaves a timer bound to that exact lease.
-	if err := gateway.hold(ctx, oldClient, key.symbol, key.sub, false); err != nil {
+func (f *fakeFutu) pushBar(t *testing.T, symbol, period string, at time.Time, price float64) {
+	t.Helper()
+	f.mu.Lock()
+	conn := f.conn
+	f.mu.Unlock()
+	f.writeMu.Lock()
+	defer f.writeMu.Unlock()
+	err := conn.WriteJSON(map[string]any{"type": "KLINE", "symbol": futuCode(symbol), "data": map[string]any{
+		"period": period, "adjust": "none", "kl_list": []any{map[string]any{
+			"time_ms": at.Add(5 * time.Minute).UnixMilli(), "open_price": price, "high_price": price, "low_price": price, "close_price": price, "volume": 100,
+		}},
+	}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := gateway.hold(ctx, oldClient, key.symbol, key.sub, false); err != nil {
-		t.Fatal(err)
-	}
-	oldLease := gateway.refs[key]
-	if err := gateway.release(ctx, oldClient, key.symbol, key.sub); err != nil {
-		t.Fatal(err)
-	}
-	if err := gateway.release(ctx, oldClient, key.symbol, key.sub); err != nil {
-		t.Fatal(err)
-	}
-	if oldLease.count != 0 || oldLease.idle == nil {
-		t.Fatalf("old lease was not scheduled for release: %+v", oldLease)
-	}
-	oldGeneration := gateway.generation
-
-	gateway.reset()
-	currentClient := newClient()
-	gateway.mu.Lock()
-	gateway.client = currentClient
-	gateway.mu.Unlock()
-	if err := gateway.hold(ctx, currentClient, key.symbol, key.sub, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := gateway.hold(ctx, currentClient, key.symbol, key.sub, false); err != nil {
-		t.Fatal(err)
-	}
-	currentLease := gateway.refs[key]
-	if currentLease.count != 2 {
-		t.Fatalf("new generation should have two independent tab references, got %d", currentLease.count)
-	}
-
-	if err := gateway.hold(ctx, oldClient, key.symbol, key.sub, false); err == nil {
-		t.Fatal("stale client hold unexpectedly succeeded")
-	}
-	if err := gateway.release(ctx, oldClient, key.symbol, key.sub); err == nil {
-		t.Fatal("stale client release unexpectedly succeeded")
-	}
-	gateway.expireSub(oldClient, oldGeneration, key, oldLease, key.symbol, key.sub)
-	if gateway.refs[key] != currentLease || currentLease.count != 2 {
-		t.Fatalf("old hold/release/timer corrupted current-generation lease: refs=%p current=%p count=%d", gateway.refs[key], currentLease, currentLease.count)
-	}
-	gateway.reset()
 }
 
-func TestFutuDisconnectStopsOverlay(t *testing.T) {
-	fake := startFakeOpenD(t)
-	module := openInvestmentModule(t)
-	module.deps.FutuOpenDAddress = fake.addr()
-	save := httptest.NewRecorder()
-	module.saveFutu(save, testRequest(http.MethodPut, "/api/modules/investment/futu", strings.NewReader(`{"enabled":true}`)))
-	if save.Code != 200 {
-		t.Fatal(save.Body.String())
+func TestFutuSettingsDefaultAndMissingPEM(t *testing.T) {
+	m := openInvestmentModule(t)
+	r := httptest.NewRecorder()
+	m.getFutu(r, testRequest("GET", "/", nil))
+	requireStatus(t, r, 200)
+	if !strings.Contains(r.Body.String(), `"keyFileConfigured":false`) {
+		t.Fatal(r.Body.String())
 	}
-	off := httptest.NewRecorder()
-	module.disconnectFutu(off, testRequest(http.MethodPost, "/api/modules/investment/futu/disconnect", strings.NewReader("{}")))
-	if off.Code != 200 {
-		t.Fatal(off.Body.String())
+	r = httptest.NewRecorder()
+	m.saveFutu(r, testRequest("PUT", "/", strings.NewReader(`{"enabled":true,"appKey":"fixture"}`)))
+	requireStatus(t, r, 400)
+}
+
+func TestFutuUpstreamDisconnectReplacesGeneration(t *testing.T) {
+	m, f := newFutuBrowserFixture(t)
+	a := openFutuBrowser(t, m)
+	futuBrowserCommand(t, m, a, "ADD", "5")
+	f.mu.Lock()
+	_ = f.conn.Close()
+	f.mu.Unlock()
+	if _, _, err := a.conn.ReadMessage(); err == nil {
+		t.Fatal("browser stream stayed open after upstream disconnected")
 	}
-	got := httptest.NewRecorder()
-	module.getFutu(got, testRequest(http.MethodGet, "/api/modules/investment/futu", nil))
-	if !strings.Contains(got.Body.String(), `"enabled":false`) {
-		t.Fatal(got.Body.String())
+	b := openFutuBrowser(t, m)
+	if a.generation == b.generation {
+		t.Fatal("generation reused")
+	}
+	if futuBrowserCommand(t, m, a, "UNSUB", "5").Applied {
+		t.Fatal("stale command accepted")
+	}
+	futuBrowserCommand(t, m, b, "ADD", "5")
+	assertFutuBrowserCounts(t, m.futu, 0, 1)
+}
+
+func TestFutuHistoryPaginatesAndAlignsAtSessionBoundary(t *testing.T) {
+	m, f := mainFutuFixture(t)
+	from := time.Date(2026, 11, 17, 9, 30, 0, 0, nyZone)
+	f.history = func(r *http.Request) (int, any) {
+		q := r.URL.Query()
+		if q.Get("autype") != "0" || q.Get("extended_time") != "0" || q.Get("ktype") != "6" {
+			t.Errorf("wrong query %v", q)
+		}
+		if q.Get("page_token") == "" {
+			if q.Get("end") != "2026-11-18" {
+				t.Errorf("wrong end day %v", q)
+			}
+			return 200, map[string]any{"ret_code": 0, "data": map[string]any{"kline_list": []futuRESTBar{restBar(from.Add(2*time.Minute*5), 101)}}, "pagination": map[string]any{"has_more": true, "next_page_token": "abc"}}
+		}
+		if q.Get("page_token") != "abc" || q.Has("end") {
+			t.Errorf("wrong token query %v", q)
+		}
+		return 200, map[string]any{"ret_code": 0, "data": map[string]any{"kline_list": []futuRESTBar{restBar(from.Add(5*time.Minute), 100)}, "volume_precision": 1}}
+	}
+	bars, err := m.futu.kline(context.Background(), "AAPL", "5", "regular", from.UnixMilli(), from.Add(time.Hour).UnixMilli(), true)
+	if err != nil || len(bars) != 2 || bars[0].Time != from.UnixMilli() || bars[0].Volume != 10 || bars[1].Close != 101 {
+		t.Fatalf("bars=%+v err=%v", bars, err)
+	}
+}
+
+func TestFutuCurrentKlineUsesCurrentPriceFields(t *testing.T) {
+	m, f := mainFutuFixture(t)
+	at := time.Date(2026, 12, 14, 9, 35, 0, 0, nyZone)
+	f.history = func(r *http.Request) (int, any) {
+		if !strings.HasSuffix(r.URL.Path, "/cur-kline") || r.URL.Query().Get("num") != "370" {
+			t.Errorf("unexpected current K line request %s", r.URL)
+		}
+		row := map[string]any{"time_key": at.UnixMilli(), "open_price": 100, "high_price": 102, "low_price": 99, "close_price": 101, "volume": 50}
+		return 200, map[string]any{"ret_code": 0, "data": map[string]any{"kline_list": []any{row}}}
+	}
+	r := httptest.NewRecorder()
+	m.getFutuKline(r, testRequest("GET", "/kline?symbol=AAPL&session=regular&resolution=5", nil))
+	requireStatus(t, r, 200)
+	var result struct{ Candles []futuBar }
+	if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil || len(result.Candles) != 1 ||
+		result.Candles[0].Time != at.Add(-5*time.Minute).UnixMilli() || result.Candles[0].Close != 101 {
+		t.Fatalf("current K line: %s (%v)", r.Body, err)
 	}
 }

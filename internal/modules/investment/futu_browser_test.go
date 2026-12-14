@@ -26,11 +26,10 @@ type futuCommandResult struct {
 	Owner      string `json:"owner"`
 }
 
-func newFutuBrowserFixture(t *testing.T) (*Module, *fakeOpenD) {
+func newFutuBrowserFixture(t *testing.T) (*Module, *fakeFutu) {
 	t.Helper()
-	fake := startFakeOpenD(t)
 	module := openInvestmentModule(t)
-	module.deps.FutuOpenDAddress = fake.addr()
+	fake := setupFutu(t, module)
 	if err := module.storeFutu(testContext(context.Background()), futuRecord{Enabled: true, OvernightEnabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -85,13 +84,9 @@ func assertFutuBrowserCounts(t *testing.T, gateway *futuGateway, basic, kline in
 	t.Helper()
 	gateway.mu.Lock()
 	defer gateway.mu.Unlock()
-	for sub, want := range map[int]int{subTypeBasic: basic, subTypeKL5Min: kline} {
-		lease := gateway.refs[subKey{symbol: "AAPL", sub: sub}]
-		if lease == nil && want == 0 {
-			continue
-		}
-		if lease == nil || lease.count != want || lease.generation != gateway.generation {
-			t.Fatalf("sub %d: want count=%d generation=%d, got %+v", sub, want, gateway.generation, lease)
+	for sub, want := range map[string]int{"": basic, "5m_ovn": kline} {
+		if got := gateway.refs[subKey{"AAPL", sub}]; got != want {
+			t.Fatalf("period %q: got %d, want %d", sub, got, want)
 		}
 	}
 }
@@ -106,9 +101,8 @@ func waitFutuBrowserRemoved(t *testing.T, gateway *futuGateway, owner string, ba
 			online = online || client.owner == owner
 		}
 		countsMatch := true
-		for sub, want := range map[int]int{subTypeBasic: basic, subTypeKL5Min: kline} {
-			lease := gateway.refs[subKey{symbol: "AAPL", sub: sub}]
-			countsMatch = countsMatch && ((lease == nil && want == 0) || (lease != nil && lease.count == want))
+		for sub, want := range map[string]int{"": basic, "5m_ovn": kline} {
+			countsMatch = countsMatch && gateway.refs[subKey{"AAPL", sub}] == want
 		}
 		gateway.mu.Unlock()
 		if !online && countsMatch {
@@ -135,21 +129,15 @@ func TestFutuBrowserOwnersAreIdempotentAndDisconnectIndependently(t *testing.T) 
 	for range 2 {
 		futuBrowserCommand(t, module, a, "ADD", "")
 	}
-	assertFutuBrowserCounts(t, module.futu, 3, 2)
-	module.futu.mu.Lock()
-	opend := module.futu.client
-	module.futu.mu.Unlock()
-	if err := module.futu.hold(testContext(context.Background()), opend, "AAPL", subTypeBasic, true); err != nil {
-		t.Fatal(err)
-	}
+	assertFutuBrowserCounts(t, module.futu, 1, 2)
 	for range 2 {
 		futuBrowserCommand(t, module, a, "UNSUB", "5")
 	}
-	assertFutuBrowserCounts(t, module.futu, 3, 1)
+	assertFutuBrowserCounts(t, module.futu, 1, 1)
 	_ = a.conn.Close() // no UNSUB for the quote-only reference
-	waitFutuBrowserRemoved(t, module.futu, a.owner, 2, 1)
+	waitFutuBrowserRemoved(t, module.futu, a.owner, 0, 1)
 	_ = b.conn.Close() // no UNSUB for either BASIC or K-line
-	waitFutuBrowserRemoved(t, module.futu, b.owner, 1, 0)
+	waitFutuBrowserRemoved(t, module.futu, b.owner, 0, 0)
 
 	c := openFutuBrowser(t, module)
 	if c.owner == a.owner || c.owner == b.owner || c.generation != a.generation {
@@ -163,19 +151,9 @@ func TestFutuBrowserOwnersAreIdempotentAndDisconnectIndependently(t *testing.T) 
 			}
 		}
 	}
-	assertFutuBrowserCounts(t, module.futu, 2, 1)
-	module.futu.mu.Lock()
-	sameOpenD := module.futu.client == opend
-	module.futu.mu.Unlock()
-	if !sameOpenD {
-		t.Fatal("browser disconnect reset the shared OpenD connection")
-	}
+	assertFutuBrowserCounts(t, module.futu, 0, 1)
 	_ = c.conn.Close()
-	waitFutuBrowserRemoved(t, module.futu, c.owner, 1, 0)
-	if err := module.futu.release(testContext(context.Background()), opend, "AAPL", subTypeBasic); err != nil {
-		t.Fatal(err)
-	}
-	assertFutuBrowserCounts(t, module.futu, 0, 0)
+	waitFutuBrowserRemoved(t, module.futu, c.owner, 0, 0)
 }
 
 func TestFutuBrowserConcurrentDuplicateCommands(t *testing.T) {
@@ -185,7 +163,7 @@ func TestFutuBrowserConcurrentDuplicateCommands(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 16 {
 			wg.Go(func() {
-				_, applied, err := module.futu.browserCommand(testContext(context.Background()), command, browser.owner, browser.generation, "AAPL", "5")
+				_, applied, err := module.futu.browserCommand(testContext(context.Background()), command, browser.owner, browser.generation, "AAPL", "5", "night")
 				if err != nil || !applied {
 					t.Errorf("%s: applied=%v err=%v", command, applied, err)
 				}
@@ -196,7 +174,7 @@ func TestFutuBrowserConcurrentDuplicateCommands(t *testing.T) {
 		if command == "ADD" {
 			count = 1
 		}
-		assertFutuBrowserCounts(t, module.futu, count, count)
+		assertFutuBrowserCounts(t, module.futu, 0, count)
 	}
 }
 
@@ -213,7 +191,7 @@ func TestFutuBrowserDisconnectSerializesInFlightAdd(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, applied, err := module.futu.browserCommand(ctx, "ADD", browser.owner, browser.generation, "AAPL", "5")
+		_, applied, err := module.futu.browserCommand(ctx, "ADD", browser.owner, browser.generation, "AAPL", "5", "night")
 		if err != nil || applied {
 			t.Errorf("disconnected in-flight ADD: applied=%v err=%v", applied, err)
 		}
@@ -221,7 +199,7 @@ func TestFutuBrowserDisconnectSerializesInFlightAdd(t *testing.T) {
 	select {
 	case <-fake.subStarted:
 	case <-ctx.Done():
-		t.Fatal("ADD never reached OpenD")
+		t.Fatal("ADD never reached upstream")
 	}
 	_ = browser.conn.Close()
 	// The owner is invalidated before cleanup waits on the in-flight command.
@@ -241,10 +219,10 @@ func TestFutuBrowserDisconnectSerializesInFlightAdd(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
+	release()
 	if result := futuBrowserCommand(t, module, browser, "UNSUB", "5"); result.Applied {
 		t.Fatal("disconnected owner accepted a new command")
 	}
-	release()
 	select {
 	case <-done:
 	case <-ctx.Done():
@@ -257,25 +235,9 @@ func TestFutuBrowserDisconnectSerializesInFlightAdd(t *testing.T) {
 func TestFutuBrowserUnsupportedResolutionDoesNotRecordLease(t *testing.T) {
 	module, _ := newFutuBrowserFixture(t)
 	browser := openFutuBrowser(t, module)
-	for _, resolution := range []string{"10", "unsupported"} {
-		for _, command := range []string{"ADD", "UNSUB"} {
-			if result := futuBrowserCommand(t, module, browser, command, resolution); !result.Applied {
-				t.Fatalf("unsupported resolution should remain a safe no-op: %+v", result)
-			}
-		}
-	}
-	module.futu.mu.Lock()
-	var client *futuWSClient
-	for candidate := range module.futu.clients {
-		if candidate.owner == browser.owner {
-			client = candidate
-		}
-	}
-	module.futu.mu.Unlock()
-	client.opMu.Lock()
-	defer client.opMu.Unlock()
-	if len(client.subs) != 0 {
-		t.Fatalf("unsupported resolution recorded owner leases: %+v", client.subs)
+	_, applied, err := module.futu.browserCommand(testContext(context.Background()), "ADD", browser.owner, browser.generation, "AAPL", "unsupported", "night")
+	if applied || err == nil {
+		t.Fatal("unsupported resolution accepted")
 	}
 	assertFutuBrowserCounts(t, module.futu, 0, 0)
 }
@@ -297,7 +259,7 @@ func TestFutuBrowserRepeatedRemoveAfterResetPreservesNewOwner(t *testing.T) {
 	futuBrowserCommand(t, module, current, "ADD", "5")
 	module.futu.removeWS(oldClient)
 	module.futu.removeWS(oldClient)
-	assertFutuBrowserCounts(t, module.futu, 1, 1)
+	assertFutuBrowserCounts(t, module.futu, 0, 1)
 	if result := futuBrowserCommand(t, module, old, "UNSUB", "5"); result.Applied {
 		t.Fatal("old reset owner released a current owner's references")
 	}

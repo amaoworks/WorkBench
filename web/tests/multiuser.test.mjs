@@ -132,8 +132,8 @@ function renderAs(t, role, component, { path = "/settings", seed } = {}) {
   });
   client.setQueryData(["investment", "overnight"], { enabled: true, provider: "futu", providerEnabled: true });
   client.setQueryData(["investment", "futu"], {
-    enabled: true, overnightEnabled: true, managed: true, serviceState: "running", serviceError: "",
-    account: "futu-admin-account", hasPassword: true, connected: true, qotLogined: true, lastError: "",
+    enabled: true, overnightEnabled: true, appKey: "futu-admin-appkey", keyFileConfigured: true,
+    connected: true, realtime: true, nightPermission: true, streaming: true, lastError: "",
   });
   client.setQueryData(["settings"], {
     appearance,
@@ -180,7 +180,7 @@ for (const role of ["user", "admin"]) {
     assert.match(html, /共享夜盘行情/);
     assert.match(html, /主行情源/);
     assert.match(html, />富途</);
-    assert.doesNotMatch(html, /App Key|App Secret|Bot Token|futu-admin-account|OAuth 回调地址|启用夜盘行情|启用富途牛牛行情/);
+    assert.doesNotMatch(html, /App Key|App Secret|Bot Token|futu-admin-appkey|OAuth 回调地址|启用夜盘行情|启用富途牛牛行情/);
   });
 
   test(`${role} personal business settings never expose global enabled toggles`, (t) => {
@@ -293,31 +293,20 @@ test("failed business retries belong only to administration", (t) => {
   assert.match(admin, /fixture-startup-error/);
 });
 
-test("a logged-in Futu session keeps its login state when an error is present", (t) => {
-  const base = {
-    enabled: true, overnightEnabled: true, managed: true, serviceState: "running", serviceError: "",
-    account: "futu-admin-account", hasPassword: true, connected: true, qotLogined: true, lastError: "",
-  };
+test("Futu settings distinguish authentication, market permission and streaming", (t) => {
   const render = (futu) => renderAs(t, "admin", createElement(InvestmentAdminSettings, { enabled: true }), {
-    seed: (client) => client.setQueryData(["investment", "futu"], futu),
+    seed: (client) => client.setQueryData(["investment", "futu"], {
+      enabled: true, overnightEnabled: true, appKey: "futu-admin-appkey", keyFileConfigured: true,
+      connected: true, realtime: true, nightPermission: true, streaming: true, lastError: "", ...futu,
+    }),
   });
-  const loggedInError = render({ ...base, lastError: "fixture-quote-error" });
-  assert.match(loggedInError, /行情已登录/);
-  assert.match(loggedInError, /fixture-quote-error/);
-  assert.doesNotMatch(loggedInError, /等待行情登录/);
-  const serviceError = render({ ...base, serviceError: "fixture-service-error" });
-  assert.match(serviceError, /行情已登录/);
-  assert.match(serviceError, /fixture-service-error/);
-  assert.doesNotMatch(serviceError, /等待行情登录/);
-  const waiting = render({ ...base, qotLogined: false });
-  assert.match(waiting, /服务已启动，等待行情登录/);
-  assert.doesNotMatch(waiting, /行情已登录|行情已连接/);
-  const offline = render({ ...base, connected: false, qotLogined: false, serviceState: "stopped" });
-  assert.match(offline, /服务已停止/);
-  assert.doesNotMatch(offline, /等待行情登录|行情已登录/);
-  const healthy = render(base);
-  assert.match(healthy, /行情已连接/);
-  assert.doesNotMatch(healthy, /富途牛牛行情状态|等待行情登录|行情已登录/);
+  const restricted = render({ realtime: false, nightPermission: false, streaming: false, lastError: "fixture-quote-error" });
+  assert.match(restricted, /鉴权通过/);
+  assert.match(restricted, /fixture-quote-error/);
+  assert.doesNotMatch(restricted, /美股实时行情|推送已连接/);
+  const healthy = render({});
+  assert.match(healthy, /美股实时行情/);
+  assert.match(healthy, /推送已连接/);
 });
 
 test("shared investment configuration contains provider credentials but never personal OAuth actions", (t) => {
@@ -325,7 +314,7 @@ test("shared investment configuration contains provider credentials but never pe
   assert.match(html, /App Key/);
   assert.match(html, /App Secret/);
   assert.match(html, /OAuth 回调地址/);
-  assert.match(html, /futu-admin-account/);
+  assert.match(html, /futu-admin-appkey/);
   assert.match(html, /启用夜盘行情/);
   assert.doesNotMatch(html, /登录 Schwab|重新授权|断开连接/);
 });

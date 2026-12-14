@@ -51,8 +51,6 @@ function safeWorkbenchEnv() {
   env.OPENAI_API_KEY = "";
   env.OPENAI_BASE_URL = "";
   env.WORKBENCH_ALLOWED_HOSTS = "";
-  env.WORKBENCH_FUTU_OPEND_ADDRESS = "127.0.0.1:11111";
-  env.WORKBENCH_FUTU_ALLOW_NON_LOCAL = "false";
   return env;
 }
 
@@ -100,7 +98,7 @@ async function fixtureInvestmentAPI(route) {
     if (path === "/api/modules/investment/futu" && method === "GET") {
       futuSettingsRequests.push({ visit, delayMs: futuDelayMs });
       // This configuration endpoint remains real in the baseline: a fresh
-      // temporary database keeps Futu disabled, so it cannot contact OpenD.
+      // temporary database keeps Futu disabled, so it does not request Futu WebAPI.
       // An optional delay models a slow Futu health check without changing the
       // endpoint response or delaying /overnight.
       if (futuDelayMs) await new Promise(resolve => setTimeout(resolve, futuDelayMs));

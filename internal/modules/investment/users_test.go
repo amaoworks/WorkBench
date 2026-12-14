@@ -226,7 +226,7 @@ func TestSchwabTwoUserOAuthAndPublicCallback(t *testing.T) {
 }
 
 func TestSharedFutuBindsUserAndSessionAndFiltersStreams(t *testing.T) {
-	owner, _ := newFutuBrowserFixture(t)
+	owner, fake := newFutuBrowserFixture(t)
 	root := owner.root
 	users := &investmentUsers{active: map[string]bool{"owner": true, "alice": true, "bob": true}}
 	root.deps.Users = users
@@ -255,7 +255,7 @@ func TestSharedFutuBindsUserAndSessionAndFiltersStreams(t *testing.T) {
 	a, b := open("alice"), open("bob")
 	command := func(ctx context.Context, browser futuBrowser, symbol string) bool {
 		t.Helper()
-		_, applied, err := root.futu.browserCommand(ctx, "ADD", browser.owner, browser.generation, symbol, "5")
+		_, applied, err := root.futu.browserCommand(ctx, "ADD", browser.owner, browser.generation, symbol, "5", "night")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,8 +271,8 @@ func TestSharedFutuBindsUserAndSessionAndFiltersStreams(t *testing.T) {
 	if !command(investorContext("alice"), a, "AAPL") || !command(investorContext("bob"), b, "MSFT") {
 		t.Fatal("own subscription rejected")
 	}
-	root.futu.broadcastKL("AAPL", "5", futuBar{Time: time.Date(2026, 11, 4, 2, 0, 0, 0, time.UTC).UnixMilli(), Close: 10})
-	root.futu.broadcastKL("MSFT", "5", futuBar{Time: time.Date(2026, 11, 4, 2, 5, 0, 0, time.UTC).UnixMilli(), Close: 20})
+	fake.pushBar(t, "AAPL", "5m_ovn", time.Date(2026, 11, 4, 2, 0, 0, 0, time.UTC), 10)
+	fake.pushBar(t, "MSFT", "5m_ovn", time.Date(2026, 11, 4, 2, 5, 0, 0, time.UTC), 20)
 	readSymbol := func(browser futuBrowser) string {
 		t.Helper()
 		var message struct{ Data []struct{ Symbol string } }
@@ -296,7 +296,7 @@ func TestSharedFutuBindsUserAndSessionAndFiltersStreams(t *testing.T) {
 		t.Fatal("disabled user's stream remained open or received Bob's subscription")
 	}
 	waitFutuBrowserRemoved(t, root.futu, a.owner, 0, 0)
-	root.futu.broadcastKL("MSFT", "5", futuBar{Time: time.Date(2026, 11, 4, 2, 10, 0, 0, time.UTC).UnixMilli(), Close: 21})
+	fake.pushBar(t, "MSFT", "5m_ovn", time.Date(2026, 11, 4, 2, 10, 0, 0, time.UTC), 21)
 	_ = b.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if got := readSymbol(b); got != "MSFT" {
 		t.Fatal(got)

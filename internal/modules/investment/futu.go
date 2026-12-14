@@ -2,10 +2,8 @@ package investment
 
 import (
 	"context"
-	"errors"
-	"net"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
 	"time"
 
@@ -13,60 +11,89 @@ import (
 	investmentsqlc "workbench/internal/modules/investment/sqlc"
 )
 
-const maxFutuSettingsBytes = 16 << 10
-
 type futuRecord struct {
-	Host             string
-	Port             int
+	AppKey           string
 	Enabled          bool
 	OvernightEnabled bool
-	Account          string
-	PasswordMD5      string
-	AllowNonLocal    bool
-	LastError        string
 	UpdatedAt        time.Time
 }
 
 type futuSettingsView struct {
-	Enabled          bool   `json:"enabled"`
-	OvernightEnabled bool   `json:"overnightEnabled"`
-	Account          string `json:"account"`
-	HasPassword      bool   `json:"hasPassword"`
-	Managed          bool   `json:"managed"`
-	ServiceState     string `json:"serviceState"`
-	ServiceError     string `json:"serviceError"`
-	Connected        bool   `json:"connected"`
-	QotLogined       bool   `json:"qotLogined"`
-	LastError        string `json:"lastError"`
-	SubUsed          int    `json:"subUsed,omitempty"`
-	SubRemain        int    `json:"subRemain,omitempty"`
-	HistoryRemain    int    `json:"historyRemain,omitempty"`
+	Enabled           bool   `json:"enabled"`
+	OvernightEnabled  bool   `json:"overnightEnabled"`
+	AppKey            string `json:"appKey"`
+	KeyFileConfigured bool   `json:"keyFileConfigured"`
+	Connected         bool   `json:"connected"`
+	Realtime          bool   `json:"realtime"`
+	NightPermission   bool   `json:"nightPermission"`
+	Streaming         bool   `json:"streaming"`
+	LastError         string `json:"lastError"`
+	SubUsed           *int   `json:"subUsed,omitempty"`
+	SubRemain         *int   `json:"subRemain,omitempty"`
+	HistoryRemain     *int   `json:"historyRemain,omitempty"`
 }
 
 type futuSettingsInput struct {
-	Enabled       bool   `json:"enabled"`
-	Account       string `json:"account"`
-	Password      string `json:"password"`
-	ClearPassword bool   `json:"clearPassword"`
+	Enabled bool   `json:"enabled"`
+	AppKey  string `json:"appKey"`
 }
 
-func (m *Module) futuConnection() (string, int, error) {
-	address := m.deps.FutuOpenDAddress
-	if address == "" {
-		address = "127.0.0.1:11111"
+type futuPermissions struct {
+	Granted bool `json:"open_api_granted"`
+	Markets []struct {
+		Market string `json:"market"`
+		Items  []struct {
+			Category string `json:"category"`
+			Level    string `json:"level"`
+		} `json:"items"`
+	} `json:"markets"`
+}
+
+type futuHealth struct {
+	checked   time.Time
+	connected bool
+	realtime  bool
+	night     bool
+	message   string
+}
+
+func (c *futuMarket) probe(ctx context.Context, force bool) futuHealth {
+	c.probeMu.Lock()
+	defer c.probeMu.Unlock()
+	if !force && time.Since(c.health.checked) < time.Minute {
+		return c.health
 	}
-	host, portText, err := net.SplitHostPort(address)
-	if err != nil {
-		return "", 0, errors.New("富途牛牛 OpenD 地址必须为主机:端口")
+	health := futuHealth{checked: time.Now()}
+	var data futuPermissions
+	if _, err := c.rest.call(ctx, c.creds, http.MethodGet, "/quote/permissions", nil, nil, &data); err != nil {
+		health.message = err.Error()
+		health.checked = health.checked.Add(-55 * time.Second)
+	} else {
+		health.connected = true
+		if data.Granted {
+			for _, market := range data.Markets {
+				if market.Market != "US" {
+					continue
+				}
+				for _, item := range market.Items {
+					if item.Level == "" || item.Level == "NONE" {
+						continue
+					}
+					switch item.Category {
+					case "stock":
+						health.realtime = true
+					case "overnight":
+						health.night = true
+					}
+				}
+			}
+		}
+		if !health.realtime {
+			health.message = "缺少美股实时行情权限"
+		}
 	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		return "", 0, errors.New("富途牛牛 OpenD 端口必须为数字")
-	}
-	if err := validateOpenDAddr(host, port, m.deps.FutuAllowNonLocal); err != nil {
-		return "", 0, err
-	}
-	return host, port, nil
+	c.health = health
+	return health
 }
 
 func (m *Module) loadFutu(ctx context.Context) (futuRecord, error) {
@@ -74,76 +101,79 @@ func (m *Module) loadFutu(ctx context.Context) (futuRecord, error) {
 	if err != nil {
 		return futuRecord{}, err
 	}
-	host, port, err := m.futuConnection()
-	if err != nil {
-		return futuRecord{}, err
-	}
-	return futuRecord{
-		Host: host, Port: port, Enabled: row.Enabled != 0,
-		OvernightEnabled: row.OvernightEnabled != 0,
-		Account:          row.Account, PasswordMD5: row.PasswordMd5,
-		AllowNonLocal: m.deps.FutuAllowNonLocal, LastError: row.LastError, UpdatedAt: unixMilli(row.UpdatedAt),
-	}, nil
+	return futuRecord{AppKey: row.AppKey, Enabled: row.Enabled != 0, OvernightEnabled: row.OvernightEnabled != 0, UpdatedAt: unixMilli(row.UpdatedAt)}, nil
 }
 
 func (m *Module) storeFutu(ctx context.Context, rec futuRecord) error {
-	enabled, allow, overnight := int64(0), int64(0), int64(0)
+	enabled, night := int64(0), int64(0)
 	if rec.Enabled {
 		enabled = 1
-	}
-	if rec.AllowNonLocal {
-		allow = 1
-	}
-	if rec.Enabled && rec.OvernightEnabled {
-		overnight = 1
+		if rec.OvernightEnabled {
+			night = 1
+		}
 	}
 	return m.queries.UpsertFutu(ctx, investmentsqlc.UpsertFutuParams{
-		Host: rec.Host, Port: int64(rec.Port), Enabled: enabled, AllowNonLocal: allow,
-		OvernightEnabled: overnight,
-		Account:          rec.Account, PasswordMd5: rec.PasswordMD5,
-		LastError: rec.LastError, UpdatedAt: m.now().UTC().UnixMilli(),
+		AppKey: rec.AppKey, Enabled: enabled, OvernightEnabled: night, UpdatedAt: max(m.now().UnixMilli(), rec.UpdatedAt.UnixMilli()+1),
 	})
 }
 
-func (m *Module) getFutu(w http.ResponseWriter, r *http.Request) {
-	if !requireAdmin(w, r) {
-		return
-	}
+func (m *Module) futuSettings(w http.ResponseWriter, r *http.Request, test bool) {
 	rec, err := m.loadFutu(r.Context())
 	if err != nil {
-		httpapi.Error(w, http.StatusInternalServerError, "futu_settings_failed", "无法读取富途牛牛配置")
+		httpapi.Error(w, 500, "futu_settings_failed", "无法读取富途配置")
 		return
 	}
-	view := futuSettingsView{
-		Enabled: rec.Enabled, LastError: rec.LastError,
-		OvernightEnabled: rec.Enabled && rec.OvernightEnabled,
-		Account:          rec.Account, HasPassword: rec.PasswordMD5 != "", Managed: m.futuManaged(),
-		ServiceState: "external",
-	}
-	if m.opend != nil {
-		view.ServiceState, view.ServiceError = m.opend.status()
-	}
-	if rec.Enabled && (m.opend == nil || view.ServiceState == "running") {
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	view := futuSettingsView{Enabled: rec.Enabled, OvernightEnabled: rec.Enabled && rec.OvernightEnabled,
+		AppKey: rec.AppKey, KeyFileConfigured: m.deps.FutuPrivateKeyFile != ""}
+	if rec.Enabled || test {
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		if client, err := m.futu.ensure(ctx); err == nil {
-			if loggedIn, err := client.globalState(ctx); err == nil {
-				view.Connected, view.QotLogined = true, loggedIn
-				view.LastError = ""
-				view.SubUsed, view.SubRemain, _ = client.subInfo(ctx)
-				view.HistoryRemain, _, _ = client.historyQuota(ctx)
-			} else {
-				view.LastError = err.Error()
-			}
+		var c *futuMarket
+		if rec.Enabled {
+			c, err = m.futu.market(ctx, false)
 		} else {
-			view.LastError = err.Error()
+			var creds futuCredentials
+			creds, err = m.futu.deps.credentials(rec.AppKey)
+			if err == nil {
+				c = &futuMarket{creds: creds, rest: m.futu.rest}
+			}
 		}
-	}
-	if view.ServiceError != "" {
-		view.LastError = view.ServiceError
+		if err != nil {
+			view.LastError = err.Error()
+		} else {
+			health := c.probe(ctx, test)
+			view.Connected, view.Realtime, view.NightPermission, view.LastError = health.connected, health.realtime, health.night, health.message
+			m.futu.mu.Lock()
+			view.Streaming = m.futu.client != nil && m.futu.client.market == c
+			m.futu.mu.Unlock()
+			if test && health.connected {
+				var subs, hist struct {
+					Used      int `json:"used"`
+					Remaining int `json:"remaining"`
+				}
+				if _, err := c.rest.call(ctx, c.creds, http.MethodGet, "/quote/quotas/subscription", nil, nil, &subs); err == nil {
+					view.SubUsed, view.SubRemain = &subs.Used, &subs.Remaining
+				}
+				if _, err := c.rest.call(ctx, c.creds, http.MethodGet, "/quote/quotas/history-kline", url.Values{"limit": {"1"}}, nil, &hist); err == nil {
+					view.HistoryRemain = &hist.Remaining
+				}
+			}
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(w, http.StatusOK, view)
+}
+
+func (m *Module) getFutu(w http.ResponseWriter, r *http.Request) {
+	if requireAdmin(w, r) {
+		m.futuSettings(w, r, false)
+	}
+}
+
+func (m *Module) testFutu(w http.ResponseWriter, r *http.Request) {
+	if requireAdmin(w, r) {
+		m.futuSettings(w, r, true)
+	}
 }
 
 func (m *Module) saveFutu(w http.ResponseWriter, r *http.Request) {
@@ -151,114 +181,57 @@ func (m *Module) saveFutu(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input futuSettingsInput
-	if httpapi.Decode(w, r, &input, maxFutuSettingsBytes) != nil {
-		httpapi.Error(w, http.StatusBadRequest, "invalid_request", "无效的富途牛牛配置")
+	if httpapi.Decode(w, r, &input, 4096) != nil {
+		httpapi.Error(w, 400, "invalid_request", "无效的富途配置")
 		return
 	}
-	m.futu.connectMu.Lock()
-	rec, err := m.loadFutu(r.Context())
-	if err != nil {
-		m.futu.connectMu.Unlock()
-		httpapi.Error(w, http.StatusInternalServerError, "futu_settings_failed", "无法读取富途牛牛配置")
+	input.AppKey = strings.TrimSpace(input.AppKey)
+	if len(input.AppKey) > 256 || strings.ContainsAny(input.AppKey, "\r\n\x00") {
+		httpapi.Error(w, 400, "invalid_request", "无效的富途 AppKey")
 		return
+	}
+	if input.Enabled {
+		if _, err := m.futu.deps.credentials(input.AppKey); err != nil {
+			httpapi.Error(w, 400, "invalid_request", err.Error())
+			return
+		}
+	}
+	err := m.updateFutu(r.Context(), func(rec *futuRecord) {
+		rec.Enabled, rec.AppKey = input.Enabled, input.AppKey
+	})
+	if err != nil {
+		httpapi.Error(w, 500, "futu_settings_failed", "无法保存富途配置")
+		return
+	}
+	m.futuSettings(w, r, false)
+}
+
+func (m *Module) updateFutu(ctx context.Context, update func(*futuRecord)) error {
+	m.futu.connectMu.Lock()
+	defer m.futu.connectMu.Unlock()
+	rec, err := m.loadFutu(ctx)
+	if err != nil {
+		return err
 	}
 	old := rec
-	rec.Enabled = input.Enabled
-	rec.OvernightEnabled = rec.Enabled && rec.OvernightEnabled
-	rec.LastError = ""
-	if err := m.applyFutuLogin(&rec, input); err != nil {
-		m.futu.connectMu.Unlock()
-		httpapi.Error(w, 400, "invalid_request", err.Error())
-		return
+	update(&rec)
+	if rec == old {
+		return nil
 	}
-	if err := m.publishFutuLogin(rec); err != nil {
-		m.futu.connectMu.Unlock()
-		httpapi.Error(w, 500, "futu_login_failed", "无法更新 OpenD 登录配置，请检查共享目录权限")
-		return
-	}
-	if err := m.storeFutu(r.Context(), rec); err != nil {
-		_ = m.publishFutuLogin(old)
-		m.futu.connectMu.Unlock()
-		httpapi.Error(w, http.StatusInternalServerError, "futu_settings_failed", "无法保存富途牛牛配置")
-		return
+	if err := m.storeFutu(ctx, rec); err != nil {
+		return err
 	}
 	m.futu.reset()
-	m.syncOpenD(rec)
-	m.futu.connectMu.Unlock()
-	m.getFutu(w, r)
+	return nil
 }
 
 func (m *Module) disconnectFutu(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
 	}
-	m.futu.connectMu.Lock()
-	defer m.futu.connectMu.Unlock()
-	rec, err := m.loadFutu(r.Context())
-	if err != nil {
-		httpapi.Error(w, http.StatusInternalServerError, "futu_settings_failed", "无法读取富途牛牛配置")
+	if err := m.updateFutu(r.Context(), func(rec *futuRecord) { rec.Enabled = false }); err != nil {
+		httpapi.Error(w, 500, "futu_settings_failed", "无法保存富途配置")
 		return
 	}
-	old := rec
-	rec.Enabled = false
-	rec.OvernightEnabled = false
-	rec.LastError = ""
-	if err := m.publishFutuLogin(rec); err != nil {
-		httpapi.Error(w, 500, "futu_login_failed", "无法更新 OpenD 登录配置")
-		return
-	}
-	if err := m.storeFutu(r.Context(), rec); err != nil {
-		_ = m.publishFutuLogin(old)
-		httpapi.Error(w, http.StatusInternalServerError, "futu_settings_failed", "无法保存富途牛牛配置")
-		return
-	}
-	m.futu.reset()
-	m.syncOpenD(rec)
-	httpapi.Write(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func validateOpenDAddr(host string, port int, allowNonLocal bool) error {
-	host = strings.TrimSpace(host)
-	if host == "" {
-		return errors.New("OpenD 主机不能为空")
-	}
-	if port < 1 || port > 65535 {
-		return errors.New("OpenD 端口无效")
-	}
-	if strings.ContainsAny(host, "[]/") {
-		return errors.New("OpenD 主机不能包含括号或路径")
-	}
-	if host == "localhost" {
-		return nil
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() {
-			return nil
-		}
-		if !allowNonLocal {
-			return errors.New("非本机 OpenD 地址需要勾选允许")
-		}
-		return nil
-	}
-	if strings.Contains(host, ":") {
-		return errors.New("OpenD 主机不能包含端口")
-	}
-	if !allowNonLocal {
-		return errors.New("非本机 OpenD 地址需要勾选允许")
-	}
-	if len(host) > 253 {
-		return errors.New("OpenD 主机无效")
-	}
-	for _, label := range strings.Split(host, ".") {
-		if len(label) < 1 || len(label) > 63 {
-			return errors.New("OpenD 主机无效")
-		}
-		for i, c := range label {
-			ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || (c == '-' && i > 0 && i < len(label)-1)
-			if !ok {
-				return errors.New("OpenD 主机无效")
-			}
-		}
-	}
-	return nil
+	httpapi.Write(w, 200, map[string]bool{"ok": true})
 }

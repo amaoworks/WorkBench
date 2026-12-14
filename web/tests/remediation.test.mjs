@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { safeExternalURL } from "../src/shared/url.ts";
 import { notificationStreamEvent } from "../src/features/notifications/streamEvent.ts";
-import { futuConnectionDetail } from "../src/modules/investment/futuState.ts";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (path) => readFileSync(join(repo, path), "utf8");
@@ -88,13 +87,6 @@ test("claude primary button text contrasts at least 4.5:1", () => {
   assert.ok(contrast(resolveVar("--cta", dark), resolveVar("--on-cta", dark)) >= 4.5);
 });
 
-test("Futu connection detail names a logged-in session separately from quote login", () => {
-  assert.equal(futuConnectionDetail({ connected: true, qotLogined: true, serviceState: "running" }), "行情已登录。");
-  assert.equal(futuConnectionDetail({ connected: true, qotLogined: false, serviceState: "running" }), "服务已启动，等待行情登录。");
-  assert.equal(futuConnectionDetail({ connected: false, qotLogined: false, serviceState: "stopped" }), "服务已停止");
-  assert.equal(futuConnectionDetail({ connected: false, qotLogined: true, serviceState: "error" }), "服务启动失败");
-});
-
 test("notification stream refreshes on first open and reconnect, without polling on errors", () => {
   for (const events of [["open"], ["error", "error", "open"], ["open", "error", "open"]]) {
     assert.deepEqual(events.map((event) => notificationStreamEvent(event).refresh), events.map((event) => event === "open"));
@@ -149,7 +141,7 @@ test("shipped surfaces match the remediation copy and wiring", () => {
   const multiUser = read("doc/multi-user.md");
   assert.match(multiUser, /modules\/investment\.md#行情来源与权限/);
   assert.equal(multiUser.includes("| 未绑定 Schwab |"), false);
-  assert.match(read("web/src/modules/investment/FutuSettings.tsx"), /futuConnectionDetail\(initial\)/);
+  assert.match(read("web/src/modules/investment/FutuSettings.tsx"), /testFutuSettings/);
   for (const path of ["scripts/news.e2e.cjs", "scripts/settings.e2e.cjs", "scripts/wallos.e2e.cjs"]) {
     assert.equal(read(path).includes("在后台设置中启用。"), false, path);
   }

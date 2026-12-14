@@ -29,16 +29,12 @@ const (
 )
 
 type Dependencies struct {
-	DB                *sql.DB
-	Users             contracts.UserDirectory
-	Notifications     contracts.NotificationService
-	Logger            *slog.Logger
-	FutuConfigDir     string
-	FutuRuntimeDir    string
-	FutuOpenDBinary   string
-	FutuOpenDAddress  string
-	FutuAllowNonLocal bool
-	ChartCacheDir     string
+	DB                 *sql.DB
+	Users              contracts.UserDirectory
+	Notifications      contracts.NotificationService
+	Logger             *slog.Logger
+	FutuPrivateKeyFile string
+	ChartCacheDir      string
 }
 
 type HTTPRoute struct {
@@ -66,7 +62,6 @@ type Module struct {
 	oauthSessions  map[string]mobileOAuthSession
 	streamer       *streamer
 	futu           *futuGateway
-	opend          *openDService
 	logger         *slog.Logger
 	monitorMu      sync.Mutex
 	monitorEnabled bool
@@ -120,13 +115,7 @@ func New(deps Dependencies) (*Module, error) {
 		quotes:      module.fetchMonitorQuotes,
 		guard:       module.withCurrentSchwabToken,
 	}
-	if _, _, err := module.futuConnection(); err != nil {
-		return nil, err
-	}
 	module.tvProxy.ErrorLog = slog.NewLogLogger(deps.Logger.Handler(), slog.LevelError)
-	if deps.FutuConfigDir == "" && deps.FutuRuntimeDir != "" {
-		module.opend = newOpenDService(deps.FutuRuntimeDir, deps.FutuOpenDBinary)
-	}
 	module.streamer = newStreamer(streamerDeps{
 		credentials: module.streamerCredentials,
 		origin:      func() string { return module.schwabAPI },
@@ -134,9 +123,12 @@ func New(deps Dependencies) (*Module, error) {
 	})
 	module.futu = newFutuGateway(futuGatewayDeps{
 		load:    module.loadFutu,
+		db:      deps.DB,
 		queries: module.queries,
-		opend:   module.opend,
-		logger:  module.logger,
+		now:     func() time.Time { return module.now() },
+		credentials: func(appKey string) (futuCredentials, error) {
+			return readFutuCredentials(appKey, deps.FutuPrivateKeyFile)
+		},
 	})
 	return module, nil
 }
@@ -195,6 +187,7 @@ func (m *Module) Register(r contracts.ModuleRegistrar) error {
 		r.Handle("POST", "/api/modules/investment/schwab/marketdata/ws/command", m.personalHTTP((*Module).streamerCommand)),
 		r.Handle("GET", "/api/modules/investment/futu", m.personalHTTP((*Module).getFutu)),
 		r.Handle("PUT", "/api/modules/investment/futu", m.personalHTTP((*Module).saveFutu)),
+		r.Handle("POST", "/api/modules/investment/futu/test", m.personalHTTP((*Module).testFutu)),
 		r.Handle("POST", "/api/modules/investment/futu/disconnect", m.personalHTTP((*Module).disconnectFutu)),
 		r.Handle("GET", "/api/modules/investment/overnight", m.personalHTTP((*Module).getOvernight)),
 		r.Handle("PUT", "/api/modules/investment/overnight", m.personalHTTP((*Module).saveOvernight)),
@@ -285,22 +278,14 @@ func (m *Module) OnEnabledChanged(ctx context.Context, enabled bool) error {
 	}
 	m.usersMu.Unlock()
 	m.futu.connectMu.Lock()
-	defer m.futu.connectMu.Unlock()
 	m.futu.enabled = enabled
 	if !enabled {
-		// Stopping must not depend on a live request context or a database read.
-		m.syncOpenD(futuRecord{})
 		m.ResetStream()
-		return m.publishFutuLogin(futuRecord{})
 	}
-	rec, err := m.loadFutu(ctx)
-	if err != nil {
-		return err
+	m.futu.connectMu.Unlock()
+	if !enabled {
+		return nil
 	}
-	if err := m.publishFutuLogin(rec); err != nil {
-		return err
-	}
-	m.syncOpenD(rec)
 	return m.forEachUser(ctx, func(child *Module, ctx context.Context) error { child.startNetWorthSnapshot(ctx); return nil })
 }
 
@@ -325,11 +310,6 @@ func (m *Module) Close() {
 	}
 	m.monitorMu.Unlock()
 	m.netWorthWG.Wait()
-	m.futu.connectMu.Lock()
-	if m.opend != nil {
-		m.opend.close()
-	}
-	m.futu.connectMu.Unlock()
 	m.streamer.close()
 	m.usersMu.Lock()
 	children := make([]*Module, 0, len(m.users))

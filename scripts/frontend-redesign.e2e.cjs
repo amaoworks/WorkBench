@@ -181,8 +181,6 @@ async function openModuleMenu(page, label) {
       OPENAI_API_KEY: "",
       WORKBENCH_PUBLIC_URL: "",
       WORKBENCH_ALLOWED_HOSTS: "",
-      WORKBENCH_FUTU_CONFIG_DIR: "",
-      WORKBENCH_FUTU_RUNTIME_DIR: join(directory, "futu-runtime"),
     },
     stdio: "ignore",
   });

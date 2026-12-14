@@ -130,10 +130,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	textAI := ai.NewTextService()
-	if cfg.FutuRuntimeDir == "" {
-		cfg.FutuRuntimeDir = filepath.Join(filepath.Dir(cfg.DataPath), "futu-opend")
-	}
-	investmentModule, err := investment.New(investment.Dependencies{DB: database.SQL(), Users: authService, Notifications: notificationService, Logger: logger.With("component", "investment"), FutuConfigDir: cfg.FutuConfigDir, FutuRuntimeDir: cfg.FutuRuntimeDir, FutuOpenDBinary: cfg.FutuOpenDBinary, FutuOpenDAddress: cfg.FutuOpenDAddress, FutuAllowNonLocal: cfg.FutuAllowNonLocal, ChartCacheDir: filepath.Join(filepath.Dir(cfg.DataPath), "chart-library")})
+	investmentModule, err := investment.New(investment.Dependencies{DB: database.SQL(), Users: authService, Notifications: notificationService, Logger: logger.With("component", "investment"), FutuPrivateKeyFile: cfg.FutuPrivateKeyFile, ChartCacheDir: filepath.Join(filepath.Dir(cfg.DataPath), "chart-library")})
 	if err != nil {
 		return nil, err
 	}

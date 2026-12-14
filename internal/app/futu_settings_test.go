@@ -8,7 +8,7 @@ func TestFutuSettingsBelongToInvestment(t *testing.T) {
 	if got := request(t, a.Handler(), "GET", "/api/settings/futu", nil, "", cookies); got.Code != 404 {
 		t.Fatal("global Futu settings route remains")
 	}
-	body := []byte(`{"enabled":false,"account":"fixture","password":"fixture password"}`)
+	body := []byte(`{"enabled":false,"appKey":"fixture"}`)
 	if got := request(t, a.Handler(), "PUT", "/api/modules/investment/futu", body, "", cookies); got.Code != 400 {
 		t.Fatal("Futu settings bypassed CSRF")
 	}

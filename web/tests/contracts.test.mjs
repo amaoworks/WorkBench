@@ -98,7 +98,7 @@ for (const [name, path] of [
   ["ai.models", ["models", 0]],
   ["task.created", ["id"]],
   ["schwab", ["reauthorizationRequired"]],
-  ["futu", ["serviceState"]],
+  ["futu", ["keyFileConfigured"]],
   ["tasks.paginated", ["items", 0, "title"]]
 ]) {
   test(`${name}: detects missing ${path.join(".")}`, () => {
@@ -149,10 +149,10 @@ test("market data contracts distinguish no provider from shared Futu without Sch
   assert.deepEqual(quotes.items, []);
 });
 
-test("rejects unsupported enum and module contract versions", () => {
+test("rejects unsupported types, enums and module contract versions", () => {
   const module = samples.find((sample) => sample.name === "module.enabled").body;
   assert.equal(shared.moduleSchema.safeParse({ ...module, contractVersion: 2 }).success, false);
   assert.equal(settings.loggingSettingsSchema.safeParse({ level: "trace" }).success, false);
   const futu = samples.find((sample) => sample.name === "futu").body;
-  assert.equal(investment.futuSettingsSchema.safeParse({ ...futu, serviceState: "new-state" }).success, false);
+  assert.equal(investment.futuSettingsSchema.safeParse({ ...futu, realtime: "LV1" }).success, false);
 });

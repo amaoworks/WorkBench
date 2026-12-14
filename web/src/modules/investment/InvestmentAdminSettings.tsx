@@ -55,7 +55,7 @@ function InvestmentAdminSettingsForm({
   const schwabBase: SchwabDraft | null = schwab.data
     ? { appKey: schwab.data.appKey, appSecret: "", callbackUrl: schwab.data.callbackUrl || defaultCallbackUrl() }
     : null;
-  const futuBase: FutuDraft | null = futu.data ? { enabled: futu.data.enabled, account: futu.data.account, password: "" } : null;
+  const futuBase: FutuDraft | null = futu.data ? { enabled: futu.data.enabled, appKey: futu.data.appKey } : null;
   const schwabValue = schwabDraft ?? schwabBase;
   const futuValue = futuDraft ?? futuBase;
   const overnightValue = overnightDraft ?? overnight.data?.enabled ?? false;
@@ -66,7 +66,7 @@ function InvestmentAdminSettingsForm({
   const futuDirty =
     !!futuDraft &&
     !!futuBase &&
-    (futuDraft.enabled !== futuBase.enabled || futuDraft.account !== futuBase.account || futuDraft.password !== "");
+    (futuDraft.enabled !== futuBase.enabled || futuDraft.appKey !== futuBase.appKey);
   const overnightDirty = overnightDraft !== null && !!overnight.data && overnightDraft !== overnight.data.enabled;
   const dirty = schwabDirty || futuDirty || overnightDirty;
   useReportDirty(dirty);
@@ -97,7 +97,7 @@ function InvestmentAdminSettingsForm({
     };
     // Sections save in order: overnight depends on the Futu provider being enabled.
     if (schwabDirty && schwabValue) await run("schwab", () => saveSchwabSettings(schwabValue));
-    if (futuDirty && futuValue) await run("futu", () => saveFutuSettings({ ...futuValue, clearPassword: false }));
+    if (futuDirty && futuValue) await run("futu", () => saveFutuSettings(futuValue));
     if (overnightDirty) await run("overnight", () => saveOvernightSettings(overnightValue));
     await refresh().catch(() => undefined);
     if (saved.includes("schwab")) setSchwabDraft(null);
@@ -112,8 +112,7 @@ function InvestmentAdminSettingsForm({
       const firstFailed = failedSections[0];
       const targetId = firstFailed === "schwab" ? "schwab-settings-title" : firstFailed === "futu" ? "futu-settings-title" : "overnight-settings-title";
       document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    } else if (saved.includes("futu") && futuValue?.enabled) toast.success("已保存，富途牛牛正在启动");
-    else if (saved.length === 1) toast.success(SAVED_MESSAGES[saved[0] as Section]);
+    } else if (saved.length === 1) toast.success(SAVED_MESSAGES[saved[0] as Section]);
     else toast.success("投资设置已保存");
   }
 
@@ -149,7 +148,6 @@ function InvestmentAdminSettingsForm({
               onChange={(patch) => setFutuDraft({ ...futuValue, ...patch })}
               dirty={futuDirty}
               error={errors.futu}
-              onCleared={() => setFutuDraft(null)}
             />
           )
         )}

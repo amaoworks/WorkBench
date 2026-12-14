@@ -62,13 +62,13 @@ test('night quote uses ntc fields without replacing Schwab daily statistics or i
     const merged = mergeQuoteValues(schwab, {
         lp: 100, ch: 0, chp: 0,
         open_price: 200, high_price: 210, low_price: 190, volume: 999,
-        time: nightTime / 1000,
+        time: nightTime,
     }, { equity: true, overnightEnabled: true, now: nightTime });
 
     assert.equal(merged.cs, 'night');
     assert.deepEqual(
         Object.fromEntries(['ntc', 'nch', 'nchp', 'ntc_time'].map(key => [key, merged[key]])),
-        { ntc: 100, nch: 0, nchp: 0, ntc_time: null },
+        { ntc: 100, nch: 0, nchp: 0, ntc_time: nightTime / 1000 },
     );
     assert.deepEqual(
         Object.fromEntries(['open_price', 'high_price', 'low_price', 'volume'].map(key => [key, merged[key]])),
@@ -83,6 +83,7 @@ test('night quote shows the overnight price with change from the latest regular 
     const mismatched = mergeQuoteValues(schwab, { lp: 51.98, ch: 9, chp: 99 }, { equity: true, overnightEnabled: true, now: nightTime });
     assert.equal(mismatched.lp, 51.98);
     assert.equal(mismatched.ntc, 51.98);
+    assert.equal(mismatched.ntc_time, null);
     assert.equal(mismatched.volume, 36996400);
     assert(Math.abs(mismatched.ch - 1.46) < 1e-9);
     assert(Math.abs(mismatched.chp - (51.98 / 50.52 - 1) * 100) < 1e-9);

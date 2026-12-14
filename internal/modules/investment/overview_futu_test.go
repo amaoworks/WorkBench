@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,120 +25,40 @@ func overviewWatchlist(t *testing.T, m *Module, ctx context.Context, symbols ...
 	requireStatus(t, response, http.StatusOK)
 }
 
-type overviewOpenD struct {
-	ln           net.Listener
-	mu           sync.Mutex
-	basicQotList []map[string]any
-	quoteN       int
-	quoteError   string
-}
-
-func (f *overviewOpenD) addr() string { return f.ln.Addr().String() }
-
-func (f *overviewOpenD) serve(conn net.Conn) {
-	defer conn.Close()
-	for {
-		proto, serial, _, err := readOpendPacket(conn)
-		if err != nil {
-			return
-		}
-		f.mu.Lock()
-		payload := map[string]any{}
-		retType, retMsg := retSucceed, ""
-		switch proto {
-		case protoInitConnect:
-			payload = map[string]any{"keepAliveInterval": 30, "serverVer": 1010, "loginUserID": 1, "connID": 1, "connAESKey": "0123456789abcdef"}
-		case protoKeepAlive:
-			payload = map[string]any{"time": time.Now().Unix()}
-		case protoGetGlobalState:
-			payload = map[string]any{"qotLogined": true}
-		case protoQotGetStaticInfo:
-			list := []any{}
-			for _, row := range f.basicQotList {
-				secType := row["secType"]
-				if secType == nil {
-					secType = 3
-				}
-				list = append(list, map[string]any{"basic": map[string]any{"security": row["security"], "secType": secType, "name": row["name"], "exchType": 5}})
-			}
-			payload = map[string]any{"staticInfoList": list}
-		case protoQotGetBasicQot:
-			f.quoteN++
-			payload = map[string]any{"basicQotList": f.basicQotList}
-			if f.quoteError != "" {
-				retType, retMsg = -1, f.quoteError
-			}
-		case protoQotGetSubInfo:
-			payload = map[string]any{"remainQuota": 90, "totalQuota": 100}
-		}
-		response, _ := json.Marshal(map[string]any{"retType": retType, "retMsg": retMsg, "errCode": 0, "s2c": payload})
-		f.mu.Unlock()
-		if writeOpendPacket(conn, proto, serial, response) != nil {
-			return
-		}
-	}
-}
-
-func overviewFutuFixture(t *testing.T, m *Module, now time.Time) *overviewOpenD {
+func overviewFutuFixture(t *testing.T, m *Module, now time.Time) *fakeFutu {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake := &overviewOpenD{ln: ln}
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go fake.serve(conn)
-		}
-	}()
-	t.Cleanup(func() { _ = ln.Close() })
-	m.deps.FutuOpenDAddress = fake.addr()
-	m.futu.deps.load = m.loadFutu
-	if err := m.storeFutu(testContext(context.Background()), futuRecord{Enabled: true}); err != nil {
+	fake := setupFutu(t, m)
+	if err := m.storeFutu(testContext(context.Background()), futuRecord{Enabled: true, AppKey: testFutuKey}); err != nil {
 		t.Fatal(err)
 	}
 	fake.mu.Lock()
 	fake.basicQotList = []map[string]any{
-		{"security": map[string]any{"market": marketUS, "code": "AAPL"}, "name": "Apple", "curPrice": 105.0, "lastClosePrice": 100.0, "updateTimestamp": now.Add(-2 * time.Minute).Unix()},
-		{"security": map[string]any{"market": marketUS, "code": "MSFT"}, "name": "Microsoft", "curPrice": 210.0, "lastClosePrice": 200.0, "updateTimestamp": now.Add(-2 * time.Minute).Unix()},
+		{"code": "US.AAPL", "name": "Apple", "last_price": 105.0, "prev_close_price": 100.0, "data_time": now.Add(-2 * time.Minute).UnixMilli()},
+		{"code": "US.MSFT", "name": "Microsoft", "last_price": 210.0, "prev_close_price": 200.0, "data_time": now.Add(-2 * time.Minute).UnixMilli()},
 	}
 	fake.mu.Unlock()
 	return fake
 }
 
-func TestOverviewFutuStartupTimeoutRetries(t *testing.T) {
-	module := openInvestmentModule(t)
-	now := time.Date(2026, 11, 7, 4, 35, 36, 0, time.UTC)
-	module.now = func() time.Time { return now }
-	stalled, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
+func TestOverviewFutuStartupRetriesAfterUnreachableAPI(t *testing.T) {
+	m := openInvestmentModule(t)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	fake := setupFutu(t, m)
+	fake.server.Close()
+	if err := m.storeFutu(testContext(context.Background()), futuRecord{Enabled: true, AppKey: testFutuKey}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = stalled.Close() })
-	module.deps.FutuOpenDAddress = stalled.Addr().String()
-	if err := module.storeFutu(testContext(context.Background()), futuRecord{Enabled: true}); err != nil {
-		t.Fatal(err)
+	got := m.overviewFutu(testContext(context.Background()))
+	if got.Connected || got.Realtime || got.LastError == "" {
+		t.Fatal(got)
 	}
-	started := time.Now()
-	got := module.overviewFutu(testContext(context.Background()))
-	if time.Since(started) < time.Second || got.Connected || got.QotLogined || got.LastError != "正在连接 OpenD" {
-		t.Fatalf("startup probe: %+v after %s", got, time.Since(started))
-	}
-	now = now.Add(2 * time.Second)
-	cachedAt := time.Now()
-	cached := module.overviewFutu(testContext(context.Background()))
-	if time.Since(cachedAt) > 200*time.Millisecond || cached.LastError != "正在连接 OpenD" {
-		t.Fatalf("startup failure was not held briefly: %+v after %s", cached, time.Since(cachedAt))
-	}
-	now = now.Add(overviewFutuRetryTTL)
-	overviewFutuFixture(t, module, now)
-	ready := module.overviewFutu(testContext(context.Background()))
-	if !ready.Connected || !ready.QotLogined || ready.LastError != "" {
-		t.Fatalf("retry: %+v", ready)
+	now = now.Add(overviewFutuRetryTTL + time.Second)
+	overviewFutuFixture(t, m, now)
+	m.futu.reset()
+	ready := m.overviewFutu(testContext(context.Background()))
+	if !ready.Connected || !ready.Realtime || ready.LastError != "" {
+		t.Fatal(ready)
 	}
 }
 
@@ -198,8 +116,8 @@ func TestOverviewFutuMixedWatchlistKeepsEquitiesAndUpstreamErrors(t *testing.T) 
 	m.now = func() time.Time { return now }
 	fake := overviewFutuFixture(t, m, now)
 	fake.mu.Lock()
-	fake.basicQotList[1]["security"] = map[string]any{"market": marketUS, "code": "SPY"}
-	fake.basicQotList[1]["secType"] = 4
+	fake.basicQotList[1]["code"] = "US.SPY"
+	fake.staticTypes = map[string]string{"SPY": "ETF"}
 	fake.mu.Unlock()
 	ctx := testContext(context.Background())
 	overviewWatchlist(t, m, ctx, "NASDAQ:AAPL", "/ES", "$SPX", "AMEX:SPY")
@@ -217,18 +135,17 @@ func TestOverviewFutuMixedWatchlistKeepsEquitiesAndUpstreamErrors(t *testing.T) 
 		t.Fatal("public Futu quotes accepted unsupported symbols")
 	}
 	fake.mu.Lock()
-	fake.quoteError = "行情权限不足，订阅额度已用完"
+	fake.quoteError = "行情权限不足"
 	fake.mu.Unlock()
 	now = now.Add(overviewQuotesTTL + time.Second)
 	got = m.overviewQuotes(ctx)
-	if got.Status != "error" || len(got.Items) != 0 || !strings.Contains(got.Message, "行情权限不足，订阅额度已用完") {
+	if got.Status != "error" || len(got.Items) != 0 || !strings.Contains(got.Message, "行情权限不足") {
 		t.Fatalf("mixed watchlist hid upstream failure: %+v", got)
 	}
 }
 
 func TestOverviewFutuUnsupportedWatchlistDoesNotFetch(t *testing.T) {
 	m := openInvestmentModule(t)
-	m.deps.FutuOpenDAddress = "127.0.0.1:1"
 	ctx := testContext(context.Background())
 	if err := m.storeFutu(ctx, futuRecord{Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -242,7 +159,6 @@ func TestOverviewFutuUnsupportedWatchlistDoesNotFetch(t *testing.T) {
 
 func TestOverviewFutuEmptyWatchlistDoesNotFetch(t *testing.T) {
 	m := openInvestmentModule(t)
-	m.deps.FutuOpenDAddress = "127.0.0.1:1"
 	if err := m.storeFutu(testContext(context.Background()), futuRecord{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +237,7 @@ func TestOverviewQuoteProviderSwitchClearsCachedPrices(t *testing.T) {
 		t.Fatalf("disabled source returned cached prices: %+v", got)
 	}
 	fake.mu.Lock()
-	fake.basicQotList[0]["curPrice"] = 106.0
+	fake.basicQotList[0]["last_price"] = 106.0
 	fake.mu.Unlock()
 	now = now.Add(time.Second)
 	if err := m.storeFutu(testContext(context.Background()), futuRecord{Enabled: true}); err != nil {
@@ -344,8 +260,7 @@ func TestOverviewSharedFutuKeepsWatchlistsAndSchwabCachesPrivate(t *testing.T) {
 	owner := root.userModule("owner")
 	owner.now, owner.schwabAPI = root.now, upstream.URL
 	seedSchwab(t, owner, schwabRecord{AppKey: "key", AppSecret: "secret", CallbackURL: "https://workbench.test/oauth/schwab", AccessToken: "private-admin-token", RefreshToken: "private-admin-refresh", AuthorizedAt: now, TokenExpiresAt: now.Add(time.Hour)})
-	fake := overviewFutuFixture(t, owner, now)
-	root.deps.FutuOpenDAddress = fake.addr()
+	overviewFutuFixture(t, owner, now)
 	// A warm administrator cache is not a source of other users' symbols or assets.
 	owner.overview.snapshot = &overviewSnapshot{Status: "ok", NetWorth: 900000, Symbols: []string{"SECRET"}, UpdatedAt: &now}
 	owner.overview.quotes = map[string]overviewQuotesEntry{"regular:SECRET": {at: now, items: []overviewQuote{{Symbol: "SECRET", Price: 999, Held: true}}}}
@@ -388,14 +303,14 @@ func TestOverviewFutuFailureDoesNotPresentOldPricesAsLive(t *testing.T) {
 		t.Fatalf("initial quotes: %+v", got)
 	}
 	fake.mu.Lock()
-	fake.quoteError = "行情权限不足，订阅额度已用完"
+	fake.quoteError = "行情权限不足"
 	fake.mu.Unlock()
 	now = now.Add(overviewQuotesTTL + time.Second)
 	got := m.overviewQuotes(testContext(context.Background()))
-	if got.Provider != "futu" || got.Status != "error" || !strings.Contains(got.Message, "行情权限不足，订阅额度已用完") || len(got.Items) != 0 || got.UpdatedAt != nil {
+	if got.Provider != "futu" || got.Status != "error" || !strings.Contains(got.Message, "行情权限不足") || len(got.Items) != 0 || got.UpdatedAt != nil {
 		t.Fatalf("upstream permission/quota error must be preserved: %+v", got)
 	}
-	_ = fake.ln.Close()
+	fake.server.Close()
 	m.futu.reset()
 	now = now.Add(time.Second)
 	got = m.overviewQuotes(testContext(context.Background()))

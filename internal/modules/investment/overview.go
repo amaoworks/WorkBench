@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -124,11 +123,10 @@ type overviewSchwabStatus struct {
 }
 
 type overviewFutuStatus struct {
-	Enabled      bool   `json:"enabled"`
-	ServiceState string `json:"serviceState,omitempty"`
-	Connected    bool   `json:"connected"`
-	QotLogined   bool   `json:"qotLogined"`
-	LastError    string `json:"lastError,omitempty"`
+	Enabled   bool   `json:"enabled"`
+	Connected bool   `json:"connected"`
+	Realtime  bool   `json:"realtime"`
+	LastError string `json:"lastError,omitempty"`
 }
 
 type overviewTrigger struct {
@@ -512,7 +510,7 @@ func (m *Module) overviewQuotes(ctx context.Context) overviewQuotes {
 		}
 		if futu.Enabled {
 			out.Provider = "futu"
-			source = fmt.Sprintf("futu:%s:%s:%d:%d", contracts.UserID(ctx), futu.Host, futu.Port, futu.UpdatedAt.UnixMilli())
+			source = fmt.Sprintf("futu:%s:%d", contracts.UserID(ctx), futu.UpdatedAt.UnixMilli())
 		}
 	}
 	state.mu.Lock()
@@ -757,29 +755,17 @@ func (m *Module) overviewFutu(ctx context.Context) overviewFutuStatus {
 	if err != nil {
 		return overviewFutuStatus{LastError: "无法读取富途配置"}
 	}
-	status := overviewFutuStatus{Enabled: rec.Enabled, LastError: rec.LastError}
+	status := overviewFutuStatus{Enabled: rec.Enabled}
 	if !rec.Enabled {
 		return status
 	}
-	if m.opend != nil {
-		var message string
-		status.ServiceState, message = m.opend.status()
-		if message != "" {
-			status.LastError = message
-		}
-	}
-	if m.opend == nil || status.ServiceState == "running" {
-		checkCtx, cancel := overviewDetached(ctx, 2*time.Second)
-		defer cancel()
-		if client, err := m.futu.ensure(checkCtx); err == nil {
-			if loggedIn, err := client.globalState(checkCtx); err == nil {
-				status.Connected, status.QotLogined, status.LastError = true, loggedIn, ""
-			} else {
-				status.LastError = futuProbeError(err)
-			}
-		} else {
-			status.LastError = futuProbeError(err)
-		}
+	checkCtx, cancel := overviewDetached(ctx, 2*time.Second)
+	defer cancel()
+	if client, err := m.futu.market(checkCtx, false); err == nil {
+		health := client.probe(checkCtx, false)
+		status.Connected, status.Realtime, status.LastError = health.connected, health.realtime, health.message
+	} else {
+		status.LastError = err.Error()
 	}
 	ttl := overviewStatusTTL
 	if !status.Connected {
@@ -789,14 +775,6 @@ func (m *Module) overviewFutu(ctx context.Context) overviewFutuStatus {
 	state.futu = &overviewFutuEntry{at: now, ttl: ttl, status: status}
 	state.mu.Unlock()
 	return status
-}
-
-func futuProbeError(err error) string {
-	var op *net.OpError
-	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &op) && op.Op == "dial") {
-		return "正在连接 OpenD"
-	}
-	return err.Error()
 }
 
 func (m *Module) overviewAlerts(ctx context.Context) (overviewAlerts, error) {

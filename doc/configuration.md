@@ -43,11 +43,7 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 | `-data` | `WORKBENCH_DATA` | 用户目录下的 `.workbench/data.db`；SQLite 为数据库路径，PostgreSQL 使用其父目录保存本地运行文件 |
 | `-log-level` | `WORKBENCH_LOG_LEVEL` | `info`；可选 `debug`、`info`、`warn`、`error`，工作空间已保存的日志等级优先 |
 | `-auth` | `WORKBENCH_AUTH` | `local`；可选 `password` |
-| `-futu-opend-address` | `WORKBENCH_FUTU_OPEND_ADDRESS` | OpenD 的 TCP 主机与端口，默认 `127.0.0.1:11111`；仅在部署配置中管理 |
-| `-futu-allow-non-local` | `WORKBENCH_FUTU_ALLOW_NON_LOCAL` | 是否允许非本机 OpenD 地址，默认 `false` |
-| `-futu-config-dir` | `WORKBENCH_FUTU_CONFIG_DIR` | 与配套 OpenD 共享的登录配置目录；账号密码在后台投资设置中填写 |
-| `-futu-runtime-dir` | `WORKBENCH_FUTU_RUNTIME_DIR` | 原生 OpenD 私有运行目录，默认数据库同级 `futu-opend`；首次启用自动下载安装 |
-| `-futu-opend-binary` | `WORKBENCH_FUTU_OPEND_BINARY` | 已安装的兼容 OpenD 程序路径；留空使用自动安装的 10.9.6908 |
+| `-futu-private-key-file` | `WORKBENCH_FUTU_PRIVATE_KEY_FILE` | 服务端富途 WebAPI 私钥 PEM 路径，支持 Ed25519 与 RSA；AppKey 在后台投资设置保存 |
 | — | `WORKBENCH_MOBILE_PUSH_ENABLED` | `false`；启用 APNs/FCM 移动推送，至少配置一个服务商 |
 | — | `WORKBENCH_MOBILE_PUSH_APNS_P8_FILE` | APNs `.p8` 私钥文件路径；文件由部署系统只读挂载 |
 | — | `WORKBENCH_MOBILE_PUSH_APNS_TEAM_ID` | Apple Developer Team ID |
@@ -93,7 +89,7 @@ export WORKBENCH_DATA='./data/data.db'
 ./workbench
 ```
 
-开发时可执行 `./scripts/db-manage.sh init` 在 Docker 中创建只监听 `127.0.0.1` 的 PostgreSQL，并生成可直接用于 `./scripts/dev.sh --config .env.dev-pg` 的完整开发配置；`start`、`stop`、`status`、`uninit` 管理该容器，见[开发脚本 - PostgreSQL 开发库](../scripts/README.md#postgresql-开发库)。应用不会把现有 SQLite 数据自动迁移到 PostgreSQL。PostgreSQL 部署仍需持久化 `WORKBENCH_DATA` 的父目录，其中保存图表缓存、OpenD 运行内容等本地文件。
+开发时可执行 `./scripts/db-manage.sh init` 在 Docker 中创建只监听 `127.0.0.1` 的 PostgreSQL，并生成可直接用于 `./scripts/dev.sh --config .env.dev-pg` 的完整开发配置；`start`、`stop`、`status`、`uninit` 管理该容器，见[开发脚本 - PostgreSQL 开发库](../scripts/README.md#postgresql-开发库)。应用不会把现有 SQLite 数据自动迁移到 PostgreSQL。PostgreSQL 部署仍需持久化 `WORKBENCH_DATA` 的父目录，其中保存图表缓存等本地文件。
 
 `local` 仅接受 loopback 监听，适用于本机试用。配置 `public-url` 必须使用 `password`，且外部地址必须是 HTTPS origin。password 模式默认拒绝非 loopback 的纯 HTTP 监听；仅在受控网络中可显式设置 `WORKBENCH_ALLOW_INSECURE_HTTP=true`。二进制服务器部署通常仍监听 loopback，容器内监听 `0.0.0.0:8080`。Compose 默认允许容器内 HTTP，同时只向宿主机 `127.0.0.1` 发布端口。
 
@@ -130,7 +126,7 @@ export WORKBENCH_DATA='./data/data.db'
 | 分区 | `tab` | 内容 |
 |---|---|---|
 | 用户管理 | `users` | 创建用户、角色、禁用、重置密码及分配通知目标 |
-| 业务管理 | `modules` | 业务启停、运行重试、历史外部业务管理；投资的 Schwab 应用凭据与回调、富途登录及 OpenD、夜盘总开关 |
+| 业务管理 | `modules` | 业务启停、运行重试、历史外部业务管理；投资的 Schwab 应用凭据与回调、富途 AppKey、夜盘总开关 |
 | AI 服务 | `ai` | 开关、端点、密钥、模型获取与添加、默认模型、测试连接；端点须兼容 Responses API，保存后新请求使用新 Provider |
 | 通知服务 | `notifications` | Telegram Bot Token 和共享服务开关；接收目标在用户管理中分配 |
 | 数据与运行 | `data` | 日志等级、数据库类型和部署参数；SQLite 全库在线备份，PostgreSQL 外部备份提示 |
@@ -141,7 +137,7 @@ AI 服务共用一个接口地址和 API Key。点击「获取模型」读取该
 
 旧 `/settings?tab=ai|users|data` 对管理员以 `replace` 跳转到后台相应分区，普通用户留在个人设置；原 `/settings?module=investment` 仍打开本人授权。共享投资配置使用 `/admin/settings?tab=modules&module=investment`，本人 OAuth 使用 `/settings?tab=modules&module=investment`。富途和 Schwab App 在后台配置；个人投资设置只读显示「主行情源」和共享夜盘状态。
 
-未绑定 Schwab 或授权失效时，可通过已启用且行情可用的富途服务只读看盘；本人授权有效时，普通时段使用本人的 Schwab，富途只补夜盘。富途主行情不受夜盘开关影响，实际数据取决于账号行情权限、支持标的、OpenD 登录及历史额度，保存凭据不保证实时可用。账户、持仓、订单、交易及价格监控仍要求本人 Schwab 授权，详情见[投资模块](modules/investment.md#行情来源与权限)。
+未绑定 Schwab 或授权失效时，可通过已启用且行情可用的富途服务只读看盘；本人授权有效时，普通时段使用本人的 Schwab，富途只补夜盘。富途主行情不受夜盘开关影响，实际数据取决于账号行情权限、支持标的及历史额度，保存凭据不保证实时可用。账户、持仓、订单、交易及价格监控仍要求本人 Schwab 授权，详情见[投资模块](modules/investment.md#行情来源与权限)。
 
 在分区间切换不会丢失当前页面内的表单草稿；刷新或离开页面不会持久化未保存输入。AI、Wallos、Schwab 和 Telegram 密钥只写入、不回显，留空通常保留已有值；更换端点、App Key 或回调须重新提供密钥。详细边界见[安全说明](security.md)。
 

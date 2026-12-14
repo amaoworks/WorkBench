@@ -51,10 +51,10 @@ func TestMarketDataRoutingRequiresUserAndNeverSharesSchwabGrant(t *testing.T) {
 	status("owner", "futu")
 }
 
-func mainFutuFixture(t *testing.T) (*Module, *fakeOpenD) {
+func mainFutuFixture(t *testing.T) (*Module, *fakeFutu) {
 	t.Helper()
-	m, fake := openInvestmentModule(t), startFakeOpenD(t)
-	m.deps.FutuOpenDAddress = fake.addr()
+	m := openInvestmentModule(t)
+ fake:=setupFutu(t,m)
 	if err := m.storeFutu(testContext(context.Background()), futuRecord{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +64,13 @@ func mainFutuFixture(t *testing.T) (*Module, *fakeOpenD) {
 func TestFutuMainHistorySessionsAndCacheAreSeparateFromNight(t *testing.T) {
 	m, fake := mainFutuFixture(t)
 	from := time.Date(2026, 1, 15, 0, 0, 0, 0, nyZone)
-	fake.klList = []map[string]any{}
-	fake.histList = []map[string]any{klJSON(from.Add(8*time.Hour), 90), klJSON(from.Add(10*time.Hour), 100), klJSON(from.Add(17*time.Hour), 110), klJSON(from.Add(21*time.Hour), 120)}
+	fake.history=func(r *http.Request)(int,any){
+		if strings.Contains(r.URL.Path,"US.MSFT") { return 200,map[string]any{"ret_code":-12} }
+		return 200,map[string]any{"ret_code":0,"data":map[string]any{"kline_list":[]futuRESTBar{
+			restBar(from.Add(8*time.Hour+5*time.Minute),90),restBar(from.Add(10*time.Hour+5*time.Minute),100),
+			restBar(from.Add(17*time.Hour+5*time.Minute),110),restBar(from.Add(21*time.Hour+5*time.Minute),120),
+		}}}
+	}
 	get := func(session string, status int) []futuBar {
 		t.Helper()
 		r := httptest.NewRecorder()
@@ -83,13 +88,13 @@ func TestFutuMainHistorySessionsAndCacheAreSeparateFromNight(t *testing.T) {
 	if bars := get("regular", 200); len(bars) != 1 || bars[0].Close != 100 {
 		t.Fatal(bars)
 	}
-	if fake.historySession != sessionRTH {
+	if fake.lastSession != "0" {
 		t.Fatal("regular used non-RTH history")
 	}
 	if bars := get("extended", 200); len(bars) != 3 {
 		t.Fatal(bars)
 	}
-	if fake.historySession != sessionETH {
+	if fake.lastSession != "1" {
 		t.Fatal("extended used wrong upstream session")
 	}
 	get("night", 409)
@@ -106,17 +111,16 @@ func TestFutuMainHistorySessionsAndCacheAreSeparateFromNight(t *testing.T) {
 	if bars := get("equity24h", 200); len(bars) != 4 {
 		t.Fatal(bars)
 	}
-	if fake.historySession != sessionALL {
-		t.Fatal("24H history did not request ALL")
+	if fake.lastSession != "2" {
+		t.Fatal("24H history did not request the overnight slice")
 	}
 	if bars := get("regular", 200); len(bars) != 1 {
 		t.Fatal("24H contaminated regular cache", bars)
 	}
-	fake.remain = 0
 	r := httptest.NewRecorder()
 	m.getFutuKline(r, testRequest("GET", "/futu/kline?symbol=MSFT&resolution=1&session=regular&from=1768478400&to=1768564800", nil))
 	requireStatus(t, r, 503)
-	if !strings.Contains(r.Body.String(), "额度不足") {
+	if !strings.Contains(r.Body.String(), "额度已用完") {
 		t.Fatal(r.Body.String())
 	}
 }
@@ -124,24 +128,20 @@ func TestFutuMainHistorySessionsAndCacheAreSeparateFromNight(t *testing.T) {
 func TestFutuMainDailyWeeklyMonthlyAndUnsupportedSymbols(t *testing.T) {
 	m, fake := mainFutuFixture(t)
 	day := time.Date(2026, 1, 15, 0, 0, 0, 0, nyZone)
-	fake.klList = []map[string]any{klJSON(day, 100)}
-	fake.histList = []map[string]any{klJSON(day, 100)}
-	for _, tc := range []struct {
-		resolution string
-		kind, sub  int
-	}{{"1D", 2, 6}, {"1W", 3, 12}, {"1M", 4, 13}} {
-		kind, sub, ok := futuKLTypes(tc.resolution)
-		if !ok || kind != tc.kind || sub != tc.sub || resolutionForKLType(kind) != tc.resolution {
-			t.Fatal(tc)
-		}
+	fake.history=func(*http.Request)(int,any){
+		row:=restBar(day,100)
+		row.Date=20260115
+		return 200,map[string]any{"ret_code":0,"data":map[string]any{"kline_list":[]futuRESTBar{row}}}
+	}
+	for _,tc:=range []struct{ resolution,kind string }{{"1D","2"},{"1W","3"},{"1M","4"}} {
 		r := httptest.NewRecorder()
 		m.getFutuKline(r, testRequest("GET", "/futu/kline?symbol=AAPL&resolution="+tc.resolution+"&session=regular&from=1768435200&to=1768608000", nil))
 		requireStatus(t, r, 200)
-		if !strings.Contains(r.Body.String(), `"close":100`) || fake.historyKLType != tc.kind {
+		if !strings.Contains(r.Body.String(), `"close":100`) || fake.lastInterval != tc.kind {
 			t.Fatal(r.Body.String())
 		}
 	}
-	fake.staticTypes = map[string]int{"OPTION": 7, "SPY": 4}
+	fake.staticTypes = map[string]string{"OPTION":"DRVT","SPY":"ETF"}
 	for _, symbol := range []string{"OPTION", "/ES", "EUR/USD"} {
 		r := httptest.NewRecorder()
 		m.getFutuSymbols(r, testRequest("GET", "/futu/symbols?query="+symbol, nil))
@@ -166,7 +166,7 @@ func TestFutuMainQuotesNeedNoSchwabAndKeepUnknownFields(t *testing.T) {
 	m, fake := mainFutuFixture(t)
 	now := time.Date(2026, 1, 15, 10, 0, 0, 0, nyZone)
 	m.now = func() time.Time { return now }
-	fake.basicQotList = []map[string]any{{"security": map[string]any{"code": "AAPL", "market": marketUS}, "curPrice": 102, "lastClosePrice": 100, "updateTimestamp": now.Unix()}}
+	fake.basicQotList = []map[string]any{{"code":"US.AAPL","last_price":102,"prev_close_price":100,"data_time":now.UnixMilli()}}
 	r := httptest.NewRecorder()
 	m.getFutuQuotes(r, testRequest("GET", "/futu/quotes?symbols=AAPL", nil))
 	requireStatus(t, r, 200)
@@ -177,12 +177,12 @@ func TestFutuMainQuotesNeedNoSchwabAndKeepUnknownFields(t *testing.T) {
 	if len(data.Items) != 1 || data.Items[0].Price != 102 || data.Items[0].Time == nil || *data.Items[0].Time != now.UnixMilli() {
 		t.Fatal(data)
 	}
-	row := map[string]any{"security": map[string]any{"code": "AAPL"}, "curPrice": 100, "overnight": map[string]any{"price": 101}}
-	q, ok := parseMainFutuQuote(row, time.Date(2026, 1, 15, 21, 0, 0, 0, nyZone), true)
+	row := futuQuoteRow{Price:100,Night:futuExtendedQuote{Price:101}}
+	q, ok := row.quote("AAPL","",time.Date(2026,1,15,21,0,0,0,nyZone),true,false)
 	if !ok || q.Price != 101 || q.Session != "night" || q.Time != nil || q.Chp != nil {
 		t.Fatal(q)
 	}
-	q, ok = parseMainFutuQuote(row, time.Date(2026, 1, 15, 21, 0, 0, 0, nyZone), false)
+	q, ok = row.quote("AAPL","",time.Date(2026,1,15,21,0,0,0,nyZone),false,false)
 	if !ok || q.Price != 100 || q.Session != "regular" {
 		t.Fatal(q)
 	}
@@ -190,7 +190,7 @@ func TestFutuMainQuotesNeedNoSchwabAndKeepUnknownFields(t *testing.T) {
 
 func TestFutuMainStreamWorksWithNightDisabledAndFiltersNightTicks(t *testing.T) {
 	m, fake := mainFutuFixture(t)
-	fake.basicQotList = []map[string]any{{"security": map[string]any{"market": marketUS, "code": "AAPL"}, "curPrice": 100}}
+	fake.basicQotList = []map[string]any{{"code":"US.AAPL","last_price":100}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		m.serveFutuStream(w, r.WithContext(testContext(r.Context())))
 	}))
@@ -211,10 +211,10 @@ func TestFutuMainStreamWorksWithNightDisabledAndFiltersNightTicks(t *testing.T) 
 	r := httptest.NewRecorder()
 	m.futuCommand(r, testRequest("POST", "/futu/quote/ws/command", strings.NewReader(string(body))))
 	requireStatus(t, r, 200)
-	night := time.Date(2026, 1, 15, 21, 0, 0, 0, nyZone).UnixMilli()
-	regular := time.Date(2026, 1, 15, 10, 0, 0, 0, nyZone).UnixMilli()
-	m.futu.broadcastKL("AAPL", "5", futuBar{Time: night, Close: 99})
-	m.futu.broadcastKL("AAPL", "5", futuBar{Time: regular, Close: 100})
+	night := time.Date(2026, 1, 15, 21, 0, 0, 0, nyZone)
+	regular := time.Date(2026, 1, 15, 10, 0, 0, 0, nyZone)
+	fake.pushBar(t,"AAPL","5m_ovn",night,99)
+	fake.pushBar(t,"AAPL","5m",regular,100)
 	var tick struct{ Data []struct{ Bar futuBar } }
 	if err := conn.ReadJSON(&tick); err != nil {
 		t.Fatal(err)
@@ -227,13 +227,17 @@ func TestFutuMainStreamWorksWithNightDisabledAndFiltersNightTicks(t *testing.T) 
 	requireStatus(t, nightResponse, 409)
 }
 
-func TestFutuMainReportsLoggedOutOpenD(t *testing.T) {
+func TestFutuMainReportsInvalidCredentials(t *testing.T) {
 	m, fake := mainFutuFixture(t)
 	fake.loggedOut = true
 	r := httptest.NewRecorder()
 	m.getFutuQuotes(r, testRequest("GET", "/futu/quotes?symbols=AAPL", nil))
 	requireStatus(t, r, 503)
-	if !strings.Contains(r.Body.String(), "尚未登录") {
+	if !strings.Contains(r.Body.String(), "鉴权失败") {
 		t.Fatal(r.Body.String())
 	}
+}
+
+func restBar(at time.Time,price float64) futuRESTBar {
+	return futuRESTBar{Time:at.UnixMilli(),Open:price,High:price,Low:price,Close:price,Volume:100}
 }

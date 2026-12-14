@@ -19,7 +19,7 @@ function csrf() {
     return csrfPending;
 }
 
-// Reads (K-lines, snapshots) must not hang a chart forever when OpenD stalls; writes keep the caller's lifetime.
+// Reads (K-lines, snapshots) must not hang a chart forever when the upstream service stalls; writes keep the caller's lifetime.
 const READ_TIMEOUT_MS = 30_000;
 
 function readSignal(signal) {

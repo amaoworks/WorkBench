@@ -31,7 +31,7 @@ docker compose logs workbench
 
 应用只提供 HTTP，Compose 默认将端口发布到宿主机 `127.0.0.1:8080`。首次启动自动生成管理员初始密码并写入 `workbench` 容器日志；使用用户名 `admin` 和该密码登录后设置新密码，再在「后台设置 → 用户管理」创建用户。`.env.example` 默认使用内置 PostgreSQL，开发环境应先替换其中的数据库密码。切换 SQLite 只需把 `WORKBENCH_DB_DRIVER` 改为 `sqlite`，PostgreSQL 容器仍会启动。
 
-PostgreSQL 数据保存在 `postgres_data` 卷。应用的 `/data` 卷仍保存图表缓存和 OpenD 运行内容；SQLite 模式也把数据库及备份保存在该卷。`docker compose down` 保留两个数据卷，`docker compose down --volumes` 会删除它们。
+PostgreSQL 数据保存在 `postgres_data` 卷。应用的 `/data` 卷仍保存图表缓存；SQLite 模式也把数据库及备份保存在该卷。`docker compose down` 保留两个数据卷，`docker compose down --volumes` 会删除它们。
 
 由 Nginx/Caddy 提供 HTTPS 时设置 `WORKBENCH_PUBLIC_URL`，代理需要保留原始 Host、支持 WebSocket 和 SSE；模板见 [Nginx](deploy/nginx.conf.example)、[Caddy](deploy/Caddyfile.example)。已有反代也运行在容器内时，使用[容器网络覆盖配置](deploy/compose.proxy.yaml)，同一网络的上游地址为 `http://workbench:8080`。
 
@@ -145,7 +145,7 @@ npm ci --prefix web
 - 界面使用顶部导航；只有投资带下拉菜单（图表、价格监控、持仓、订单），其他入口是普通链接；窄屏时收进抽屉。「个人设置」和管理员专属的「后台设置」从右上角头像菜单进入。投资页只显示全屏图表。默认配色为「宝蓝」，可在「个人设置 → 外观」切换为「陶橙」，主题默认跟随系统。
 - 总览汇总待办、通知和资讯，支持卡片显隐、排序、尺寸和恢复默认。
 - 待办按 已逾期/今天/本周/以后/已完成 分组，支持优先级、分类、服务端筛选计数、分页和到期提醒；Wallos 在「个人设置 → 业务 → 待办」中连接，续费任务带「续费」标记。
-- 登录工作台后，未绑定 Schwab 或授权已失效的用户可通过可用的富途服务只读看盘；授权有效时，常规及扩展行情使用本人的 Schwab，富途只补夜盘。富途主行情不依赖夜盘开关，支持美股和 ETF，实际行情权限、标的和历史额度取决于共享富途账号及 OpenD 状态。部署方需确认多用户使用的行情许可；不会借用管理员的 Schwab 令牌。
+- 登录工作台后，未绑定 Schwab 或授权已失效的用户可通过可用的富途服务只读看盘；授权有效时，常规及扩展行情使用本人的 Schwab，富途只补夜盘。富途主行情不依赖夜盘开关，支持美股和 ETF，实际行情权限、标的和历史额度取决于共享富途 WebAPI 账号和行情许可。部署方需确认多用户使用的行情许可；不会借用管理员的 Schwab 令牌。
 - 读取持仓和订单及执行下单、改单、撤单须完成本人 Schwab 授权；另有只读的「持仓」`/investment/positions` 和「订单」`/investment/orders` 页面。总览行情卡可显示本人的自选富途行情及数据源，资产快照和净值历史仍要求本人授权。
 - 资产快照提供按账户查看的净值历史，支持 1 个月、3 个月、1 年和全部记录；启动及每个工作日美东时间 16:15 采集。
 - 投资价格监控仍使用本人的 Schwab 授权，每分钟检查美股/ETF 常规时段涨跌阈值，保存站内提醒，可通过 Telegram 推送；富途不参与价格监控，关闭网页仍由服务器执行。

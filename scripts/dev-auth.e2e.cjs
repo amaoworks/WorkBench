@@ -135,7 +135,6 @@ async function verifyInvestmentChart(page) {
     const host = new URL(origin).host;
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("WORKBENCH_") && !name.startsWith("OPENAI_")));
     env.WORKBENCH_PASSWORD = initialPassword;
-    env.WORKBENCH_FUTU_RUNTIME_DIR = join(directory, "futu-runtime");
     const start = async publicURL => {
       logs = "";
       const args = ["scripts/dev.mjs", "-auth", "password", "-listen", `127.0.0.1:${backendPort}`, "-allowed-host", host, "--web-port", String(webPort), "-data", join(directory, "data.db")];

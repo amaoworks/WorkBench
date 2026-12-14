@@ -16,7 +16,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
   await new Promise(resolve => listener.close(resolve));
   const baseURL = `http://127.0.0.1:${port}`;
   const app = spawn(process.env.WORKBENCH_BIN || "/tmp/workbench-monitor-e2e-bin", ["-data", join(directory, "data.db"), "-auth", "local", "-listen", `127.0.0.1:${port}`], {
-    env: { ...process.env, OPENAI_API_KEY: "", WORKBENCH_PUBLIC_URL: "", WORKBENCH_ALLOWED_HOSTS: "", WORKBENCH_FUTU_CONFIG_DIR: "", WORKBENCH_FUTU_RUNTIME_DIR: join(directory, "futu-runtime") }, stdio: "ignore"
+    env: { ...process.env, OPENAI_API_KEY: "", WORKBENCH_PUBLIC_URL: "", WORKBENCH_ALLOWED_HOSTS: "", WORKBENCH_FUTU_PRIVATE_KEY_FILE: "" }, stdio: "ignore"
   });
   let browser, spawnError;
   app.on("error", error => { spawnError = error; });

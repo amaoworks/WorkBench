@@ -14,8 +14,8 @@ func TestOverviewFutuUnknownChangeAndTimeRemainUnknown(t *testing.T) {
 		hour                 int
 	}{
 		{"regular", "", "regular", 15},
-		{"premarket", "preMarket", "pre", 12},
-		{"postmarket", "afterMarket", "post", 21},
+		{"premarket", "pre_market", "pre", 12},
+		{"postmarket", "after_market", "post", 21},
 		{"overnight", "overnight", "overnight", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -31,8 +31,8 @@ func TestOverviewFutuUnknownChangeAndTimeRemainUnknown(t *testing.T) {
 			}
 			fake.mu.Lock()
 			if tc.field == "" {
-				delete(fake.basicQotList[0], "lastClosePrice")
-				delete(fake.basicQotList[0], "updateTimestamp")
+				delete(fake.basicQotList[0], "prev_close_price")
+				delete(fake.basicQotList[0], "data_time")
 			} else {
 				// Extended prices have no timestamp: the regular quote timestamp
 				// must not be reused for them.

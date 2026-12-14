@@ -59,15 +59,15 @@ export function refreshSchwabToken() {
 }
 
 export function useFutuSettings(enabled: boolean) {
-  return useQuery({ queryKey: investmentKey("futu"), enabled, queryFn: () => apiValidated("/api/modules/investment/futu", futuSettingsSchema), refetchInterval: (query) => query.state.data?.enabled && !query.state.data?.qotLogined ? 2_000 : 30_000 });
+  return useQuery({ queryKey: investmentKey("futu"), enabled, queryFn: () => apiValidated("/api/modules/investment/futu", futuSettingsSchema), refetchInterval: 30_000 });
 }
 
 export function saveFutuSettings(input: FutuSettingsInput) {
   return apiValidated("/api/modules/investment/futu", futuSettingsSchema, { method: "PUT", body: JSON.stringify(input) });
 }
 
-export function disconnectFutu() {
-  return api("/api/modules/investment/futu/disconnect", { method: "POST", body: "{}" });
+export function testFutuSettings() {
+  return apiValidated("/api/modules/investment/futu/test", futuSettingsSchema, { method: "POST", body: "{}" });
 }
 
 export function useOvernightSettings(enabled: boolean) {

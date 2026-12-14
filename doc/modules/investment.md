@@ -2,7 +2,7 @@
 
 模块 ID 为 `investment`，显示名称为“投资”，页面为 `/investment`，子页面为 `/investment/positions`（持仓）和 `/investment/orders`（订单）。后端在 [internal/modules/investment](../../internal/modules/investment)，前端在 [web/src/modules/investment](../../web/src/modules/investment)。模块随 Workbench 主程序运行，内部按配置、授权、连接、订阅和历史行情分文件，见[代码导航](../../internal/modules/investment/README.md)。
 
-模块在工作台进程内接入 Charles Schwab Trader API 和 Futu OpenD：Go 负责 OAuth、REST、行情连接和后台价格监控，TradingView 终端负责行情、持仓与订单界面。`/investment` 是全屏图表，价格监控在 `/investment/monitor`。
+模块在工作台进程内接入 Charles Schwab Trader API 和 富途 WebAPI：Go 负责 OAuth、REST、行情连接和后台价格监控，TradingView 终端负责行情、持仓与订单界面。`/investment` 是全屏图表，价格监控在 `/investment/monitor`。
 
 ## 行情来源与权限
 
@@ -16,9 +16,9 @@
 
 所有行情请求仍要求工作台身份；不共享管理员的 Schwab 令牌或其他用户的私人持仓。Schwab 官方行情 API 需要用户 OAuth，仅保存 App Key / Secret 不足以取得行情。富途主行情只覆盖美股和 ETF，不扩展期货、期权或外汇；Schwab 原有的个人交易能力不变。
 
-`GET /api/modules/investment/market-data` 返回当前用户的行情路由状态：`provider` 为 `schwab`、`futu` 或 `none`，并提供 `schwabConnected`、`reauthorizationRequired`、`futuEnabled` 和 `overnightEnabled`。响应不包含共享账号、密码或券商令牌；它描述来源选择和功能开关，不代表上游实时行情权限已验证。页面据此选择行情源，而非仅凭 Schwab 连接状态拦截图表。两个来源均未启用时显示「暂无可用行情源」，按角色提供后台设置或券商连接入口；上游无权限或连接失败时显示实际错误，不构造报价。富途作为主源时，常规及扩展行情不依赖夜盘开关；Schwab 授权有效时不重复订阅富途普通时段行情。
+`GET /api/modules/investment/market-data` 返回当前用户的行情路由状态：`provider` 为 `schwab`、`futu` 或 `none`，并提供 `schwabConnected`、`reauthorizationRequired`、`futuEnabled` 和 `overnightEnabled`。响应不包含共享 AppKey、私钥或券商令牌；它描述来源选择和功能开关，不代表上游实时行情权限已验证。页面据此选择行情源，而非仅凭 Schwab 连接状态拦截图表。两个来源均未启用时显示「暂无可用行情源」，按角色提供后台设置或券商连接入口；上游无权限或连接失败时显示实际错误，不构造报价。富途作为主源时，常规及扩展行情不依赖夜盘开关；Schwab 授权有效时不重复订阅富途普通时段行情。
 
-富途能否返回实时数据取决于 OpenD 登录、账号行情权限、目标标的、订阅及历史额度，保存凭据不代表实时行情已经可用。部署方须确认 Schwab 应用和富途行情许可允许该部署下的多用户使用。
+富途能否返回实时数据取决于账号行情权限、目标标的、订阅及历史额度，保存凭据不代表实时行情已经可用。部署方须确认 Schwab 应用和富途行情许可允许该部署下的多用户使用。
 
 ## 监控规则
 
@@ -57,16 +57,14 @@
 
 富途可独立提供主行情，也可补充 Schwab 不含的美股夜盘（20:00–04:00 ET）。Schwab 普通及扩展行情约覆盖 04:00–20:00 ET。富途**只做行情，不接入富途交易**。
 
-管理员在「后台设置 → 业务管理 → 投资」（`/admin/settings?tab=modules&module=investment`）管理 Schwab 应用配置、富途牛牛和夜盘总开关；所有用户（包括管理员）在「个人设置 → 业务 → 投资」（`/settings?tab=modules&module=investment`）管理本人的 Schwab 授权。富途登录、OpenD、上游订阅池和公共 K 线缓存共享，自选、监控、偏好与通知归个人。Linux x86_64 原生部署在保存账号密码并启用富途牛牛后，自动下载、校验并启动 OpenD；页面显示进程状态和行情登录状态，失败可重试。容器部署可使用配套 OpenD。停用富途牛牛会关闭夜盘，重新启用不会自动恢复夜盘；仅关闭夜盘不影响富途主行情。主机、端口和非本机许可由部署配置管理，不在设置页面或账号保存 API 中修改。兼容版本与首次登录验证见 [OpenD 部署说明](https://github.com/amaoworks/WorkBench/blob/main/futu-opend/README.md)。密码和登录摘要不回显。
+管理员在「后台设置 → 业务管理 → 投资」管理富途 AppKey 和夜盘开关。服务端从 PEM 文件读取私钥。保存 AppKey 后可测试鉴权、行情权限和剩余额度。停用富途行情时同时关闭夜盘。部署与密钥配置见[富途行情](../deployment.md#富途行情)。
 
 - Regular / Premarket / Postmarket / Extended：按当前用户的主行情源读取；Schwab 授权有效时使用本人的 Schwab，否则使用可用的富途服务。
 - 「行情时段」集成在 TradingView 图表顶部工具栏，通过官方 `headerReady()` / `createDropdown()` 接入，不再单独占据一行。桌面在右侧显示「行情：常规/扩展/夜盘/全天」；窄屏使用简短标题并移至工具栏靠前位置。菜单位置随宽度切换时仅重建按钮，不重建图表；仅提供常规 (RTH)、扩展 (ETH)、夜盘 (Night)、全天 (24H) 四个行情选项，不另加说明菜单项。仅在夜盘覆盖启用且标的支持时显示 Night/24H。原生底部时段按钮隐藏，避免重复入口。
 - 扩展行情使用分钟图；从日、周、月线选择扩展时自动切到 5 分钟，扩展时段切换到这些周期也会回到 5 分钟。
-- Night 的 K 线只从 OpenD 获取，不与 Schwab 拼接；仅支持具备夜盘权限的标的及 `1/5/15/30` 分钟，其他周期自动回到 5 分钟并短暂提示。
+- Night 的 K 线由富途 WebAPI 提供；仅支持具备夜盘权限的标的及 `1/5/15/30` 分钟，其他周期自动回到 5 分钟并短暂提示。
 - 全天 (24H) 是同一张连续分钟图：按 `America/New_York` 时间拼接主行情源的 04:00–20:00（盘前、常规、盘后）与 Futu 的 20:00–次日 04:00 数据。Schwab 主模式由 Schwab 与富途合并，富途主模式的两个时段均来自富途。跨午夜和夏令时按真实时区处理，排序去重，不为休市或无成交时段补造 K 线，因此不代表周末也交易。仅支持 `1/5/15/30` 分钟，其他周期自动回到 5 分钟。只有夜盘覆盖启用且标的受支持时才显示/使用；历史回补失败会明确报错，不把缺少夜盘的半天数据当作完整 24H，富途历史额度限制仍适用。
-- 富途主行情历史支持 `1/5/15/30` 分钟及 `1D/1W/1M`；Night/24H 仍仅使用上述分钟周期。历史可使用 `request_history_kline` 回补并写入本地缓存；上游历史额度按账号与标的计算。行情时段不改变下单面板中的「交易时段」，也不新增富途交易能力。
-
-OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaoworks/WorkBench/tree/main/futu-opend)，可整夹移到独立仓库。Release 部署包和二进制包不包含该目录，配套容器部署需额外取得同版本源码中的完整目录；Compose 叠加见[部署与发布](../deployment.md)。工作台以 JSON 明文协议连接（`packetEncAlgo=None`），不要把 OpenD `11111` 暴露到公网。
+- 富途主行情历史支持 `1/5/15/30` 分钟及 `1D/1W/1M`；Night/24H 仍仅使用上述分钟周期。历史可使用 `history-kline` 回补并写入本地缓存；上游历史额度按账号与标的计算。行情时段不改变下单面板中的「交易时段」，也不新增富途交易能力。
 
 ## 行情与交易
 
@@ -151,7 +149,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 - 读取期间行情连接变更会丢弃旧结果。
 - 24H 实时更新按 ET 时段选择主行情或夜盘，并以独立会话缓存，避免 Night、24H 和普通时段互相污染。
 
-图表、自选表和详情使用同一 Datafeed 提供行情。主行情为富途时，从 OpenD 读取美股/ETF 报价、历史及实时 K 线，不发起 Schwab 行情或账户请求；标的查询先按精确代码解析，不提供全市场模糊搜索。
+图表、自选表和详情使用同一 Datafeed 提供行情。主行情为富途时，从富途 WebAPI 读取美股/ETF 报价、历史及实时 K 线，不发起 Schwab 行情或账户请求；标的查询先按精确代码解析，不提供全市场模糊搜索。
 
 - 主行情为 Schwab 时，常规主报价、当日开高低及成交量使用 Schwab；冷启动缺少报价时批量读取 Schwab REST，随后接收 Streamer 更新，迟到的 REST 不覆盖新报价。
 - 盘前/盘后报价映射为 TV 的 `rtc/rch/rchp/rtc_time`，涨跌以最近常规时段价格为基准，时间使用源端成交时间。
@@ -159,7 +157,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 - 当日开高低和成交量仍使用 Schwab。
 - 夜盘没有可确认的成交时间，因此不填 `ntc_time`。
 - 字段缺失保持缺失，零涨跌保留，无任何有效报价时返回暂无行情数据。
-- 自选表和详情单独订阅富途 BASIC 报价，无需依赖夜盘 K 线订阅；取消一个报价监听不会释放仍有用户的 K 线租约。
+- 自选表和详情单独订阅富途实时报价，无需依赖夜盘 K 线订阅；取消一个报价监听不会释放仍有用户的 K 线租约。
 - 时段状态沿用终端声明的美东时间表，夜盘状态随夜盘开关和工作日边界变化。
 
 - 当前 TV 的 `symbol-details.a7454a82deebf6dcbfda.js` 在详情状态中遗漏四个夜盘报价字段。
@@ -193,7 +191,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 ## TradingView 资源
 
 - 当前 `/charting_library/` 从 `https://trading-terminal.tradingview-widget.com/charting_library/` 同源反代，保存图纸和新闻等依赖外部服务的功能关闭。
-- 常规及扩展行情由当前用户的主行情源提供，账户与交易数据仅来自本人的 Schwab；Night 只来自 Futu OpenD，24H 按 ET 合并主行情与富途夜盘。
+- 常规及扩展行情由当前用户的主行情源提供，账户与交易数据仅来自本人的 Schwab；Night 只来自 富途 WebAPI，24H 按 ET 合并主行情与富途夜盘。
 
 - 图表代理按浏览器支持情况统一使用 gzip 或未压缩正文，避免预热与浏览器请求因 br/zstd 协商不同而重复下载。
 - 内容哈希文件名的 JavaScript 与样式表成功取回后缓存在内存和数据目录旁的 `chart-library/`，进程重启后可复用。
@@ -208,7 +206,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 - 该规则依赖 TradingView 语义类名的构建哈希，库升级后若失效应从 symbol-details 分包重新提取；`investment-terminal.e2e.cjs` 用真实库校验该行已被隐藏且其余面板内容仍在。
 - 数据源就绪回调在下一个任务中执行，遵循 [TradingView 异步回调约定](https://www.tradingview.com/charting-library-docs/latest/connecting_data/Datafeed-API/#asynchronous-callbacks)，无需固定等待一秒。
 - 图表就绪后先显示图表，再异步恢复自选表。
-- 标的解析和夜盘开关读取 `/api/modules/investment/overnight` 的本地配置，主行情源读取 `/api/modules/investment/market-data`；这些读取不等待后台富途设置页的 OpenD 连接、订阅额度和历史额度检查。
+- 标的解析和夜盘开关读取 `/api/modules/investment/overnight` 的本地配置，主行情源读取 `/api/modules/investment/market-data`；这些读取不等待后台富途设置页的鉴权、订阅额度和历史额度检查。
 - 24H 对历史回补采用严格模式，失败时不返回伪装完整的半天数据。
 
 - 这个演示资源接入不等同于取得库的部署授权。
@@ -234,14 +232,15 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 | GET/POST/PUT/DELETE/PATCH | `/api/modules/investment/schwab/marketdata/v1/*` | Market Data REST 代理 |
 | GET | `/api/modules/investment/schwab/trader/ws`、`marketdata/ws` | 浏览器事件连接 |
 | POST | `/api/modules/investment/schwab/marketdata/ws/command` | LEVELONE 服务的 ADD 订阅命令 |
-| GET/PUT | `/api/modules/investment/futu` | 管理员读取/管理 Futu 账号密码、服务开关与连接状态 |
+| GET/PUT | `/api/modules/investment/futu` | 管理员读取或修改富途 AppKey 与开关，查看连接状态 |
+| POST | `/api/modules/investment/futu/test` | 测试已保存的 AppKey，返回行情权限和可读取的额度 |
 | POST | `/api/modules/investment/futu/disconnect` | 停用 Futu，同时关闭夜盘 |
 | GET/PUT | `/api/modules/investment/overnight` | 用户读取安全状态；管理员修改夜盘总开关，启用前校验 Futu 依赖 |
 | GET | `/api/modules/investment/futu/quotes?symbols=AAPL,MSFT` | 最多 50 个美股/ETF 的报价；返回 `items`，未知涨跌值为 null，源端没有时间戳时不填 `time` |
 | GET | `/api/modules/investment/futu/symbols?query=AAPL` | 精确代码查询，返回 `items`，仅包含股票与 ETF，不提供全市场模糊搜索 |
-| GET | `/api/modules/investment/futu/kline` | `symbol`、`resolution`、`from/to`（Unix 秒）及 `session=regular/extended/premarket/postmarket/night/equity24h`；未传 session 保留夜盘含义。主模式历史失败返回错误；旧夜盘可用 `requireHistory=true` 要求完整回补 |
+| GET | `/api/modules/investment/futu/kline` | `symbol`、`resolution`、`from/to`（Unix 秒）及 `session=regular/extended/premarket/postmarket/night/equity24h`；未传 session 保留夜盘含义。历史查询失败时返回错误；`requireHistory=true` 要求提供完整区间 |
 | GET | `/api/modules/investment/futu/quote/ws` | 默认夜盘，`?mode=main` 为主行情。夜盘关闭只阻止默认模式；`ready` 含 `owner` 与 `generation`，54 秒 ping / 60 秒读取超时，断开回收本连接引用 |
-| POST | `/api/modules/investment/futu/quote/ws/command` | 行情 ADD/UNSUB；`resolution` 为空时只订阅 BASIC 报价，否则订阅指定 K 线及 BASIC；浏览器等待 `ready` 后必传 `owner` 与 `generation`，缺 `owner` 返回 409（升级前已打开的终端需刷新页面加载新协议，不再允许匿名引用），缺或旧 `generation`、旧 `owner` 返回 `applied:false` 和当前代次 |
+| POST | `/api/modules/investment/futu/quote/ws/command` | 行情 ADD/UNSUB；`resolution` 为空时订阅报价，其余按周期与 `session` 订阅 K 线；浏览器等待 `ready` 后传 `owner` 和 `generation`。缺 `owner` 返回 409，失效的连接返回 `applied:false` 和当前代次 |
 | GET | `/investment/terminal`、`/investment/terminal/*` | 终端 HTML 与适配器 |
 | GET/HEAD | `/charting_library/*` | 图表库静态文件代理 |
 
@@ -274,7 +273,7 @@ OpenD 容器封装在源码仓库根目录 [futu-opend](https://github.com/amaow
 
 ## 数据、验证与参考
 
-模块构造时要求数据库和通知服务。价格监控通过行情接口读取交易时段与报价，Schwab 适配器在提交前保护授权版本检查。Streamer 接收凭据读取、上游地址和日志依赖；Futu 网关接收配置读取、查询、OpenD 服务和日志依赖。应用配置表为 `investment_schwab_app`，个人授权表为 `investment_schwab_connections`，共享富途配置为 `investment_futu`，共享 K 线缓存在 `investment_futu_bars`。旧夜盘保留裸周期键；富途主行情使用 `main:none:<session>:<resolution>` 隔离未复权数据的时段与周期，不将夜盘缓存视为完整历史。升级迁移移除历史演示表 `investment_quotes` 和 `investment_summary`，旧迁移文件保留。SQL 和 sqlc 生成代码均在模块目录。
+模块构造时要求数据库和通知服务。价格监控通过行情接口读取交易时段与报价，Schwab 适配器在提交前保护授权版本检查。Streamer 接收凭据读取、上游地址和日志依赖；富途网关在 Go 中通过 REST 读取标的、报价、历史 K 线，通过富途 WebSocket 接收实时行情。应用配置表为 `investment_schwab_app`，个人授权表为 `investment_schwab_connections`，共享富途配置为 `investment_futu`，共享 K 线缓存在 `investment_futu_bars`。WebAPI 行情使用 `webapi:none:<session>:<resolution>` 区分时段与周期。升级迁移移除历史演示表 `investment_quotes` 和 `investment_summary`，旧迁移文件保留。SQL 和 sqlc 生成代码均在模块目录。
 
 React 投资页目前不读取偏好的 `view` 项（接口与 schema 保留，供后续页面铺满使用）；图表选择、账户和 TradingView 设置由终端各自校验。删除偏好后的空值保留版本号，后续保存仍参与版本冲突检查。
 
