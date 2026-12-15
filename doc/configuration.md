@@ -42,7 +42,7 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 | — | `WORKBENCH_DATABASE_URL` | PostgreSQL 连接串；选择 `postgres` 时必填，不提供命令行参数 |
 | `-data` | `WORKBENCH_DATA` | 用户目录下的 `.workbench/data.db`；SQLite 为数据库路径，PostgreSQL 使用其父目录保存本地运行文件 |
 | `-log-level` | `WORKBENCH_LOG_LEVEL` | `info`；可选 `debug`、`info`、`warn`、`error`，工作空间已保存的日志等级优先 |
-| `-auth` | `WORKBENCH_AUTH` | `local`；可选 `password` |
+| `-auth` | `WORKBENCH_AUTH` | `local`；可选 `password`、`oidc`。YPASS 配置见[单点登录](ypass.md) |
 | `-futu-private-key-file` | `WORKBENCH_FUTU_PRIVATE_KEY_FILE` | 服务端富途 WebAPI 私钥 PEM 路径，支持 Ed25519 与 RSA；AppKey 在后台投资设置保存 |
 | — | `WORKBENCH_MOBILE_PUSH_ENABLED` | `false`；启用 APNs/FCM 移动推送，至少配置一个服务商 |
 | — | `WORKBENCH_MOBILE_PUSH_APNS_P8_FILE` | APNs `.p8` 私钥文件路径；文件由部署系统只读挂载 |

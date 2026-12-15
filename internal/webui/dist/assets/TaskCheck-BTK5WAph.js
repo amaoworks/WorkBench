@@ -1,0 +1,1 @@
+import{bt as e,r as t}from"./Notice-BBT4uHbt.js";var n=e();function r({checked:e,label:r,disabled:i,onChange:a,className:o}){return(0,n.jsx)(`button`,{type:`button`,role:`checkbox`,"aria-checked":e,"aria-label":r,disabled:i,className:t(`ck focus-ring`,e&&`done`,o),onClick:a})}export{r as t};

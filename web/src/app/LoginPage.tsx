@@ -1,13 +1,41 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Aperture, ArrowRight, LoaderCircle } from "lucide-react";
 import { apiValidated } from "../shared/api";
 import { loginResponseSchema } from "../shared/schema";
-import { Button } from "../components/ui/Button";
+import { Button, ButtonAnchor } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Field } from "../components/ui/Field";
 import { Notice } from "../components/ui/Notice";
 import { takePasswordNotice } from "../shared/passwordNotice";
+
+export function OIDCLoginPage() {
+  const { pathname, search, hash } = useLocation();
+  const signedOut = pathname === "/signed-out";
+  const result = pathname === "/login" ? new URLSearchParams(search).get("oidc") : null;
+  const start = signedOut || result ? "/api/auth/oidc/start"
+    : `/api/auth/oidc/start?returnTo=${encodeURIComponent(pathname + search + hash)}`;
+  const redirecting = useRef(false);
+  useEffect(() => {
+    if (signedOut || result || redirecting.current) return;
+    redirecting.current = true;
+    window.location.replace(start);
+  }, [result, signedOut, start]);
+  return (
+    <main className="login-page">
+      <Card className="login-card">
+        <div className="login-brand">
+          <div className="brand-mark"><Aperture size={22} /></div>
+          <span>Workbench</span>
+        </div>
+        <h1>{signedOut ? "已退出" : "登录"}</h1>
+        {result && <Notice className="mt-4" tone="danger" title={result === "denied" ? "当前账号无访问权限" : "YPASS 登录失败"} />}
+        <ButtonAnchor className="mt-6 w-full" href={start}>使用 YPASS 登录</ButtonAnchor>
+      </Card>
+    </main>
+  );
+}
 
 export function LoginPage() {
   const [username, setUsername] = useState("");

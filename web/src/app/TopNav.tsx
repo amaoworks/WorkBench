@@ -6,7 +6,8 @@ import { toast } from "sonner";
 import { cn } from "../shared/cn";
 import { aiShortcut } from "../shared/keyboard";
 import { matchesLocation, settingsIcon, type NavEntry } from "./navigation";
-import { api } from "../shared/api";
+import { apiValidated } from "../shared/api";
+import { logoutResponseSchema } from "../shared/schema";
 import { useAuth } from "../shared/auth";
 import type { ModuleMenuItem } from "../modules/registry";
 
@@ -235,8 +236,8 @@ function UserMenu() {
   async function logout() {
     setLeaving(true);
     try {
-      await api("/api/auth/logout", { method: "POST", body: "{}" });
-      window.location.assign("/");
+      const result = await apiValidated("/api/auth/logout", logoutResponseSchema, { method: "POST", body: "{}" });
+      window.location.assign(result.logoutUrl ?? "/");
     } catch (error) {
       setLeaving(false);
       toast.error(error instanceof Error ? error.message : "退出失败");
@@ -291,7 +292,7 @@ function UserMenu() {
               item={{ label: "后台设置", to: "/admin/settings", icon: Shield }} active={onAdminSettings} onSelect={() => setOpen(false)}
             />
           )}
-          {auth.mode === "password" && (
+          {auth.mode !== "local" && (
             <>
               <div className="workspace-menu-sep" role="separator" />
               <button

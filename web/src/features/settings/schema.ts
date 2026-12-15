@@ -13,7 +13,7 @@ export const aiSettingsSchema = z.object({
 export const loggingSettingsSchema = z.object({ level: z.enum(["debug", "info", "warn", "error"]) });
 export const settingsSchema = z.object({
   ai: aiSettingsSchema.optional(), appearance: appearanceSchema, logging: loggingSettingsSchema.optional(),
-  deployment: z.object({ listenAddress: z.string(), dataPath: z.string(), databaseDriver: z.enum(["sqlite", "postgres"]), backupSupported: z.boolean(), authMode: z.enum(["local", "password"]), publicUrl: z.string(), allowedHosts: z.array(z.string()).nullable() }).optional()
+  deployment: z.object({ listenAddress: z.string(), dataPath: z.string(), databaseDriver: z.enum(["sqlite", "postgres"]), backupSupported: z.boolean(), authMode: z.enum(["local", "password", "oidc"]), publicUrl: z.string(), allowedHosts: z.array(z.string()).nullable() }).optional()
 });
 export const aiTestSchema = z.object({ latencyMs: z.number() });
 export const telegramSettingsSchema = z.object({

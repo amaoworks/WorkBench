@@ -109,6 +109,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		Mode: cfg.AuthMode, ListenAddress: cfg.ListenAddress, PublicHTTPS: cfg.PublicHTTPS(),
 		InitialPassword: cfg.Password, AllowedHosts: cfg.AllowedHosts,
 		AllowInsecureHTTP: cfg.AllowInsecureHTTP, CORSAllowOrigins: cfg.CORSAllowOrigins,
+		PublicURL: cfg.PublicURL, OIDC: cfg.OIDC,
 		Logger: logger.With("component", "auth"),
 	})
 	if err != nil {
@@ -269,7 +270,13 @@ func (a *App) routes(
 		r.Post("/token", a.auth.TokenHandler)
 		r.Post("/token/refresh", a.auth.RefreshHandler)
 		r.Get("/browser-session", a.auth.BrowserSessionHandler)
+		if a.config.AuthMode == auth.ModeOIDC {
+			r.Get("/oidc/start", a.auth.OIDCStartHandler)
+		}
 	})
+	if a.config.AuthMode == auth.ModeOIDC {
+		router.Get(auth.OIDCCallbackPath, a.auth.OIDCCallbackHandler)
+	}
 	for _, binding := range a.builtins {
 		if binding.routes == nil {
 			continue
@@ -296,7 +303,9 @@ func (a *App) routes(
 		protected.Post("/api/auth/token/revoke", a.auth.RevokeTokenHandler)
 		protected.Post("/api/auth/browser-grant", a.auth.BrowserGrantHandler)
 		protected.Post("/api/auth/logout-all", a.auth.LogoutAllHandler)
-		protected.With(a.auth.RequireAdmin).Post("/api/auth/signing-key/rotate", a.auth.RotateSigningKeyHandler)
+		if a.config.AuthMode != auth.ModeOIDC {
+			protected.With(a.auth.RequireAdmin).Post("/api/auth/signing-key/rotate", a.auth.RotateSigningKeyHandler)
+		}
 		protected.Route("/api/admin/users", func(admin chi.Router) {
 			admin.Use(a.auth.RequireAdmin)
 			admin.Get("/", a.auth.ListUsersHandler)

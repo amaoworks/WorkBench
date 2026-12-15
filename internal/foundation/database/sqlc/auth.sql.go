@@ -145,6 +145,35 @@ func (q *Queries) GetAuthUserByUsername(ctx context.Context, username string) (A
 	return i, err
 }
 
+const getOIDCAuthUser = `-- name: GetOIDCAuthUser :one
+SELECT u.id, u.username, u.display_name, u.password_hash, u.role, u.status, u.credential_version, u.must_change_password, u.created_at, u.updated_at FROM auth_users u
+JOIN auth_oidc_identities i ON i.user_id = u.id
+WHERE i.issuer = ? AND i.subject = ?
+`
+
+type GetOIDCAuthUserParams struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+}
+
+func (q *Queries) GetOIDCAuthUser(ctx context.Context, arg GetOIDCAuthUserParams) (AuthUser, error) {
+	row := q.db.QueryRowContext(ctx, getOIDCAuthUser, arg.Issuer, arg.Subject)
+	var i AuthUser
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Role,
+		&i.Status,
+		&i.CredentialVersion,
+		&i.MustChangePassword,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const initializeOwnerPassword = `-- name: InitializeOwnerPassword :exec
 UPDATE auth_users SET password_hash = ?, credential_version = ?, must_change_password = 1, updated_at = ? WHERE id = 'owner' AND password_hash = ''
 `
@@ -191,6 +220,21 @@ func (q *Queries) InsertAuthUser(ctx context.Context, arg InsertAuthUserParams) 
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
+	return err
+}
+
+const insertOIDCIdentity = `-- name: InsertOIDCIdentity :exec
+INSERT INTO auth_oidc_identities (issuer, subject, user_id) VALUES (?, ?, ?)
+`
+
+type InsertOIDCIdentityParams struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+	UserID  string `json:"user_id"`
+}
+
+func (q *Queries) InsertOIDCIdentity(ctx context.Context, arg InsertOIDCIdentityParams) error {
+	_, err := q.db.ExecContext(ctx, insertOIDCIdentity, arg.Issuer, arg.Subject, arg.UserID)
 	return err
 }
 
@@ -269,6 +313,27 @@ func (q *Queries) UpdateAuthUser(ctx context.Context, arg UpdateAuthUserParams) 
 		arg.DisplayName,
 		arg.Role,
 		arg.Status,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const updateOIDCUserProfile = `-- name: UpdateOIDCUserProfile :exec
+UPDATE auth_users SET display_name = ?, role = ?, updated_at = ? WHERE id = ?
+`
+
+type UpdateOIDCUserProfileParams struct {
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	UpdatedAt   int64  `json:"updated_at"`
+	ID          string `json:"id"`
+}
+
+func (q *Queries) UpdateOIDCUserProfile(ctx context.Context, arg UpdateOIDCUserProfileParams) error {
+	_, err := q.db.ExecContext(ctx, updateOIDCUserProfile,
+		arg.DisplayName,
+		arg.Role,
 		arg.UpdatedAt,
 		arg.ID,
 	)

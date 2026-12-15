@@ -9,6 +9,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
 import { Skeleton } from "../../components/ui/States";
 import { apiValidated } from "../../shared/api";
+import { useAuth } from "../../shared/auth";
 import { formatDateTime, formatRelative } from "../../shared/format";
 import {
   deviceSessionsSchema,
@@ -28,6 +29,7 @@ const platformLabels: Record<DeviceSession["platform"], string> = {
 
 export function DeviceSessionsPanel() {
   const client = useQueryClient();
+  const { mode } = useAuth();
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const [target, setTarget] = useState<RevokeTarget | null>(null);
@@ -48,7 +50,7 @@ export function DeviceSessionsPanel() {
     onSuccess: async (value) => {
       if (value.kind === "all" || value.session.current) {
         client.clear();
-        window.location.assign("/");
+        window.location.assign(mode === "oidc" ? "/signed-out" : "/");
         return;
       }
       setTarget(null);

@@ -90,7 +90,7 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 		APNsSandbox:           apnsSandbox,
 		FCMServiceAccountFile: getenv("WORKBENCH_MOBILE_PUSH_FCM_SERVICE_ACCOUNT_FILE"),
 	}
-	flags.StringVar(&mode, "auth", envDefault("WORKBENCH_AUTH", string(config.AuthMode)), "authentication mode: local or password")
+	flags.StringVar(&mode, "auth", envDefault("WORKBENCH_AUTH", string(config.AuthMode)), "authentication mode: local, password or oidc")
 	flags.StringVar(&opt.config.PublicURL, "public-url", getenv("WORKBENCH_PUBLIC_URL"), "browser-facing HTTPS origin served by a reverse proxy")
 	allowInsecureHTTP, err := strconv.ParseBool(envDefault("WORKBENCH_ALLOW_INSECURE_HTTP", "false"))
 	if err != nil {
@@ -116,6 +116,13 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 	}
 	opt.config.AuthMode = auth.Mode(mode)
 	opt.config.Password = getenv("WORKBENCH_PASSWORD")
+	opt.config.OIDC = auth.OIDCConfig{
+		Issuer:          getenv("WORKBENCH_OIDC_ISSUER"),
+		ClientID:        getenv("WORKBENCH_OIDC_CLIENT_ID"),
+		ClientSecret:    getenv("WORKBENCH_OIDC_CLIENT_SECRET"),
+		AdminGroup:      envDefault("WORKBENCH_OIDC_ADMIN_GROUP", "workbench-admin"),
+		TokenAuthMethod: getenv("WORKBENCH_OIDC_TOKEN_AUTH_METHOD"),
+	}
 	opt.config.OpenAIAPIKey = getenv("OPENAI_API_KEY")
 	opt.config.OpenAIBaseURL = getenv("OPENAI_BASE_URL")
 	opt.config.OpenAIModel = envDefault("OPENAI_MODEL", config.OpenAIModel)

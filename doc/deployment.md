@@ -46,6 +46,8 @@ cd workbench_v0.1.1_linux_amd64
 
 随后从日志读取自动生成的初始密码，按下文配置反向代理，从 `https://workbench.example.com` 登录。首次登录必须设置新密码；新密码至少 8 个 Unicode 字符，且包含大写、小写、数字、特殊符号四类中的至少三类。
 
+使用 YPASS 单点登录时，按 [客户端注册与环境变量](ypass.md) 配置 HTTPS 入口和认证。
+
 ### systemd 托管
 
 压缩包中的 `deploy/workbench.service` 使用固定系统用户 `workbench`。首次安装时创建用户；已有该用户则跳过创建步骤：

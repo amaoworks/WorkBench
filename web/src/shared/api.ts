@@ -1,16 +1,19 @@
 import { z } from "zod";
 import { apiErrorSchema } from "./schema.ts";
 
-export const AUTH_CHANNEL = "workbench-auth";
-
 const csrfTokenSchema = z.object({ token: z.string().min(1) });
 const apiErrorBodySchema = apiErrorSchema.partial();
 
+let authChannel: BroadcastChannel | undefined;
+
+export function getAuthChannel() {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return undefined;
+  authChannel ??= new BroadcastChannel("workbench-auth");
+  return authChannel;
+}
+
 export function broadcastIdentity(userId: string | null) {
-  if (typeof BroadcastChannel === "undefined") return;
-  const channel = new BroadcastChannel(AUTH_CHANNEL);
-  channel.postMessage({ type: "identity", userId });
-  channel.close();
+  getAuthChannel()?.postMessage({ type: "identity", userId });
 }
 
 let csrfToken: string | null = null;

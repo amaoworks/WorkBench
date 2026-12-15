@@ -2,7 +2,7 @@
 
 ## 启用多用户
 
-多用户使用密码模式，外部访问通过 HTTPS 反向代理：
+多用户支持 [YPASS 单点登录](ypass.md) 和密码登录，外部访问通过 HTTPS 反向代理。使用密码登录时运行以下命令。
 
 ```sh
 ./workbench -auth password -listen 127.0.0.1:8080
