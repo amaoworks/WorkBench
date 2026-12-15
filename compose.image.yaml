@@ -25,6 +25,7 @@ services:
     volumes:
       - workbench_data:/data
       # Enable the matching .env paths before mounting provider credentials.
+      # - ./secrets/futu.pem:/run/secrets/workbench/futu.pem:ro
       # - ./secrets/AuthKey.p8:/run/secrets/workbench/apns.p8:ro
       # - ./secrets/fcm-service-account.json:/run/secrets/workbench/fcm-service-account.json:ro
     depends_on:

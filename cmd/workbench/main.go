@@ -72,15 +72,7 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 	flags.StringVar(&opt.config.DataPath, "data", envDefault("WORKBENCH_DATA", config.DataPath), "SQLite database path")
 	flags.StringVar(&opt.config.DBDriver, "db-driver", envDefault("WORKBENCH_DB_DRIVER", config.DBDriver), "database driver: sqlite or postgres")
 	opt.config.DatabaseURL = getenv("WORKBENCH_DATABASE_URL")
-	flags.StringVar(&opt.config.FutuConfigDir, "futu-config-dir", getenv("WORKBENCH_FUTU_CONFIG_DIR"), "shared directory for managed Futu OpenD login configuration")
-	flags.StringVar(&opt.config.FutuRuntimeDir, "futu-runtime-dir", getenv("WORKBENCH_FUTU_RUNTIME_DIR"), "private OpenD runtime directory (defaults beside the database)")
-	flags.StringVar(&opt.config.FutuOpenDBinary, "futu-opend-binary", getenv("WORKBENCH_FUTU_OPEND_BINARY"), "installed OpenD executable (otherwise downloaded on first enable)")
-	flags.StringVar(&opt.config.FutuOpenDAddress, "futu-opend-address", envDefault("WORKBENCH_FUTU_OPEND_ADDRESS", "127.0.0.1:11111"), "Futu OpenD TCP host:port (deployment configuration)")
-	allowFutuNonLocal, err := strconv.ParseBool(envDefault("WORKBENCH_FUTU_ALLOW_NON_LOCAL", "false"))
-	if err != nil {
-		return options{}, errors.New("WORKBENCH_FUTU_ALLOW_NON_LOCAL must be true or false")
-	}
-	flags.BoolVar(&opt.config.FutuAllowNonLocal, "futu-allow-non-local", allowFutuNonLocal, "allow a non-loopback Futu OpenD host")
+	flags.StringVar(&opt.config.FutuPrivateKeyFile, "futu-private-key-file", getenv("WORKBENCH_FUTU_PRIVATE_KEY_FILE"), "PEM private key for Futu WebAPI")
 	mobilePushEnabled, err := strconv.ParseBool(envDefault("WORKBENCH_MOBILE_PUSH_ENABLED", "false"))
 	if err != nil {
 		return options{}, errors.New("WORKBENCH_MOBILE_PUSH_ENABLED must be true or false")
@@ -98,7 +90,7 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 		APNsSandbox:           apnsSandbox,
 		FCMServiceAccountFile: getenv("WORKBENCH_MOBILE_PUSH_FCM_SERVICE_ACCOUNT_FILE"),
 	}
-	flags.StringVar(&mode, "auth", envDefault("WORKBENCH_AUTH", string(config.AuthMode)), "authentication mode: local or password")
+	flags.StringVar(&mode, "auth", envDefault("WORKBENCH_AUTH", string(config.AuthMode)), "authentication mode: local, password or oidc")
 	flags.StringVar(&opt.config.PublicURL, "public-url", getenv("WORKBENCH_PUBLIC_URL"), "browser-facing HTTPS origin served by a reverse proxy")
 	allowInsecureHTTP, err := strconv.ParseBool(envDefault("WORKBENCH_ALLOW_INSECURE_HTTP", "false"))
 	if err != nil {
@@ -124,6 +116,13 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 	}
 	opt.config.AuthMode = auth.Mode(mode)
 	opt.config.Password = getenv("WORKBENCH_PASSWORD")
+	opt.config.OIDC = auth.OIDCConfig{
+		Issuer:          getenv("WORKBENCH_OIDC_ISSUER"),
+		ClientID:        getenv("WORKBENCH_OIDC_CLIENT_ID"),
+		ClientSecret:    getenv("WORKBENCH_OIDC_CLIENT_SECRET"),
+		AdminGroup:      envDefault("WORKBENCH_OIDC_ADMIN_GROUP", "workbench-admin"),
+		TokenAuthMethod: getenv("WORKBENCH_OIDC_TOKEN_AUTH_METHOD"),
+	}
 	opt.config.OpenAIAPIKey = getenv("OPENAI_API_KEY")
 	opt.config.OpenAIBaseURL = getenv("OPENAI_BASE_URL")
 	opt.config.OpenAIModel = envDefault("OPENAI_MODEL", config.OpenAIModel)

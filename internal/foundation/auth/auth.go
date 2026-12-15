@@ -26,6 +26,7 @@ type Mode string
 const (
 	ModeLocal    Mode = "local"
 	ModePassword Mode = "password"
+	ModeOIDC     Mode = "oidc"
 )
 
 type Config struct {
@@ -36,6 +37,8 @@ type Config struct {
 	InitialPassword   string
 	AllowedHosts      []string
 	CORSAllowOrigins  []string
+	PublicURL         string
+	OIDC              OIDCConfig
 	Logger            *slog.Logger
 }
 
@@ -50,6 +53,7 @@ type Service struct {
 	allowedOrigins map[string]struct{}
 	cookieSameSite http.SameSite
 	passwordLimit  *passwordLimit
+	oidc           *oidcLogin
 	tokenMu        sync.Mutex
 	userDisabled   func(string)
 	now            func() time.Time
@@ -75,6 +79,10 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Service, error) {
 	case ModePassword:
 		if !loopback && !cfg.PublicHTTPS && !cfg.AllowInsecureHTTP {
 			return nil, errors.New("password mode on a non-loopback address requires an HTTPS public URL behind a reverse proxy")
+		}
+	case ModeOIDC:
+		if !cfg.PublicHTTPS {
+			return nil, errors.New("OIDC mode requires HTTPS behind a reverse proxy")
 		}
 	default:
 		return nil, fmt.Errorf("unsupported auth mode %q", cfg.Mode)
@@ -129,8 +137,15 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Service, error) {
 		}
 	}
 
-	if err := service.ensureCredential(ctx, cfg.InitialPassword, logger); err != nil {
-		return nil, err
+	if cfg.Mode == ModeOIDC {
+		service.oidc, err = newOIDCLogin(ctx, cfg.OIDC, cfg.PublicURL)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if err := service.ensureCredential(ctx, cfg.InitialPassword, logger); err != nil {
+			return nil, err
+		}
 	}
 	if cfg.Mode == ModeLocal {
 		if _, err := service.localUser(ctx); err != nil {
@@ -188,6 +203,9 @@ func (s *Service) ensureCredential(ctx context.Context, initialPassword string, 
 }
 
 func (s *Service) Authenticate(ctx context.Context, password string) (bool, error) {
+	if s.mode == ModeOIDC {
+		return false, nil
+	}
 	if s.mode == ModeLocal {
 		return true, nil
 	}
@@ -265,6 +283,10 @@ func (s *Service) Require(next http.Handler) http.Handler {
 
 func (s *Service) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	if s.mode == ModeOIDC {
+		writeJSON(w, http.StatusForbidden, map[string]string{"code": "oidc_required", "message": "请使用 YPASS 登录"})
+		return
+	}
 	if s.mode == ModeLocal {
 		user, err := s.localUser(r.Context())
 		if err != nil {
@@ -300,23 +322,31 @@ func (s *Service) LoginHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"code": "invalid_credentials", "message": "invalid credentials"})
 		return
 	}
-	if err := s.sessions.RenewToken(r.Context()); err != nil {
+	if err := s.startBrowserSession(r, credential); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"code": "session_failed", "message": "could not create session"})
-		return
-	}
-	s.sessions.Put(r.Context(), "authenticated", true)
-	s.sessions.Put(r.Context(), "credentialVersion", credential.CredentialVersion)
-	s.sessions.Put(r.Context(), "userID", credential.ID)
-	s.sessions.Remove(r.Context(), "deviceSessionID")
-	if err := s.trackBrowser(r); err != nil {
-		_ = s.sessions.Destroy(r.Context())
-		tokenFailed(w)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "mustChangePassword": credential.MustChangePassword != 0, "user": viewUser(credential)})
 }
 
+func (s *Service) startBrowserSession(r *http.Request, user dbsqlc.AuthUser) error {
+	ctx := r.Context()
+	if err := s.sessions.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.sessions.Clear(ctx)
+	s.sessions.Put(ctx, "authenticated", true)
+	s.sessions.Put(ctx, "credentialVersion", user.CredentialVersion)
+	s.sessions.Put(ctx, "userID", user.ID)
+	if err := s.trackBrowser(r); err != nil {
+		_ = s.sessions.Destroy(ctx)
+		return err
+	}
+	return nil
+}
+
 func (s *Service) LogoutHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	if DeviceSessionID(r) != "" {
 		s.RevokeTokenHandler(w, r)
 		return
@@ -331,7 +361,11 @@ func (s *Service) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"code": "session_failed", "message": "could not destroy session"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": s.mode == ModeLocal, "mustChangePassword": false})
+	response := map[string]any{"authenticated": s.mode == ModeLocal, "mustChangePassword": false}
+	if s.oidc != nil {
+		response["logoutUrl"] = s.oidc.logoutURL
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Service) StatusHandler(w http.ResponseWriter, r *http.Request) {

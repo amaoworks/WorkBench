@@ -81,7 +81,7 @@ func TestRemovingDemoTablesPreservesExistingSchwabCredentials(t *testing.T) {
 	}
 }
 
-func TestOvernightMigrationPreservesExistingEnabledChoice(t *testing.T) {
+func TestFutuWebAPIMigrationStartsWithFreshSettings(t *testing.T) {
 	ctx := testContext(context.Background())
 	db, err := workbenchdb.Open(ctx, workbenchdb.Config{Path: filepath.Join(t.TempDir(), "data.db")})
 	if err != nil {
@@ -119,7 +119,7 @@ func TestOvernightMigrationPreservesExistingEnabledChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, err := m.loadFutu(ctx)
-	if err != nil || !rec.Enabled || !rec.OvernightEnabled || rec.Host != "127.0.0.1" || rec.AllowNonLocal {
-		t.Fatalf("migration lost settings: %+v %v", rec, err)
+	if err != nil || rec.Enabled || rec.OvernightEnabled || rec.AppKey != "" {
+		t.Fatalf("migration enabled unconfigured WebAPI: %+v %v", rec, err)
 	}
 }

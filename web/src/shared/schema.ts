@@ -72,7 +72,7 @@ export const authUserSchema = z.object({
   mustChangePassword: z.boolean(), createdAt: z.iso.datetime({ offset: true }), updatedAt: z.iso.datetime({ offset: true }),
 });
 export const authStatusSchema = z.object({
-  authenticated: z.boolean(), mode: z.enum(["local", "password"]), mustChangePassword: z.boolean(),
+  authenticated: z.boolean(), mode: z.enum(["local", "password", "oidc"]), mustChangePassword: z.boolean(),
   user: authUserSchema.nullable().optional(),
 }).superRefine((value, context) => {
   if (value.authenticated && !value.user) context.addIssue({ code: "custom", path: ["user"], message: "缺少用户身份" });
@@ -80,6 +80,10 @@ export const authStatusSchema = z.object({
 export type AuthStatus = z.infer<typeof authStatusSchema>;
 export const loginResponseSchema = z.object({
   authenticated: z.literal(true), mustChangePassword: z.boolean(), user: authUserSchema,
+});
+export const logoutResponseSchema = z.object({
+  authenticated: z.boolean(), mustChangePassword: z.boolean(),
+  logoutUrl: z.url({ protocol: /^https$/ }).optional(),
 });
 export const unreadCountSchema = z.object({ count: z.number() });
 export const aiStatusSchema = z.object({ available: z.boolean(), models: z.array(z.string()), defaultModel: z.string() });

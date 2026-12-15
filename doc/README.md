@@ -16,7 +16,7 @@ Workbench 技术文档索引：
 | [前端界面规范](frontend-guidelines.md) | 顶部导航、通用组件、页面状态、控件、主题、可达性与响应式约定 |
 | [Todo](modules/todo.md) | 待办、分页、提醒、AI Tool 和代码入口 |
 | [Wallos 联动](modules/todo-wallos.md) | Todo 内的订阅同步与账期管理 |
-| [Investment](modules/investment.md) | Schwab / 富途行情、个人持仓与订单、TradingView 终端与 Schwab 监控规则 |
+| [Investment](modules/investment.md) | Schwab / 富途行情、个人持仓与订单、Lightweight Charts 终端与 Schwab 监控规则 |
 | [投资终端优化清单](modules/investment-terminal-optimization.md) | Lightweight Charts 终端与 TradingView 体验差距分析及分阶段优化项 |
 | [资讯](modules/news.md) | RSS/Atom、关注规则、翻译摘要、定时简报和推送 |
 | [外部通知](notifications.md) | 监控规则及资讯简报的推送配置、测试与重试策略 |

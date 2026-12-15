@@ -2,11 +2,12 @@ package investment
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
-	"log/slog"
-	"net"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,13 +26,11 @@ type futuWSClient struct {
 	main       bool
 	userID     string
 	sessionID  string
-	subsMu     sync.RWMutex
 	conn       *websocket.Conn
 	send       chan []byte
 	owner      string
 	generation string
-	opend      *opendClient
-	opMu       sync.Mutex
+	upstream   *futuStream
 	subs       map[browserSubKey]struct{}
 }
 
@@ -58,26 +57,30 @@ func (c *futuWSClient) writePump() {
 }
 
 type futuGateway struct {
-	deps             futuGatewayDeps
-	connectMu        sync.Mutex
-	enabled          bool
-	overnightEnabled bool
-	mu               sync.Mutex
-	client           *opendClient
-	instanceID       string
-	generation       uint64
-	nextOwner        uint64
-	closed           bool
-	refs             map[subKey]*subLease
-	subOps           map[subOperationKey]*subOperation
-	clients          map[*futuWSClient]struct{}
+	deps       futuGatewayDeps
+	connectMu  sync.Mutex
+	streamMu   sync.Mutex
+	enabled    bool
+	mu         sync.Mutex
+	subMu      sync.Mutex
+	client     *futuStream
+	config     *futuMarket
+	rest       *futuREST
+	instanceID string
+	generation uint64
+	nextOwner  uint64
+	closed     bool
+	refs       map[subKey]int
+	clients    map[*futuWSClient]struct{}
 }
 
 type futuGatewayDeps struct {
-	load    func(context.Context) (futuRecord, error)
-	queries *investmentsqlc.Queries
-	opend   *openDService
-	logger  *slog.Logger
+	load        func(context.Context) (futuRecord, error)
+	credentials func(string) (futuCredentials, error)
+	db          *sql.DB
+	queries     *investmentsqlc.Queries
+	now         func() time.Time
+	streamURL   string
 }
 
 func newFutuGateway(deps futuGatewayDeps) *futuGateway {
@@ -85,25 +88,21 @@ func newFutuGateway(deps futuGatewayDeps) *futuGateway {
 	if err != nil {
 		instanceID = strconv.FormatInt(time.Now().UnixNano(), 16)
 	}
-	return &futuGateway{deps: deps, enabled: true, instanceID: instanceID, refs: make(map[subKey]*subLease), subOps: make(map[subOperationKey]*subOperation), clients: make(map[*futuWSClient]struct{})}
+	if deps.streamURL == "" {
+		deps.streamURL = futuStreamURL
+	}
+	return &futuGateway{deps: deps, enabled: true, rest: newFutuREST(), instanceID: instanceID,
+		refs: make(map[subKey]int), clients: make(map[*futuWSClient]struct{})}
 }
 
 func (g *futuGateway) generationTokenLocked() string {
 	return g.instanceID + ":" + strconv.FormatUint(g.generation, 10)
 }
 
-func (g *futuGateway) generationForClient(client *opendClient) (string, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.closed || g.client != client {
-		return "", errors.New("富途连接代次已变更")
-	}
-	return g.generationTokenLocked(), nil
-}
-
 func (g *futuGateway) reset() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.config = nil
 	g.closeLocked()
 }
 
@@ -111,6 +110,7 @@ func (g *futuGateway) close() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.closed = true
+	g.config = nil
 	g.closeLocked()
 }
 
@@ -119,11 +119,6 @@ func (g *futuGateway) closeLocked() {
 	if g.client != nil {
 		g.client.close()
 		g.client = nil
-	}
-	for _, lease := range g.refs {
-		if lease.idle != nil {
-			lease.idle.Stop()
-		}
 	}
 	clear(g.refs)
 	for client := range g.clients {
@@ -139,121 +134,102 @@ func (g *futuGateway) removeLocked(client *futuWSClient) {
 	}
 }
 
-func (g *futuGateway) ensure(ctx context.Context) (*opendClient, error) {
-	return g.ensureConnection(ctx, false)
-}
-
-func (g *futuGateway) ensureOverlay(ctx context.Context) (*opendClient, error) {
-	return g.ensureConnection(ctx, true)
-}
-
-func (g *futuGateway) ensureConnection(ctx context.Context, requireOvernight bool) (*opendClient, error) {
+func (g *futuGateway) market(ctx context.Context, night bool) (*futuMarket, error) {
 	g.connectMu.Lock()
 	defer g.connectMu.Unlock()
+	return g.marketLocked(ctx, night)
+}
+
+func (g *futuGateway) marketLocked(ctx context.Context, night bool) (*futuMarket, error) {
 	if !g.enabled {
-		return nil, errors.New("投资模块未启用")
+		return nil, errFutuDisabled
 	}
 	rec, err := g.deps.load(ctx)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("无法读取富途配置")
 	}
-	if !rec.Enabled {
-		if requireOvernight {
-			return nil, errOverlayOff
-		}
-		return nil, errFutuDisabled
-	}
-	if requireOvernight && !rec.OvernightEnabled {
+	if night && (!rec.Enabled || !rec.OvernightEnabled) {
 		return nil, errOverlayOff
 	}
-	if g.deps.opend != nil {
-		if state, _ := g.deps.opend.status(); state != "running" {
-			return nil, errors.New("富途牛牛服务尚未启动")
-		}
-	}
-	if err := validateOpenDAddr(rec.Host, rec.Port, rec.AllowNonLocal); err != nil {
-		return nil, err
+	if !rec.Enabled {
+		return nil, errFutuDisabled
 	}
 	g.mu.Lock()
-	if g.client != nil {
-		select {
-		case <-g.client.stop:
-			g.closeLocked()
-		default:
-		}
+	defer g.mu.Unlock()
+	if g.closed {
+		return nil, errFutuDisabled
 	}
-	existing, closed := g.client, g.closed
-	generation := g.generation
-	g.mu.Unlock()
-	if closed {
-		return nil, errors.New("投资已关闭")
-	}
-	if existing != nil {
-		return existing, nil
-	}
-	id, err := randomHex(8)
-	if err != nil {
-		return nil, err
-	}
-	client, err := dialOpend(ctx, net.JoinHostPort(rec.Host, strconv.Itoa(rec.Port)), "workbench-"+id)
-	if err != nil {
-		return nil, err
-	}
-	loggedIn, err := client.globalState(ctx)
-	if err != nil || !loggedIn {
-		client.close()
+	if g.config == nil || g.config.config != rec {
+		creds, err := g.deps.credentials(rec.AppKey)
 		if err != nil {
 			return nil, err
 		}
-		return nil, errors.New("富途行情尚未登录")
+		g.config = &futuMarket{config: rec, creds: creds, rest: g.rest, metadata: make(map[string]futuMetadataEntry), history: make(map[futuHistoryKey]time.Time)}
 	}
-	client.onKL = g.broadcastKL
-	client.onQuote = g.broadcastQuote
-	client.onMainQuote = func(row map[string]any) {
-		if quote, ok := parseMainFutuQuote(row, time.Now(), rec.OvernightEnabled); ok {
-			g.broadcastMainQuote(quote, false)
-		}
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.closed || g.generation != generation {
-		client.close()
-		return nil, errors.New("富途牛牛配置已变更，请重试")
-	}
-	g.client = client
-	g.overnightEnabled = rec.OvernightEnabled
-	go func() {
-		<-client.stop
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		if g.client == client {
-			g.closeLocked()
-		}
-	}()
-	g.deps.logger.Info("富途牛牛OpenD connected")
-	return client, nil
+	return g.config, nil
 }
 
 func (g *futuGateway) addWS(ctx context.Context, client *futuWSClient) error {
-	if _, err := g.ensureConnection(ctx, !client.main); err != nil {
-		return err
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.client == nil || g.closed {
-		return errors.New("OpenD 连接已断开")
-	}
-	id, err := contracts.RequireUserID(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	user, err := contracts.RequireUserID(ctx)
 	if err != nil {
 		return err
 	}
-	client.userID = id
 	principal, _ := contracts.CurrentPrincipal(ctx)
+	g.streamMu.Lock()
+	defer g.streamMu.Unlock()
+	market, err := g.market(ctx, !client.main)
+	if err != nil {
+		return err
+	}
+	g.mu.Lock()
+	upstream := g.client
+	generation := g.generation
+	if g.closed || g.config != market {
+		g.mu.Unlock()
+		return errors.New("富途配置已变更")
+	}
+	g.mu.Unlock()
+	if upstream == nil {
+		upstream, err = dialFutuStream(ctx, g.deps.streamURL, market)
+		if errors.Is(err, errFutuStreamAuth) {
+			market.rest.syncClock(ctx)
+			upstream, err = dialFutuStream(ctx, g.deps.streamURL, market)
+		}
+		if err != nil {
+			return err
+		}
+		g.mu.Lock()
+		if g.closed || g.generation != generation || g.config != market {
+			g.mu.Unlock()
+			upstream.close()
+			return errors.New("富途配置已变更")
+		}
+		g.client = upstream
+		g.mu.Unlock()
+		go upstream.read(g)
+		go upstream.maintain()
+		go func() {
+			<-upstream.stop
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			if g.client == upstream {
+				g.closeLocked()
+			}
+		}()
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || g.client != upstream {
+		return errors.New("富途行情推送已断开")
+	}
+	client.userID = user
 	client.sessionID = principal.SessionID
 	g.nextOwner++
 	client.owner = g.instanceID + ":ws:" + strconv.FormatUint(g.nextOwner, 10)
 	client.generation = g.generationTokenLocked()
-	client.opend = g.client
+	client.upstream = upstream
 	client.subs = make(map[browserSubKey]struct{})
 	g.clients[client] = struct{}{}
 	ready, _ := json.Marshal(map[string]any{"stream": map[string]any{
@@ -268,95 +244,78 @@ func (g *futuGateway) removeWS(client *futuWSClient) {
 	g.removeLocked(client)
 	g.mu.Unlock()
 	_ = client.conn.Close()
-
-	// Disconnect first invalidates the owner, then waits for any in-flight ADD
-	// before releasing exactly the references acquired by this WebSocket.
-	client.opMu.Lock()
-	defer client.opMu.Unlock()
-	client.subsMu.Lock()
-	keys := make([]browserSubKey, 0, len(client.subs))
+	g.subMu.Lock()
+	defer g.subMu.Unlock()
 	for key := range client.subs {
-		keys = append(keys, key)
+		for _, up := range streamKeys(key) {
+			ctx, cancel := context.WithTimeout(context.Background(), futuWriteWait)
+			err := g.releaseStream(ctx, client.upstream, up)
+			cancel()
+			if err != nil {
+				break
+			}
+		}
 	}
 	clear(client.subs)
-	client.subsMu.Unlock()
-	for _, key := range keys {
-		g.releaseBrowserSub(client, key)
-	}
 }
 
-func (g *futuGateway) broadcast(payload []byte) {
-	g.broadcastMode(payload, false)
-}
-
-func (g *futuGateway) broadcastMode(payload []byte, main bool) {
-	var message struct {
-		Data []struct {
-			Symbol     string `json:"symbol"`
-			Resolution string `json:"resolution"`
-			Service    string `json:"service"`
-		} `json:"data"`
-	}
-	if json.Unmarshal(payload, &message) != nil || len(message.Data) == 0 {
+func (g *futuGateway) broadcastKL(upstream *futuStream, symbol, resolution, period string, bar futuBar) {
+	if strings.HasSuffix(period, "_ba") && subIncludesBar("regular", resolution, bar) {
 		return
 	}
-	update := message.Data[0]
+	message, _ := json.Marshal(map[string]any{"data": []any{map[string]any{
+		"service": "FUTU_KL", "symbol": symbol, "resolution": resolution, "bar": bar,
+	}}})
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.client != upstream {
+		return
+	}
+	for client := range g.clients {
+		for key := range client.subs {
+			if key.symbol != symbol || key.resolution != resolution {
+				continue
+			}
+			if !subIncludesBar(key.session, resolution, bar) {
+				continue
+			}
+			keys := streamKeys(key)
+			if slices.Contains(keys, subKey{symbol, period}) {
+				sendFutu(client, message)
+				break
+			}
+		}
+	}
+}
+
+func subIncludesBar(session, resolution string, bar futuBar) bool {
+	return len(filterFutuBars([]futuBar{bar}, session, resolution)) == 1
+}
+
+func (g *futuGateway) broadcastQuote(upstream *futuStream, q futuOvernightQuote, main, snapshot bool) {
+	message, _ := json.Marshal(map[string]any{"data": []any{map[string]any{
+		"service": "FUTU_QUOTE", "symbol": q.Symbol, "quote": q, "snapshot": snapshot,
+	}}})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.client != upstream {
+		return
+	}
 	for client := range g.clients {
 		if client.main != main {
 			continue
 		}
-		client.subsMu.RLock()
-		subscribed := false
-		for key := range client.subs {
-			if key.symbol == update.Symbol && (update.Service == "FUTU_QUOTE" || key.resolution == update.Resolution) {
-				subscribed = true
-				break
-			}
-		}
-		client.subsMu.RUnlock()
-		if !subscribed {
-			continue
-		}
-		select {
-		case client.send <- payload:
-		default:
+		if _, ok := client.subs[browserSubKey{symbol: q.Symbol}]; ok {
+			sendFutu(client, message)
 		}
 	}
 }
 
-func (g *futuGateway) broadcastKL(symbol, resolution string, bar futuBar) {
-	payload, _ := json.Marshal(map[string]any{"data": []any{map[string]any{
-		"service": "FUTU_KL", "symbol": symbol, "resolution": resolution, "bar": bar,
-	}}})
-	g.mu.Lock()
-	overnightEnabled := g.overnightEnabled
-	g.mu.Unlock()
-	if overnightEnabled || !intradayFutuResolution(resolution) || !isOvernightET(time.UnixMilli(bar.Time)) {
-		g.broadcastMode(payload, true)
+func sendFutu(client *futuWSClient, message []byte) {
+	select {
+	case client.send <- message:
+	default:
 	}
-	if !intradayFutuResolution(resolution) || !isOvernightET(time.UnixMilli(bar.Time)) {
-		return
-	}
-	g.broadcast(payload)
-	_ = g.deps.queries.UpsertFutuBar(context.Background(), investmentsqlc.UpsertFutuBarParams{
-		Symbol: symbol, Resolution: resolution, TimeMs: bar.Time, Open: bar.Open, High: bar.High, Low: bar.Low, Close: bar.Close, Volume: bar.Volume,
-	})
-}
-
-func (g *futuGateway) broadcastQuote(q futuOvernightQuote) {
-	g.broadcastQuoteUpdate(q, false)
-}
-
-func (g *futuGateway) broadcastQuoteUpdate(q futuOvernightQuote, snapshot bool) {
-	payload, _ := json.Marshal(map[string]any{"data": []any{map[string]any{"service": "FUTU_QUOTE", "symbol": q.Symbol, "quote": q, "snapshot": snapshot}}})
-	g.broadcast(payload)
-}
-
-func (g *futuGateway) broadcastMainQuote(q futuOvernightQuote, snapshot bool) {
-	payload, _ := json.Marshal(map[string]any{"data": []any{map[string]any{"service": "FUTU_QUOTE", "symbol": q.Symbol, "quote": q, "snapshot": snapshot}}})
-	g.broadcastMode(payload, true)
 }
 
 var errOverlayOff = errors.New("夜盘覆盖未启用")

@@ -8,7 +8,6 @@ import { cn } from "../../shared/cn";
 import { formatClock, formatRelative, formatSignedPct } from "../../shared/format";
 import { useOverviewAlerts } from "./queries";
 import type { OverviewAlerts } from "./schema";
-import { futuServiceLabel } from "./futuState";
 import { SCHWAB_LOGIN_PATH } from "./schwabLogin";
 
 const DAY = 86_400_000;
@@ -57,13 +56,13 @@ const formatRelativeDate = (value: number) => {
 };
 
 function FutuHealth({ futu }: { futu: OverviewAlerts["futu"] }) {
-  const online = futu.connected && futu.qotLogined;
-  const note = futu.lastError || (online ? "" : futu.serviceState ? futuServiceLabel(futu.serviceState) : "未连接到 OpenD");
+  const online = futu.connected && futu.realtime;
+  const note = futu.lastError || (online ? "" : "无法连接富途 WebAPI");
   return (
     <div className="ov-health-box">
       <div className="ov-health-head">
-        <span><Plug size={13} />富途 OpenD</span>
-        <Badge tone={online ? "info" : futu.connected ? "warning" : "danger"}>{online ? "在线" : futu.connected ? "行情未登录" : "离线"}</Badge>
+        <span><Plug size={13} />富途行情</span>
+        <Badge tone={online ? "info" : futu.connected ? "warning" : "danger"}>{online ? "在线" : futu.connected ? "缺少权限" : "离线"}</Badge>
       </div>
       {note && <p className="ov-note">{note}</p>}
     </div>

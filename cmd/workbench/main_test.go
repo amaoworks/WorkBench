@@ -77,19 +77,19 @@ func TestHealthcheckUsesHTTPAndPublicHost(t *testing.T) {
 }
 
 func TestFutuDeploymentConfiguration(t *testing.T) {
-	env := map[string]string{"WORKBENCH_FUTU_OPEND_ADDRESS": "futu-opend:11112", "WORKBENCH_FUTU_ALLOW_NON_LOCAL": "true"}
-	getenv := func(key string) string { return env[key] }
+	getenv := func(name string) string {
+		if name == "WORKBENCH_FUTU_PRIVATE_KEY_FILE" {
+			return "/run/secrets/futu.pem"
+		}
+		return ""
+	}
 	opt, err := parseOptions(nil, getenv, io.Discard)
-	if err != nil || opt.config.FutuOpenDAddress != "futu-opend:11112" || !opt.config.FutuAllowNonLocal {
-		t.Fatal("Futu deployment environment not applied", err)
+	if err != nil || opt.config.FutuPrivateKeyFile != "/run/secrets/futu.pem" {
+		t.Fatal(opt.config.FutuPrivateKeyFile, err)
 	}
-	opt, err = parseOptions([]string{"-futu-opend-address", "127.0.0.1:11113", "-futu-allow-non-local=false"}, getenv, io.Discard)
-	if err != nil || opt.config.FutuOpenDAddress != "127.0.0.1:11113" || opt.config.FutuAllowNonLocal {
-		t.Fatal("Futu flags did not override deployment environment", err)
-	}
-	env["WORKBENCH_FUTU_ALLOW_NON_LOCAL"] = "invalid"
-	if _, err := parseOptions(nil, getenv, io.Discard); err == nil {
-		t.Fatal("invalid deployment boolean accepted")
+	opt, err = parseOptions([]string{"-futu-private-key-file", "/tmp/futu.pem"}, getenv, io.Discard)
+	if err != nil || opt.config.FutuPrivateKeyFile != "/tmp/futu.pem" {
+		t.Fatal(opt.config.FutuPrivateKeyFile, err)
 	}
 }
 

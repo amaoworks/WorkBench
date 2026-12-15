@@ -13,27 +13,24 @@ import (
 )
 
 type Config struct {
-	ListenAddress     string
-	DataPath          string
-	DBDriver          string
-	DatabaseURL       string
-	AuthMode          auth.Mode
-	Password          string
-	PublicURL         string
-	AllowedHosts      []string
-	AllowInsecureHTTP bool
-	CORSAllowOrigins  []string
-	OpenAIAPIKey      string
-	OpenAIBaseURL     string
-	OpenAIModel       string
-	ShutdownGrace     time.Duration
-	LogLevel          string
-	FutuConfigDir     string
-	FutuRuntimeDir    string
-	FutuOpenDBinary   string
-	FutuOpenDAddress  string
-	FutuAllowNonLocal bool
-	MobilePush        MobilePushDeployment
+	ListenAddress      string
+	DataPath           string
+	DBDriver           string
+	DatabaseURL        string
+	AuthMode           auth.Mode
+	Password           string
+	OIDC               auth.OIDCConfig
+	PublicURL          string
+	AllowedHosts       []string
+	AllowInsecureHTTP  bool
+	CORSAllowOrigins   []string
+	OpenAIAPIKey       string
+	OpenAIBaseURL      string
+	OpenAIModel        string
+	ShutdownGrace      time.Duration
+	LogLevel           string
+	FutuPrivateKeyFile string
+	MobilePush         MobilePushDeployment
 }
 
 func DefaultConfig() (Config, error) {
@@ -75,8 +72,13 @@ func (c Config) Validate() error {
 			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" {
 			return errors.New("public URL must be an HTTPS origin, for example https://workbench.example.com (no subpath, credentials, query or fragment)")
 		}
-		if c.AuthMode != auth.ModePassword {
-			return errors.New("public URL requires password authentication")
+		if c.AuthMode != auth.ModePassword && c.AuthMode != auth.ModeOIDC {
+			return errors.New("public URL requires password or OIDC authentication")
+		}
+	}
+	if c.AuthMode == auth.ModeOIDC {
+		if err := c.OIDC.Validate(c.PublicURL); err != nil {
+			return err
 		}
 	}
 	if c.ShutdownGrace <= 0 {

@@ -8,7 +8,7 @@ Workbench 是本地优先、支持多用户的个人工作台，采用 Go 模块
 |---|---|
 | **总览看板** | 汇总待办、通知、行情与资讯卡片，支持卡片显隐、排序、尺寸调整与恢复默认 |
 | **个人待办** | 按 已逾期 / 今天 / 本周 / 以后 / 已完成 分组，支持优先级、分类、到期提醒，以及与 [Wallos](doc/modules/todo-wallos.md) 订阅账期自动同步 |
-| **投资终端** | 集成 TradingView 图表及只读持仓、订单与资产净值快照；未绑定 Schwab 时可通过共享富途服务只读看盘，个人 Schwab 授权有效时以 Schwab 为主、富途补充夜盘，下单/改单/撤单使用本人 Schwab 授权 |
+| **投资终端** | 集成 Lightweight Charts 图表及只读持仓、订单与资产净值快照；未绑定 Schwab 时可通过共享富途服务只读看盘，个人 Schwab 授权有效时以 Schwab 为主、富途补充夜盘，下单/改单/撤单使用本人 Schwab 授权 |
 | **监控规则** | 使用本人 Schwab 授权执行美股/ETF 分钟级价格监控，触发后生成站内通知并可推送至 Telegram 或移动设备 |
 | **资讯与简报** | 支持 RSS/Atom、Google News 和 Yahoo Finance 订阅源、关注规则、AI 翻译摘要、定时简报生成及外部推送 |
 | **AI 助手** | 内置多模型对话面板（`Ctrl+J` / `⌘J`），可调用已注册业务工具查询或创建待办、监控规则与资讯简报，刷新后保留会话上下文 |
@@ -29,9 +29,9 @@ docker compose logs workbench
 ```
 
 - **登录与初始化**：服务默认发布到宿主机 `127.0.0.1:8080`（可通过 `WORKBENCH_HOST_PORT` 修改，容器内固定为 `8080`）。首次启动自动生成管理员初始密码并输出到 `workbench` 容器日志，使用 `admin` 登录后须立即修改密码。
-- **数据与持久化**：PostgreSQL 数据保存在 `postgres_data` 卷，应用运行文件（图表缓存、SQLite 数据库与备份）保存在 `workbench_data` 卷。切换 SQLite 需在 `.env` 设置 `WORKBENCH_DB_DRIVER=sqlite` 并将 `WORKBENCH_DATABASE_URL=` 置空。
+- **数据与持久化**：PostgreSQL 数据保存在 `postgres_data` 卷，应用运行文件（SQLite 数据库与备份）保存在 `workbench_data` 卷。切换 SQLite 需在 `.env` 设置 `WORKBENCH_DB_DRIVER=sqlite` 并将 `WORKBENCH_DATABASE_URL=` 置空。
 - **反向代理与 HTTPS**：应用仅提供 HTTP。由宿主机 Nginx / Caddy 反代时设置 `WORKBENCH_PUBLIC_URL=https://实际域名`，模板见 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)、[`deploy/Caddyfile.example`](deploy/Caddyfile.example)；反代同样运行在容器中时叠加 [`deploy/compose.proxy.yaml`](deploy/compose.proxy.yaml)，上游地址为 `http://workbench:8080`。
-- **富途行情配套容器**：需要容器化 OpenD 时叠加 [`futu-opend/compose.workbench.yaml`](futu-opend/compose.workbench.yaml)，说明见 [`futu-opend/README.md`](futu-opend/README.md)。
+- **富途行情**：使用 AppKey 和 PEM 私钥，配置见[富途行情](doc/deployment.md#富途行情)。
 - **发布镜像部署**：从 [Releases](https://github.com/amaoworks/WorkBench/releases) 下载 `workbench_<版本>_deployment.tar.gz`，在 `.env` 设置 `POSTGRES_PASSWORD` 与 `WORKBENCH_VERSION` 后执行 `docker compose -f compose.image.yaml up -d`。完整步骤见[部署与发布](doc/deployment.md)。
 
 ### 二进制部署（默认 SQLite）
@@ -89,7 +89,6 @@ internal/webui/         内嵌前端静态产物与 HTTP Handler
 web/src/modules/        业务前端页面、Widget、设置、查询与 Schema
 web/src/                应用外壳、平台页面、共享组件与工具
 client/                 iOS 与 Android 原生客户端工程
-futu-opend/             配套富途 OpenD 容器镜像与登录配置管理
 deploy/                 systemd、Nginx/Caddy 反代与容器网络覆盖示例
 scripts/                开发联调、构建发布、契约检查与浏览器回归脚本
 doc/                    架构设计、业务开发、部署配置与接口文档
@@ -100,5 +99,5 @@ doc/                    架构设计、业务开发、部署配置与接口文�
 完整索引见[文档入口](doc/README.md)：
 
 - **架构与开发**：[架构与目录](doc/architecture.md) · [业务开发指南](doc/business-development.md) · [接口与契约](doc/contracts.md) · [数据设计](doc/data-model.md) · [前端界面规范](doc/frontend-guidelines.md) · [文案与文档规范](doc/copywriting-guidelines.md) · [AI 协作指南](AGENTS.md)
-- **运维与安全**：[部署与发布](doc/deployment.md) · [配置与运行](doc/configuration.md) · [安全边界](doc/security.md) · [用户与权限](doc/multi-user.md)
+- **运维与安全**：[部署与发布](doc/deployment.md) · [配置与运行](doc/configuration.md) · [YPASS 单点登录](doc/ypass.md) · [安全边界](doc/security.md) · [用户与权限](doc/multi-user.md)
 - **业务与客户端**：[Todo](doc/modules/todo.md) · [Wallos 联动](doc/modules/todo-wallos.md) · [Investment](doc/modules/investment.md) · [资讯](doc/modules/news.md) · [外部通知](doc/notifications.md) · [移动端接入](doc/mobile.md)（[OpenAPI](doc/mobile.openapi.yaml) · [客户端路线](client/README.md)）

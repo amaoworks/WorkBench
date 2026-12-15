@@ -78,7 +78,7 @@ func (m *Module) userModule(id string) *Module {
 	enabled := root.monitorEnabled
 	root.monitorMu.Unlock()
 	child := &Module{deps: root.deps, root: root, userID: id, queries: root.queries, now: root.now, httpClient: root.httpClient,
-		schwabAPI: root.schwabAPI, oauthSessions: make(map[string]mobileOAuthSession), futu: root.futu, opend: root.opend,
+		schwabAPI: root.schwabAPI, oauthSessions: make(map[string]mobileOAuthSession), futu: root.futu,
 		logger: root.logger, monitorEnabled: enabled, marketLocation: root.marketLocation}
 	child.streamer = newStreamer(streamerDeps{credentials: child.streamerCredentials, origin: func() string { return child.schwabAPI }, logger: child.logger})
 	child.monitorQuotes = &schwabMonitorProvider{accessToken: child.ensureAccessToken, session: child.regularSession, quotes: child.fetchMonitorQuotes, guard: child.withCurrentSchwabToken}

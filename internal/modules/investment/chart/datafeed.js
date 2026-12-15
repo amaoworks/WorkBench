@@ -9,6 +9,10 @@ const SUPPORTED_RESOLUTIONS = ['1', '5', '15', '30', '1D', '1W', '1M'];
 const SUBSCRIBE_BATCH_MS = 100;
 const FUTU_IDLE_STOP_MS = 2500;
 
+function futuSubscriptionKey(symbol, resolution, session) {
+    return session ? [symbol, resolution, session].join('\0') : [symbol, resolution].join('\0');
+}
+
 function olderFutuGeneration(candidate, current) {
     const parts = generation => {
         const value = String(generation);
@@ -428,7 +432,8 @@ export default class Datafeed {
         const listener = this.barListeners.get(listenerGuid);
         this.barListeners.delete(listenerGuid);
         if (listener && (this.provider === 'futu' || listener.subsessionId === 'night' || listener.subsessionId === EQUITY_24H_SESSION)) {
-            this.setFutuSubscriptionDesired(listener.symbol, listener.resolution, this.hasFutuListener(listener.symbol, listener.resolution));
+            const session = this.futuBarSession(listener);
+            this.setFutuSubscriptionDesired(listener.symbol, listener.resolution, this.hasFutuListener(listener.symbol, listener.resolution, session), session);
         }
     }
     unsubscribeQuotes(listenerGuid) {
@@ -602,36 +607,40 @@ export default class Datafeed {
         return this.provider === 'futu' ? overlay.providerEnabled === true : overlay.enabled;
     }
 
-    hasFutuListener(symbol, resolution) {
-        if (resolution === '') return this.wantsFutuQuote(symbol) &&
-            [...this.quotesListeners.values()].some(listener => listener.symbols.has(symbol));
-        return [...this.barListeners.values()].some(listener => listener.symbol === symbol && listener.resolution === resolution && this.usesFutuBars(listener));
+    futuBarSession(listener) {
+        return this.provider === "futu" ? listener.subsessionId : "";
     }
 
-    setFutuSubscriptionDesired(symbol, resolution, desired) {
-        const key = symbol + '\0' + resolution;
+    hasFutuListener(symbol, resolution, session) {
+        if (resolution === '') return this.wantsFutuQuote(symbol) &&
+            [...this.quotesListeners.values()].some(listener => listener.symbols.has(symbol));
+        return [...this.barListeners.values()].some(listener => listener.symbol === symbol && listener.resolution === resolution && this.futuBarSession(listener) === session && this.usesFutuBars(listener));
+    }
+
+    setFutuSubscriptionDesired(symbol, resolution, desired, session = "") {
+        const key = futuSubscriptionKey(symbol, resolution, session);
         const retry = this.futuRetryTimers.get(key);
         if (retry) {
             clearTimeout(retry);
             this.futuRetryTimers.delete(key);
         }
-        if (!this.destroyed && desired && this.hasFutuListener(symbol, resolution)) this.futuDesired.add(key);
+        if (!this.destroyed && desired && this.hasFutuListener(symbol, resolution, session)) this.futuDesired.add(key);
         else this.futuDesired.delete(key);
-        this.queueFutuReconcile(symbol, resolution);
+        this.queueFutuReconcile(symbol, resolution, session);
     }
 
-    queueFutuRetry(symbol, resolution) {
-        const key = symbol + '\0' + resolution;
+    queueFutuRetry(symbol, resolution, session) {
+        const key = futuSubscriptionKey(symbol, resolution, session);
         if (this.futuRetryTimers.has(key)) return;
         const timer = setTimeout(() => {
             this.futuRetryTimers.delete(key);
-            this.queueFutuReconcile(symbol, resolution);
+            this.queueFutuReconcile(symbol, resolution, session);
         }, 2000);
         this.futuRetryTimers.set(key, timer);
     }
 
-    queueFutuReconcile(symbol, resolution) {
-        const key = symbol + '\0' + resolution;
+    queueFutuReconcile(symbol, resolution, session) {
+        const key = futuSubscriptionKey(symbol, resolution, session);
         if (this.futuOperations.has(key)) return;
         const subscribed = this.futuSUB.get(key) === 'subscribed';
         if (this.futuDesired.has(key) && !subscribed && !this.hasFutuSession()) return;
@@ -639,21 +648,21 @@ export default class Datafeed {
             this.futuSUB.delete(key);
             return;
         }
-        const operation = this.reconcileFutuSubscription(symbol, resolution);
+        const operation = this.reconcileFutuSubscription(symbol, resolution, session);
         this.futuOperations.set(key, operation);
         void operation.finally(() => {
             if (this.futuOperations.get(key) !== operation) return;
             this.futuOperations.delete(key);
-            const desired = !this.destroyed && this.futuDesired.has(key) && this.hasFutuListener(symbol, resolution);
+            const desired = !this.destroyed && this.futuDesired.has(key) && this.hasFutuListener(symbol, resolution, session);
             const isSubscribed = this.futuSUB.get(key) === 'subscribed';
-            if (desired !== isSubscribed && !this.futuRetryTimers.has(key)) this.queueFutuReconcile(symbol, resolution);
+            if (desired !== isSubscribed && !this.futuRetryTimers.has(key)) this.queueFutuReconcile(symbol, resolution, session);
         }).catch(() => {});
     }
 
-    async reconcileFutuSubscription(symbol, resolution) {
-        const key = symbol + '\0' + resolution;
+    async reconcileFutuSubscription(symbol, resolution, session) {
+        const key = futuSubscriptionKey(symbol, resolution, session);
         while (true) {
-            const desired = !this.destroyed && this.futuDesired.has(key) && this.hasFutuListener(symbol, resolution);
+            const desired = !this.destroyed && this.futuDesired.has(key) && this.hasFutuListener(symbol, resolution, session);
             const subscribed = this.futuSUB.get(key) === 'subscribed';
             if (desired === subscribed) {
                 if (!desired) this.futuSUB.delete(key);
@@ -667,7 +676,7 @@ export default class Datafeed {
                 try { overlay = await this.ensureFutuOverlay(); } catch {
                     if (!this.isCurrentFutuIdentity(requestGeneration, requestOwner)) return;
                     this.futuSUB.delete(key);
-                    this.queueFutuRetry(symbol, resolution);
+                    this.queueFutuRetry(symbol, resolution, session);
                     return;
                 }
                 if (!this.isCurrentFutuIdentity(requestGeneration, requestOwner)) return;
@@ -685,6 +694,7 @@ export default class Datafeed {
                             command: 'ADD',
                             symbol,
                             resolution,
+                            ...(session ? { session } : {}),
                             generation: requestGeneration,
                             owner: requestOwner,
                         }),
@@ -702,7 +712,7 @@ export default class Datafeed {
                 } catch {
                     if (!this.isCurrentFutuIdentity(requestGeneration, requestOwner)) return;
                     this.futuSUB.delete(key);
-                    if (!this.destroyed && this.futuDesired.has(key) && this.hasFutuListener(symbol, resolution)) this.queueFutuRetry(symbol, resolution);
+                    if (!this.destroyed && this.futuDesired.has(key) && this.hasFutuListener(symbol, resolution, session)) this.queueFutuRetry(symbol, resolution, session);
                     return;
                 }
             } else {
@@ -713,7 +723,7 @@ export default class Datafeed {
                 let overlay;
                 try { overlay = await this.ensureFutuOverlay(); } catch {
                     if (!this.isCurrentFutuIdentity(requestGeneration, requestOwner)) return;
-                    this.queueFutuRetry(symbol, resolution);
+                    this.queueFutuRetry(symbol, resolution, session);
                     return;
                 }
                 if (!this.isCurrentFutuIdentity(requestGeneration, requestOwner)) return;
@@ -731,6 +741,7 @@ export default class Datafeed {
                             command: 'UNSUB',
                             symbol,
                             resolution,
+                            ...(session ? { session } : {}),
                             generation: requestGeneration,
                             owner: requestOwner,
                         }),
@@ -746,7 +757,7 @@ export default class Datafeed {
                 } catch {
                     if (!this.isCurrentFutuIdentity(requestGeneration, requestOwner)) return;
                     this.futuSUB.set(key, 'subscribed');
-                    this.queueFutuRetry(symbol, resolution);
+                    this.queueFutuRetry(symbol, resolution, session);
                     return;
                 }
             }
@@ -778,17 +789,17 @@ export default class Datafeed {
             }
             const known = new Set([...this.futuDesired, ...this.futuSUB.keys(), ...desired]);
             for (const key of known) {
-                const [symbol, resolution] = key.split('\0');
-                this.setFutuSubscriptionDesired(symbol, resolution, desired.has(key));
+                const [symbol, resolution, session = ""] = key.split('\0');
+                this.setFutuSubscriptionDesired(symbol, resolution, desired.has(key), session);
             }
         }, delay);
     }
     desiredFutuSubscriptions() {
         const desired = new Set([...this.barListeners.values()]
             .filter(listener => this.usesFutuBars(listener))
-            .map(listener => listener.symbol + '\0' + listener.resolution));
+            .map(listener => futuSubscriptionKey(listener.symbol, listener.resolution, this.futuBarSession(listener))));
         for (const listener of this.quotesListeners.values()) for (const symbol of listener.symbols) {
-            if (this.wantsFutuQuote(symbol)) desired.add(symbol + '\0');
+            if (this.wantsFutuQuote(symbol)) desired.add(futuSubscriptionKey(symbol, '', ''));
         }
         return desired;
     }
@@ -818,12 +829,12 @@ export default class Datafeed {
             ...this.futuOperations.keys(),
             ...[...this.barListeners.values()]
                 .filter(listener => this.usesFutuBars(listener))
-                .map(listener => listener.symbol + '\0' + listener.resolution),
+                .map(listener => futuSubscriptionKey(listener.symbol, listener.resolution, this.futuBarSession(listener))),
         ]);
         for (const key of futuSubscriptions) {
-            const [symbol, resolution] = key.split('\0');
+            const [symbol, resolution, session = ""] = key.split('\0');
             this.futuDesired.delete(key);
-            this.queueFutuReconcile(symbol, resolution);
+            this.queueFutuReconcile(symbol, resolution, session);
         }
         this.barListeners.clear();
         this.quotesListeners.clear();

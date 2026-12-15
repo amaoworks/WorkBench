@@ -135,9 +135,16 @@ func (s *Service) liveLogin(ctx context.Context, r *http.Request, version int64)
 	if err != nil {
 		return err
 	}
-	_, err = s.queries.FindSession(ctx, dbsqlc.FindSessionParams{Token: tokenHash(cookie.Value), Expiry: s.now().UnixMilli()})
+	data, err := s.queries.FindSession(ctx, dbsqlc.FindSessionParams{Token: tokenHash(cookie.Value), Expiry: s.now().UnixMilli()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return errInvalidToken
+	}
+	if err == nil && s.oidc != nil {
+		_, values, decodeErr := s.sessions.Codec.Decode(data)
+		nextCheck, _ := values["oidcCheckAt"].(int64)
+		if decodeErr != nil || s.now().UnixMilli() >= nextCheck {
+			return errInvalidToken
+		}
 	}
 	return err
 }

@@ -29,9 +29,10 @@ export function UsersPanel() {
     </Notice>
   );
   const activeAdmins = users.data.items.filter((user) => user.role === "admin" && user.status === "active").length;
+  const oidc = mode === "oidc";
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
+      {!oidc && <div className="flex justify-end">
         <Button
           ref={createButton} variant="secondary" disabled={mode !== "password"}
           title={mode !== "password" ? "本机免登录不支持创建用户" : undefined}
@@ -39,8 +40,8 @@ export function UsersPanel() {
         >
           <UserPlus size={16} />创建用户
         </Button>
-      </div>
-      {creating && (
+      </div>}
+      {!oidc && creating && (
         <div className="settings-subpanel">
           <CreateUserForm
             onCancel={() => { setCreating(false); createButton.current?.focus(); }}
@@ -71,6 +72,7 @@ export function UsersPanel() {
             user={user}
             self={user.id === current.id}
             lastAdmin={user.role === "admin" && user.status === "active" && activeAdmins === 1}
+            oidc={oidc}
             onPassword={setPassword}
           />
         ))}
@@ -132,8 +134,8 @@ function CreateUserForm({ onCreated, onCancel }: { onCreated: (result: PasswordR
   );
 }
 
-function UserEditor({ user, self, lastAdmin, onPassword }: {
-  user: ManagedUser; self: boolean; lastAdmin: boolean; onPassword: (result: PasswordResult) => void;
+function UserEditor({ user, self, lastAdmin, oidc, onPassword }: {
+  user: ManagedUser; self: boolean; lastAdmin: boolean; oidc: boolean; onPassword: (result: PasswordResult) => void;
 }) {
   const [displayName, setDisplayName] = useState(user.displayName);
   const [role, setRole] = useState(user.role);
@@ -166,6 +168,7 @@ function UserEditor({ user, self, lastAdmin, onPassword }: {
     <div className="space-y-4 py-5">
     <form className="studio-form space-y-4" onSubmit={(event) => {
       event.preventDefault();
+      if (oidc) return;
       update.mutate({ id: user.id, displayName, role }, {
         onSuccess: (result) => {
           setDisplayName(result.user.displayName);
@@ -180,22 +183,23 @@ function UserEditor({ user, self, lastAdmin, onPassword }: {
         <h3 className="font-medium">{user.username}</h3>
         {self && <Badge>本人</Badge>}
         <Badge tone={user.status === "active" ? "info" : "neutral"}>{user.status === "active" ? "已启用" : "已禁用"}</Badge>
+        {oidc && <Badge>{user.role === "admin" ? "管理员" : "普通用户"}</Badge>}
         {user.mustChangePassword && <Badge tone="warning">待改密</Badge>}
       </div>
-      <fieldset className="form-fields" disabled={busy}>
+      {!oidc && <fieldset className="form-fields" disabled={busy}>
         <Field label="显示名称">
           <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} maxLength={100} />
         </Field>
         <RolePicker value={role} onChange={setRole} disabled={busy || lastAdmin} />
-      </fieldset>
+      </fieldset>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" disabled={busy || user.status !== "active"} onClick={() => setMappingOpen((value) => !value)}>
           通知目标
         </Button>
-        <Button type="button" variant="secondary" disabled={busy || self} onClick={(event) => {
+        {!oidc && <Button type="button" variant="secondary" disabled={busy || self} onClick={(event) => {
           trigger.current = event.currentTarget;
           setConfirmation("password");
-        }}>重置密码</Button>
+        }}>重置密码</Button>}
         <Button
           type="button" variant="secondary" disabled={busy || lastAdmin}
           title={lastAdmin ? "至少保留一位有效管理员" : undefined}
@@ -205,7 +209,7 @@ function UserEditor({ user, self, lastAdmin, onPassword }: {
             else changeStatus("active");
           }}
         >{user.status === "active" ? "禁用" : "启用"}</Button>
-        <Button disabled={!dirty || busy}>{update.isPending ? "保存中…" : "保存"}</Button>
+        {!oidc && <Button disabled={!dirty || busy}>{update.isPending ? "保存中…" : "保存"}</Button>}
       </div>
       <ConfirmDialog
         open={confirmation !== null}

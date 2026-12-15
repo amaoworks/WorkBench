@@ -61,3 +61,14 @@ DELETE FROM sessions WHERE user_id = ?;
 
 -- name: DeleteExpiredSessions :exec
 DELETE FROM sessions WHERE expiry <= ?;
+
+-- name: GetOIDCAuthUser :one
+SELECT u.* FROM auth_users u
+JOIN auth_oidc_identities i ON i.user_id = u.id
+WHERE i.issuer = ? AND i.subject = ?;
+
+-- name: InsertOIDCIdentity :exec
+INSERT INTO auth_oidc_identities (issuer, subject, user_id) VALUES (?, ?, ?);
+
+-- name: UpdateOIDCUserProfile :exec
+UPDATE auth_users SET display_name = ?, role = ?, updated_at = ? WHERE id = ?;

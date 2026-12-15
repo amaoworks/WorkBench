@@ -43,20 +43,19 @@ export type MarketDataStatus = z.infer<typeof marketDataStatusSchema>;
 export const futuSettingsSchema = z.object({
   enabled: z.boolean(),
   overnightEnabled: z.boolean(),
-  managed: z.boolean(),
-  serviceState: z.enum(["external", "stopped", "installing", "starting", "running", "stopping", "error"]),
-  serviceError: z.string(),
-  account: z.string(),
-  hasPassword: z.boolean(),
+  appKey: z.string(),
+  keyFileConfigured: z.boolean(),
   connected: z.boolean(),
-  qotLogined: z.boolean(),
+  realtime: z.boolean(),
+  nightPermission: z.boolean(),
+  streaming: z.boolean(),
   lastError: z.string(),
   subUsed: z.number().optional(),
   subRemain: z.number().optional(),
   historyRemain: z.number().optional()
 });
 export type FutuSettings = z.infer<typeof futuSettingsSchema>;
-export type FutuSettingsInput = { enabled: boolean; account: string; password: string; clearPassword: boolean };
+export type FutuSettingsInput = { enabled: boolean; appKey: string };
 
 export const overnightSettingsSchema = z.object({ enabled: z.boolean(), provider: z.literal("futu"), providerEnabled: z.boolean() });
 
@@ -101,7 +100,7 @@ export const overviewAlertsSchema = z.object({
     status: z.enum(["connected", "reauth", "disconnected", "unconfigured"]), lastError: z.string().optional(),
     tokenExpiresAt: z.string().optional(), refreshExpiresAt: z.string().optional()
   }),
-  futu: z.object({ enabled: z.boolean(), serviceState: z.string().optional(), connected: z.boolean(), qotLogined: z.boolean(), lastError: z.string().optional() }),
+  futu: z.object({ enabled: z.boolean(), connected: z.boolean(), realtime: z.boolean(), lastError: z.string().optional() }),
   triggers: z.array(z.object({
     id: z.string(), symbol: z.string(), direction: z.enum(["up", "down"]), thresholdPercent: z.number(),
     price: z.number(), changePercent: z.number(), triggeredAt: z.string()

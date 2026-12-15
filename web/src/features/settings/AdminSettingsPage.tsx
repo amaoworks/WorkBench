@@ -246,7 +246,7 @@ function DataPanel({ deployment }: { deployment: NonNullable<Settings["deploymen
           <div><dt>监听地址</dt><dd>{deployment.listenAddress}</dd></div>
           <div><dt>数据库</dt><dd>{deployment.databaseDriver === "postgres" ? "PostgreSQL" : "SQLite"}</dd></div>
           {deployment.databaseDriver !== "postgres" && <div><dt>数据库路径</dt><dd>{deployment.dataPath}</dd></div>}
-          <div><dt>认证模式</dt><dd>{deployment.authMode === "password" ? "密码登录" : "本机免登录"}</dd></div>
+          <div><dt>认证模式</dt><dd>{{ local: "本机免登录", password: "密码登录", oidc: "YPASS" }[deployment.authMode]}</dd></div>
           <div><dt>外部访问地址</dt><dd>{deployment.publicUrl || "本机 HTTP 服务"}</dd></div>
           <div><dt>允许访问的 Host</dt><dd>{deployment.allowedHosts?.length ? deployment.allowedHosts.join(", ") : "默认允许本机监听地址"}</dd></div>
         </dl>

@@ -16,15 +16,14 @@
 | 持仓与订单读取 | `portfolio.go` |
 | 图表与交易偏好 | `preferences.go` |
 | AI 工具 | `tools.go` |
-| Futu 配置与地址校验、主行情查询与 HTTP 入口 | `futu.go`、`futu_marketdata.go`、`futu_http.go` |
+| 富途配置、主行情查询与 HTTP 入口 | `futu.go`、`futu_marketdata.go`、`futu_http.go` |
 | Futu 连接与推送、订阅租约、历史查询与缓存 | `futu_gateway.go`、`futu_subscriptions.go`、`futu_history.go` |
-| OpenD 传输协议、行情请求与解码 | `futu_opend.go`、`futu_quotes.go` |
-| OpenD 安装、进程与登录配置 | `futu_install.go`、`futu_service.go`、`futu_process_*.go`、`futu_login.go` |
+| 富途 REST 签名与请求、推送连接与鉴权、报价解码 | `futu_rest.go`、`futu_stream.go`、`futu_quotes.go` |
 | 夜盘开关与终端入口路由 | `overnight.go`、`chart.go` |
 | 工作台自选表持久化、编辑版本检查 | `watchlists.go` |
 | 模块内共享的路径、时间及随机值辅助函数 | `helpers.go` |
 
-根 `Module` 持有共享富途网关及用户连接映射；每个用户的子 `Module` 独立持有 Schwab `tokenMu`、OAuth 状态查询、Streamer、交易日历及总览缓存。HTTP 和 AI 工具入口从可信 `contracts.Principal` 选择连接；个人业务缺少身份时拒绝访问。后台任务通过 `UserDirectory` 枚举有效用户，最多同时处理四个用户。`RevokeUser` 关闭该用户的 Schwab 与富途下游连接并取消资产采集，不重置共享 OpenD。
+根 `Module` 持有共享富途网关及用户连接映射；每个用户的子 `Module` 独立持有 Schwab `tokenMu`、OAuth 状态查询、Streamer、交易日历及总览缓存。HTTP 和 AI 工具入口从可信 `contracts.Principal` 选择连接；个人业务缺少身份时拒绝访问。后台任务通过 `UserDirectory` 枚举有效用户，最多同时处理四个用户。`RevokeUser` 关闭该用户的 Schwab 与富途下游连接并取消资产采集，其他用户的行情继续通过共享上游连接分发。
 
 ## 数据与权限
 
@@ -41,7 +40,7 @@
 
 交易代理按前端实际接口及 HTTP 方法放行；账户路径必须属于调用者令牌返回的账户集合。写操作先记录审计，发送后记录 HTTP 结果或不确定状态，未经重放。管理员也不能借用其他用户的令牌。
 
-`GET /futu`、富途配置、服务断开及 `PUT /overnight` 仅管理员可用。普通用户通过 `GET /market-data`、`GET /overnight` 和总览读取脱敏状态。富途租约同时绑定用户、登录会话、WebSocket owner 和连接代数；推送只发送给实际订阅对应标的和周期的连接。订阅上限为每连接 64、每用户 128、共享上游租约 1024。本人 Schwab 授权有效时以 Schwab 为主，富途仅补夜盘；未绑定或授权失效时，富途提供美股/ETF 独立看盘，账户与交易仍不可用。`marketdata.go` 选择当前用户的行情源，`futu_marketdata.go` 提供主行情报价、精确代码查询及分时段历史。主模式 WebSocket 使用 `?mode=main`，不依赖夜盘开关；模式绑定连接，订阅命令不能变更模式。
+`GET /futu`、富途配置、服务断开及 `PUT /overnight` 仅管理员可用。普通用户通过 `GET /market-data`、`GET /overnight` 和总览读取脱敏状态。富途租约同时绑定用户、登录会话、WebSocket owner 和连接代数；推送只发送给实际订阅对应标的和周期的连接。订阅上限为每连接 64、每用户 128、共享上游租约 1024。本人 Schwab 授权有效时以 Schwab 为主，富途仅补夜盘；未绑定或授权失效时，富途提供美股/ETF 独立看盘，账户与交易仍不可用。`marketdata.go` 选择当前用户的行情源，`futu_marketdata.go` 提供主行情报价、精确代码查询及分时段历史。主模式 WebSocket 使用 `?mode=main`，不依赖夜盘开关；模式绑定连接，K 线命令指定具体行情时段。
 
 迁移 `00014_users.sql` 将旧个人数据和 Schwab 授权归入 `owner`，清除旧 OAuth state；新用户无个人数据。升级前备份；该迁移拒绝降级，回到单用户版本需恢复升级前备份。
 
@@ -51,7 +50,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| `datafeed.js` | TradingView 回调、缓存、连接代数、订阅与清理 |
+| `datafeed.js` | 行情回调、缓存、连接代次、订阅与清理 |
 | `datafeed-symbols.js` | 标的类型识别和交易时段定义 |
 | `datafeed-bars.js` | 历史请求、K 线规范化、时段合并和周期时间对齐 |
 | `datafeed-realtime.js` | Schwab 字段转换与实时 K 线聚合 |

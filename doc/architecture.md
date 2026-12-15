@@ -36,7 +36,7 @@ internal/
     scheduler/                 调度、执行记录、重试与恢复
   modules/
     todo/                      待办及 Wallos 联动
-    investment/                Schwab 个人券商代理、Futu 行情、TradingView 投资终端
+    investment/                Schwab 个人券商代理、Futu 行情、Lightweight Charts 投资终端
     news/                      RSS/Atom、关注规则、翻译摘要、简报
   webui/dist/                  已检入的前端生产资源
 web/src/
@@ -54,7 +54,6 @@ web/src/
   shared/                      HTTP 客户端、平台共享 schema、工具
   styles.css                   主题变量与共享样式
   assets/fonts/                本地打包的 Outfit 标题字体（woff2 与 SIL OFL 许可证）
-futu-opend/                    可搬走的 Futu OpenD 容器封装（行情网关，非交易）
 deploy/                        systemd、反向代理与 Compose 网络配置
 .github/workflows/             CI 验证与版本标签发布
 Dockerfile / compose.yaml       镜像构建与单实例容器部署
@@ -95,7 +94,7 @@ contracts → 标准库
 
 新增模块通过 `internal/app/app.go` 的后端清单及前端 `<id>.module.ts` 文件注册，代码随程序构建。已保存外部模块的历史协议见[外部模块第一阶段](archive/external-modules-phase-1.md)。内置启停影响模块 HTTP、Job、事件消费者、AI Tool、导航和总览卡片。外部模块的 `enabled` 是用户期望；业务页面/API/WS 只在当前连接的当前代数确认启用且健康不是 `offline`/`incompatible` 后开放。设置页在停用时仍可访问。停用不会删除表、历史数据或布局偏好。隐藏 Widget 只影响总览展示。
 
-内置模块的 `enabled` 同样表示持久化期望；`observedEnabled` 表示生命周期回调确认的状态。回调执行期间 `pending=true`、实际状态未知，业务入口关闭；回调失败返回 HTTP 503，目录显示 `health=degraded` 和 `lastError`，保留意图且不开放业务入口。管理员可在后台业务管理重试同一意图，重启时也会重新恢复。每个模块的持久化和回调串行执行，关闭不会与该模块回调并发。初始化失败会关闭所有已传入模块的资源，正常关闭每个资源一次。这里的确认表示回调完成，不替代 OpenD 等模块自己的运行健康检查。
+内置模块的 `enabled` 同样表示持久化期望；`observedEnabled` 表示生命周期回调确认的状态。回调执行期间 `pending=true`、实际状态未知，业务入口关闭；回调失败返回 HTTP 503，目录显示 `health=degraded` 和 `lastError`，保留意图且不开放业务入口。管理员可在后台业务管理重试同一意图，重启时也会重新恢复。每个模块的持久化和回调串行执行，关闭不会与该模块回调并发。初始化失败会关闭所有已传入模块的资源，正常关闭每个资源一次。这里的确认表示回调完成，业务上游连接状态由各模块分别检查。
 
 ## 关键协作流程
 

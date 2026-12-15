@@ -74,6 +74,12 @@ type AuthDeviceSession struct {
 	UserID            string        `json:"user_id"`
 }
 
+type AuthOidcIdentity struct {
+	Issuer  string `json:"issuer"`
+	Subject string `json:"subject"`
+	UserID  string `json:"user_id"`
+}
+
 type AuthRefreshToken struct {
 	TokenHash string        `json:"token_hash"`
 	SessionID string        `json:"session_id"`

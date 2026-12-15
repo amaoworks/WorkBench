@@ -6,7 +6,8 @@
 
 - local 模式仅允许 loopback 监听，只代表原始管理员，免登录但保留 Host、Origin、CSRF 校验。存在多个用户（包括禁用账号）时拒绝启动；该模式不能创建用户。
 - 应用仅提供 HTTP。password 模式持久化密码哈希；反代部署显式配置 HTTPS 外部地址。password 模式默认拒绝非 loopback 的纯 HTTP 监听，`WORKBENCH_ALLOW_INSECURE_HTTP=true` 可为受控网络显式放行；Compose 默认启用该开关，但宿主机端口仅绑定 `127.0.0.1`。配置外部地址时禁止 local 免登录模式。
-- 网页和原生端均使用用户名和密码登录。初始管理员登录名为 `admin`，管理员创建其他用户。密码使用 Argon2id；新密码至少 8 个 Unicode 字符，且大小写、数字、特殊符号四类中至少包含三类。
+- password 模式下，网页和原生端使用用户名和密码登录。初始管理员登录名为 `admin`，管理员创建其他用户。密码使用 Argon2id；新密码至少 8 个 Unicode 字符，且大小写、数字、特殊符号四类中至少包含三类。
+- oidc 模式下，网页通过 YPASS 登录。Go 后端使用授权码和 PKCE S256，校验浏览器一次登录的 state、nonce 及 ID Token，并以 issuer 和 sub 查找工作台账号。登录流程使用独立的 Secure、HttpOnly、SameSite=Lax Cookie，工作台 Session 保留原有的 SameSite 策略。权限复核、过期与退出规则见 [YPASS 单点登录](ypass.md)。
 - 新建密码凭据使用 `crypto/rand` 自动生成初始密码，也兼容通过 `WORKBENCH_PASSWORD` 显式提供，并保存 `must_change_password=1`。自动生成的凭据成功保存后，`auth` 日志器以 `warn` 等级输出 `initialPassword` 一次，不受日志等级过滤；显式提供的密码不打印，非首次启动不生成、不打印。已有数据库迁移新增列默认为 `0`，沿用当前密码且不要求改密。
 - 自动生成或显式提供初始密码后，首次登录只允许 `/api/auth/status`、浏览器登录/退出/CSRF、设备登录/刷新/当前设备注销和 `PUT /api/settings/password`；其他受保护接口返回 `403 password_change_required`。新密码必须与初始密码不同。改密在事务中清除强制改密状态，提升本人凭据版本，删除本人的网页 Session 并撤销本人的设备会话。
 - 网页认证使用保存在 SQLite 或 PostgreSQL 中的服务端 Session。Cookie 使用 HttpOnly；默认 `SameSite=Strict`，配置 HTTPS 外部地址及 CORS 白名单时使用 `SameSite=None`，配置 HTTPS 外部地址时使用 Secure。网页会话最长 7 天，空闲期限 24 小时，数据库只保存哈希后的 Session token。浏览器写请求继续使用 CSRF token；`POST /api/auth/login` 拒绝携带 Authorization，返回 `400 invalid_token_request`。
@@ -25,9 +26,9 @@
 
 AI、Wallos、Schwab 与外部模块服务凭据保存在工作空间数据库中，读取设置只返回是否已有密钥。留空保留密钥的行为仅适用于相应地址或 App Key；更换地址、App Key、Schwab 回调或外部模块 origin 须重新填写，避免把旧密钥自动发送给新服务。设置读取使用 `Cache-Control: no-store`。Schwab 访问令牌和刷新令牌同样只留在服务端，网页和原生客户端只调用本机代理。外部模块 `serviceToken` 不出现在模块列表、配置读回、日志或 iframe URL 中。
 
-HTTP 请求日志不记录正文、查询参数、Cookie、Authorization 或密码，因此不记录 browser grant ticket。反向代理也必须对 `/api/auth/browser-session` 隐去查询参数。首次自动生成的初始密码只由 `auth` 组件在凭据成功持久化后写入一次独立日志；该日志是管理员取得一次性密码的入口。
+HTTP 请求日志不记录正文、查询参数、Cookie、Authorization 或密码。反向代理也必须对 `/api/auth/browser-session` 和 `/api/auth/oidc/callback` 隐去查询参数。首次自动生成的初始密码只由 `auth` 组件在凭据成功持久化后写入一次独立日志；该日志是管理员取得一次性密码的入口。
 
-富途账号和登录密码的 MD5 摘要保存在工作空间数据库中，原始密码不持久化。摘要可直接用于 OpenD 登录，按登录凭据保护，不在 API、日志或浏览器 URL 中回显。原生部署将摘要写入私有 OpenD 配置；共享目录部署通过 `login.json` 提供给配套进程，目录权限为 `0750`、文件为 `0640`。密码留空保留摘要，更换账号须重新填写，清除密码会停用富途。登录由 OpenD 完成。连接地址和非本机许可由 `WORKBENCH_FUTU_OPEND_ADDRESS`、`WORKBENCH_FUTU_ALLOW_NON_LOCAL` 或对应启动参数管理，不在设置页面修改；默认只允许 loopback，配套 Compose 显式允许服务地址。工作台只发送行情协议，拒绝 `2xxx` 交易协议，浏览器不直连 OpenD。
+富途 AppKey 仅管理员可读写。签名私钥通过服务端 PEM 文件提供，权限限于工作台运行用户。Go 只向官方 HTTPS 和 WebSocket 行情入口发起请求，密钥、签名和上游错误原文不下发给客户端。富途 AppKey 应只授予 `quote:read`。
 
 SQLite 数据库和备份文件权限设为 0600，新建父目录使用 0700。PostgreSQL 由数据库服务控制读取权限，连接串通过 `WORKBENCH_DATABASE_URL` 传入，不在设置接口中回显。应用没有对数据库内容另行加密，拥有数据库读取权限的主体能够读取保存的配置密钥、对话和业务数据。
 
@@ -35,7 +36,7 @@ SQLite 在线备份由应用生成一致性快照并检查完整性；运行中�
 
 ## 外部服务和工具
 
-AI 设置和 Wallos 设置接受用户配置的 HTTP(S) 地址，允许内网自托管服务。URL 校验拒绝内嵌凭据、查询参数和片段；请求不跟随重定向。当前没有目标网段隔离，配置者决定外部请求目的地。Schwab 回调必须是带 `/oauth/schwab` 路径的 HTTPS 地址，且与 Developer Portal 登记一致；OAuth 回调因跨站跳转无法携带 `SameSite=Strict` 会话 Cookie，故挂在登录保护之外，并用一次性 `state` 校验。移动端由受保护接口取得授权 URL 和独立状态查询标识，再交给无 App Bearer 的系统浏览器；App access token 不进入 URL。成功后网页流程通过同站点文档自动返回投资，回调响应设置 `no-store` 和 `no-referrer`。TradingView 图表库反代会去掉工作台 Cookie 后再请求官方静态资源。
+AI 设置和 Wallos 设置接受用户配置的 HTTP(S) 地址，允许内网自托管服务。URL 校验拒绝内嵌凭据、查询参数和片段；请求不跟随重定向。当前没有目标网段隔离，配置者决定外部请求目的地。Schwab 回调必须是带 `/oauth/schwab` 路径的 HTTPS 地址，且与 Developer Portal 登记一致；OAuth 回调因跨站跳转无法携带 `SameSite=Strict` 会话 Cookie，故挂在登录保护之外，并用一次性 `state` 校验。移动端由受保护接口取得授权 URL 和独立状态查询标识，再交给无 App Bearer 的系统浏览器；App access token 不进入 URL。成功后网页流程通过同站点文档自动返回投资，回调响应设置 `no-store` 和 `no-referrer`。
 
 Wallos 通过表单发送密钥，不把密钥放入 URL；有请求超时、响应大小和订阅数上限，错误响应不会作为订阅内容批量写入。AI 配置测试及业务文本生成使用简化错误；HTTP 请求日志记录路由模板和状态，不记录原始路径参数、查询参数、请求体或认证头；认证拒绝也会记录。后台任务与事件投递的服务日志只记录错误类型和执行标识，不直接复制上游错误正文。聊天错误、Job 错误和工具结果仍应按各自实现审查，不能将这些局部处理视为全局脱敏保证。
 
@@ -47,4 +48,4 @@ AI Tool 只从已注册且启用的模块中选择，服务端校验 JSON schema
 
 应用按用户隔离个人业务数据，管理员管理用户、模块启停、共享服务、备份和运行配置。角色在请求时读取，禁用或撤销凭据后既有登录失效。管理员角色不自动绕过个人数据归属；外部模块的历史协议不提供用户隔离，因此普通用户不能访问其页面和代理。私有服务缺失身份时返回错误，AI 工具继承调用者身份，事件、后台任务及通知保留用户归属，见[用户与权限](multi-user.md)。
 
-行情接口仍要求工作台身份。富途主行情不使用其他用户的 Schwab 令牌，也不开放富途交易；行情可用不意味着获得持仓、订单或交易权限。投资更换 Key、Secret、回调或重新完成 OAuth 时，会关闭已有 Streamer 与客户端连接；连接建立过程校验配置版本，避免旧身份的 LOGIN 在配置变更后生效。停用模块及进程关闭也会清理长连接。WebSocket 只接收事件，行情订阅使用受保护的 HTTP ADD 命令，无法通过该接口发送 ADMIN/LOGIN。SSE 与 WebSocket 握手后每秒重新检查网页 Session 或设备会话，撤销、改密或全部注销会关闭连接。夜盘覆盖开关关闭时，夜盘模式 OpenD WebSocket 返回 409 且不升级；`?mode=main` 的富途主行情只要求服务启用，关闭夜盘后仍可接收普通时段数据。模式在握手时绑定连接，订阅命令按用户、登录会话、owner 和 generation 校验，不能借其他连接控制订阅。OpenD 不可用时在已升级连接上发出 TryAgainLater。
+行情接口仍要求工作台身份。富途主行情不使用其他用户的 Schwab 令牌，也不开放富途交易；行情可用不意味着获得持仓、订单或交易权限。投资更换 Key、Secret、回调或重新完成 OAuth 时，会关闭已有 Streamer 与客户端连接；连接建立过程校验配置版本，避免旧身份的 LOGIN 在配置变更后生效。停用模块及进程关闭也会清理长连接。WebSocket 只接收事件，行情订阅使用受保护的 HTTP ADD 命令，无法通过该接口发送 ADMIN/LOGIN。SSE 与 WebSocket 握手后每秒重新检查网页 Session 或设备会话，撤销、改密或全部注销会关闭连接。夜盘覆盖开关关闭时，工作台夜盘 WebSocket 返回 409 且不升级；`?mode=main` 的富途主行情只要求服务启用，关闭夜盘后仍可接收普通时段数据。模式在握手时绑定连接，订阅命令按用户、登录会话、owner 和 generation 校验，不能借其他连接控制订阅。富途推送不可用时在已升级连接上发出 TryAgainLater。

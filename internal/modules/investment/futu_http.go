@@ -30,7 +30,7 @@ func (m *Module) getFutuKline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resolution := r.URL.Query().Get("resolution")
-	if _, _, ok := futuKLTypes(resolution); !ok {
+	if _, ok := futuPeriods[resolution]; !ok {
 		httpapi.Write(w, http.StatusOK, map[string]any{"candles": []futuBar{}})
 		return
 	}
@@ -45,18 +45,9 @@ func (m *Module) getFutuKline(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), futuKlineTimeout)
 	defer cancel()
-	var bars []futuBar
-	if session == "night" {
-		bars, err = m.futu.kline(ctx, symbol, resolution, from, to, r.URL.Query().Get("requireHistory") == "true")
-	} else {
-		bars, err = m.futu.mainKline(ctx, symbol, resolution, session, from, to, r.URL.Query().Get("requireHistory") == "true")
-	}
+	bars, err := m.futu.kline(ctx, symbol, resolution, session, from, to, r.URL.Query().Get("requireHistory") == "true")
 	if err != nil {
-		if errors.Is(err, errOverlayOff) {
-			httpapi.Error(w, http.StatusConflict, "futu_disabled", err.Error())
-			return
-		}
-		httpapi.Error(w, http.StatusServiceUnavailable, "futu_unavailable", err.Error())
+		writeFutuError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -113,7 +104,7 @@ func (m *Module) serveFutuStream(w http.ResponseWriter, r *http.Request) {
 	}
 	client := &futuWSClient{conn: conn, send: make(chan []byte, 64), main: mode == "main"}
 	if err := m.futu.addWS(r.Context(), client); err != nil {
-		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "OpenD unavailable"), time.Now().Add(time.Second))
+		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "Futu quote feed unavailable"), time.Now().Add(time.Second))
 		_ = conn.Close()
 		return
 	}
@@ -140,6 +131,7 @@ func (m *Module) futuCommand(w http.ResponseWriter, r *http.Request) {
 		Command    string `json:"command"`
 		Symbol     string `json:"symbol"`
 		Resolution string `json:"resolution"`
+		Session    string `json:"session"`
 		Generation string `json:"generation"`
 		Owner      string `json:"owner"`
 	}
@@ -163,7 +155,7 @@ func (m *Module) futuCommand(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	generation, applied, err := m.futu.browserCommand(ctx, command, input.Owner, input.Generation, symbol, input.Resolution)
+	generation, applied, err := m.futu.browserCommand(ctx, command, input.Owner, input.Generation, symbol, input.Resolution, input.Session)
 	if err != nil {
 		if errors.Is(err, errOverlayOff) {
 			httpapi.Error(w, http.StatusConflict, "futu_disabled", err.Error())

@@ -7,8 +7,7 @@ const ET_CALENDAR = new Intl.DateTimeFormat('en-CA', {
 
 export function futuBarTime(resolution, timestamp) {
     if (!['1D', '1W', '1M'].includes(resolution)) return timestamp;
-    // OpenD timestamps are ET-local candle dates; UTC-midnight values are
-    // already date markers and must not move to the preceding ET date.
+    // Daily and higher K lines use UTC midnight to mark the trading date.
     let date = timestamp;
     if (timestamp % 86400000 !== 0) {
         const parts = Object.fromEntries(ET_CALENDAR.formatToParts(new Date(timestamp)).map(part => [part.type, part.value]));

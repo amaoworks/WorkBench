@@ -23,7 +23,7 @@ Compose 的 `postgres_data` 卷保存默认数据库，`workbench_data` 卷保�
 
 同一数据库只运行一个 Workbench 实例。SQLite 使用文件锁和 WAL，应放在本地持久化磁盘；容器挂载整个 `/data`，包含主数据库、WAL、SHM、锁文件和 `backups/`。PostgreSQL 使用独立会话的 advisory lock 限制同一数据库和 schema 的第二个实例启动；锁连接丢失后，当前实例停止数据库读写并变为未就绪，需重启。连接须保持会话绑定，不能通过事务池模式的代理连接。
 
-投资模块的 TradingView 库仍由应用从外部静态服务代理加载；行情、券商、AI 和 Wallos 联动也需要访问各自服务。单文件部署不等于全部功能离线运行。
+投资终端的 Lightweight Charts 库随应用打包。行情、券商、AI 和 Wallos 联动需要访问各自服务。
 
 ## 二进制部署
 
@@ -45,6 +45,8 @@ cd workbench_v0.1.1_linux_amd64
 ```
 
 随后从日志读取自动生成的初始密码，按下文配置反向代理，从 `https://workbench.example.com` 登录。首次登录必须设置新密码；新密码至少 8 个 Unicode 字符，且包含大写、小写、数字、特殊符号四类中的至少三类。
+
+使用 YPASS 单点登录时，按 [客户端注册与环境变量](ypass.md) 配置 HTTPS 入口和认证。
 
 ### systemd 托管
 
@@ -83,7 +85,7 @@ export WORKBENCH_DATA='./data/data.db'
 ./workbench -listen 127.0.0.1:8080
 ```
 
-`WORKBENCH_DATA` 在 PostgreSQL 模式下不保存数据库，其父目录仍用于图表缓存、OpenD 运行内容等本地文件。持续部署时持久化该目录，并用仅运行用户可读的环境文件保存连接串。
+`WORKBENCH_DATA` 在 PostgreSQL 模式下不保存数据库，其父目录仍用于图表缓存等本地文件。持续部署时持久化该目录，并用仅运行用户可读的环境文件保存连接串。
 
 Compose 默认创建 PostgreSQL 服务。连接外部数据库时，在 `.env` 中保留 `WORKBENCH_DB_DRIVER=postgres`，并把连接串替换为外部地址：
 
@@ -124,20 +126,17 @@ WORKBENCH_DATABASE_URL=postgresql://workbench:p%2Fq@postgres:5432/workbench?sslm
 docker compose up -d --no-build
 ```
 
-共享 AI 服务、Schwab 应用配置和富途账号在后台设置保存；个人 Wallos 连接、资讯偏好和 Schwab 授权在个人设置管理。OpenD 连接地址和非本机许可由部署配置管理。
+#### 富途行情
 
-富途主行情与夜盘覆盖可使用独立的 OpenD 容器，构建文件位于源码仓库的 [futu-opend](https://github.com/amaoworks/WorkBench/tree/main/futu-opend) 目录。Release 的部署包和二进制包均不包含该目录；使用部署包时，从同版本标签的源码归档中复制完整的 `futu-opend/` 目录到部署包根目录。
+在富途控制台创建仅授予 `quote:read` 的 AppKey，上传对应公钥。Workbench 支持 Ed25519 或 RSA 私钥的 PEM 文件。原生部署设置 `WORKBENCH_FUTU_PRIVATE_KEY_FILE` 为文件路径，并授予运行用户读取权限。[富途快速开始](https://open.futunn.com/zh-cn/api/overview/getting-started)
 
-```bash
-# 当前目录须有源码仓库的 compose.yaml、futu-opend/ 和已配置的根目录 .env
-docker compose -f compose.yaml -f futu-opend/compose.workbench.yaml up -d --build
-# 发布镜像部署包使用 compose.image.yaml
-docker compose -f compose.image.yaml -f futu-opend/compose.workbench.yaml up -d --build
+Compose 部署将 `./secrets/futu.pem` 以只读方式挂载到 `/run/secrets/workbench/futu.pem`，取消 Compose 中对应的挂载注释。确保容器用户 `65532:65532` 可读取该文件，然后在 `.env` 设置：
+
+```dotenv
+WORKBENCH_FUTU_PRIVATE_KEY_FILE=/run/secrets/workbench/futu.pem
 ```
 
-管理员在「后台设置 → 业务管理 → 投资」（`/admin/settings?tab=modules&module=investment`）填写 Futu 账号和登录密码，保存并启用 Futu；需要夜盘时另行启用夜盘开关。主机、端口和非本机许可已由配套 Compose 配置；独立部署使用 `WORKBENCH_FUTU_OPEND_ADDRESS`、`WORKBENCH_FUTU_ALLOW_NON_LOCAL`。需要使用支持共享登录配置的当前工作台镜像和配套 OpenD 镜像。首次登录若要求验证码，telnet `127.0.0.1:22222`。独立 OpenD 与账号保留规则见源码中的 `futu-opend/README.md`；在线说明见 [OpenD 部署说明](https://github.com/amaoworks/WorkBench/blob/main/futu-opend/README.md)。
-
-Futu 可为未绑定 Schwab 或授权失效的已登录用户提供美股/ETF 只读行情，普通时段不依赖夜盘开关；本人 Schwab 授权有效时普通时段使用 Schwab，富途只补夜盘。实际可用性取决于 OpenD 登录、账号行情权限、标的及订阅和历史额度，部署方需确认行情许可允许多用户使用。Schwab App 配置也在后台维护，本人 OAuth 在 `/settings?tab=modules&module=investment`；持仓、订单、交易和价格监控仍只使用本人授权，不共享管理员令牌。
+在「后台设置 → 业务管理 → 投资」保存 AppKey，点击「测试连接」，确认美股实时权限和夜盘权限后按需启用。服务端需要能出站访问 `webapi.futunn.com:443` 和 `webapi-quote.futunn.com:443`。更换私钥文件后重启 Workbench。
 
 配置宿主机反向代理后，通过 `.env` 中的 HTTPS 地址访问。Workbench 容器以 UID/GID `65532:65532` 运行，`/data` 挂载持久化卷，`/tmp` 使用容器文件系统。日志输出到 stderr，并由 Compose 配置滚动保存。命名卷首次创建时继承镜像中 `/data` 的权限。
 
@@ -196,7 +195,7 @@ sudo chmod 700 data
 
 ## 反向代理
 
-代理保留浏览器的原始 Host，转发全部路径，包括 `/api`、`/oauth/schwab`、`/investment/terminal`、`/charting_library` 和 WebSocket。支持根路径部署，不能配置成 `/workbench/` 子路径。
+代理保留浏览器的原始 Host，转发全部路径，包括 `/api`、`/oauth/schwab`、`/investment/terminal` 和 WebSocket。支持根路径部署，不能配置成 `/workbench/` 子路径。
 
 `WORKBENCH_PUBLIC_URL` 的 Host（包括非标准端口）自动加入允许列表。应用不根据 `Forwarded` 或 `X-Forwarded-*` 判断安全来源，也不读取这些头来改变 Cookie 属性；无需配置可信代理 CIDR。后端的访问隔离由 loopback 监听、Compose 端口映射或专用容器网络保证，不应把 HTTP 后端直接发布到公网。
 

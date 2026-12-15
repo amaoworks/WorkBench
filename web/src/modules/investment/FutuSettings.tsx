@@ -1,151 +1,62 @@
-import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
-import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Field } from "../../components/ui/Field";
 import { Notice } from "../../components/ui/Notice";
 import { Switch } from "../../components/ui/Switch";
-import { saveFutuSettings, useRefreshInvestment } from "./queries";
+import { testFutuSettings } from "./queries";
 import type { FutuSettings as Settings } from "./schema";
-import { futuConnectionDetail } from "./futuState";
 import { MaskedInput } from "./MaskedInput";
 
-export type FutuDraft = { enabled: boolean; account: string; password: string };
+export type FutuDraft = { enabled: boolean; appKey: string };
 
-export function FutuSection({
-  initial,
-  value,
-  onChange,
-  dirty,
-  error,
-  onCleared,
-}: {
+export function FutuSection({ initial, value, onChange, dirty, error }: {
   initial: Settings;
   value: FutuDraft;
   onChange: (patch: Partial<FutuDraft>) => void;
   dirty: boolean;
   error?: string;
-  onCleared: () => void;
 }) {
-  const refresh = useRefreshInvestment();
-  const [confirmClear, setConfirmClear] = useState(false);
-  const clearButton = useRef<HTMLButtonElement>(null);
-  const clear = useMutation({
-    mutationFn: () => saveFutuSettings({ enabled: false, account: initial.account, password: "", clearPassword: true }),
-    onSuccess: async () => {
-      await refresh();
-      onCleared();
-      setConfirmClear(false);
-      toast.success("已清除富途牛牛密码");
-    },
-    onError: (failure) => {
-      setConfirmClear(false);
-      toast.error(failure.message);
-    },
-  });
-  const retry = useMutation({
-    mutationFn: () => saveFutuSettings({ enabled: initial.enabled, account: initial.account, password: "", clearPassword: false }),
-    onSuccess: async () => {
-      await refresh();
-      toast.success("富途牛牛启动请求已提交");
-    },
-    onError: (failure) => toast.error(failure.message),
-  });
-  const busy = clear.isPending || retry.isPending;
-  const quoteReady = initial.enabled && initial.connected && initial.qotLogined && !initial.serviceError && !initial.lastError;
+  const test = useMutation({ mutationFn: testFutuSettings });
+  const checked = !dirty && test.data?.appKey === initial.appKey && test.data?.enabled === initial.enabled ? test.data : undefined;
+  const status = checked ?? initial;
   return (
     <section className="space-y-4" aria-labelledby="futu-settings-title">
-      <h3 id="futu-settings-title" className="font-medium">
-        富途牛牛行情
-      </h3>
-      {error && (
-        <Notice tone="danger" title="富途牛牛设置未保存">
-          {error}
-        </Notice>
-      )}
+      <h3 id="futu-settings-title" className="font-medium">富途牛牛行情</h3>
+      {error && <Notice tone="danger" title="富途牛牛设置未保存">{error}</Notice>}
       <div className="form-fields">
         <label className="inline-switch">
-          <Switch
-            label="启用富途牛牛行情"
-            checked={value.enabled}
-            disabled={busy || (!initial.managed && !value.enabled)}
-            onChange={(next) => onChange({ enabled: next })}
-          />
+          <Switch label="启用富途牛牛行情" checked={value.enabled} onChange={(enabled) => onChange({ enabled })} />
           <span aria-hidden="true">启用富途牛牛行情</span>
         </label>
-        <Field label="富途牛牛账号">
+        <Field label="AppKey" meta={<Badge>{initial.keyFileConfigured ? "已指定私钥文件" : "未指定私钥文件"}</Badge>}>
           <MaskedInput
-            revealLabel="富途牛牛账号"
-            value={value.account}
-            onChange={(event) => onChange({ account: event.target.value })}
-            placeholder="牛牛号、手机号或邮箱"
+            revealLabel="富途 AppKey"
+            value={value.appKey}
+            onChange={(event) => { test.reset(); onChange({ appKey: event.target.value }); }}
             maxLength={256}
-            required={dirty && value.enabled}
-          />
-        </Field>
-        <Field
-          label="登录密码"
-          meta={
-            <Badge tone={initial.hasPassword ? "info" : "neutral"}>{initial.hasPassword ? "已保存" : "未设置"}</Badge>
-          }
-        >
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={value.password}
-            onChange={(event) => onChange({ password: event.target.value })}
-            maxLength={1024}
-            required={dirty && value.enabled && (!initial.hasPassword || value.account !== initial.account)}
-            placeholder={initial.hasPassword ? "留空保持不变" : undefined}
+            required={value.enabled}
           />
         </Field>
       </div>
-      {!initial.managed && (
-        <Notice title="富途牛牛登录服务未接入">{initial.hasPassword ? "账号密码已保存。" : "账号密码可先保存。"}</Notice>
+      {!initial.keyFileConfigured && <Notice title="服务端私钥">通过 WORKBENCH_FUTU_PRIVATE_KEY_FILE 指定 PEM 文件。</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="secondary" disabled={dirty || test.isPending || !initial.appKey || !initial.keyFileConfigured} onClick={() => test.mutate()}>
+          {test.isPending ? "测试中…" : "测试连接"}
+        </Button>
+        {status.connected && <Badge tone="info">鉴权通过</Badge>}
+        {status.realtime && <Badge tone="info">美股实时行情</Badge>}
+        {status.nightPermission && <Badge tone="info">夜盘权限</Badge>}
+        {initial.streaming && <Badge tone="info">推送已连接</Badge>}
+      </div>
+      {(initial.enabled || checked) && status.lastError && <Notice tone="warning" title="富途行情">{status.lastError}</Notice>}
+      {test.isError && !dirty && <Notice tone="danger" title="连接测试失败">{test.error.message}</Notice>}
+      {checked && (checked.subRemain !== undefined || checked.historyRemain !== undefined) && (
+        <dl className="flex flex-wrap gap-4 text-sm">
+          {checked.subRemain !== undefined && <div><dt>剩余订阅</dt><dd>{checked.subRemain}</dd></div>}
+          {checked.historyRemain !== undefined && <div><dt>剩余历史额度</dt><dd>{checked.historyRemain}</dd></div>}
+        </dl>
       )}
-      {quoteReady && <Badge tone="info">行情已连接</Badge>}
-      {initial.enabled && !quoteReady && (
-        <Notice title="富途牛牛行情状态">
-          {futuConnectionDetail(initial)}
-        </Notice>
-      )}
-      {initial.serviceError && (
-        <Notice tone="danger" title="富途牛牛服务异常">
-          {initial.serviceError}
-        </Notice>
-      )}
-      {!initial.serviceError && initial.lastError && (
-        <Notice tone="warning" title="行情连接尚未就绪">
-          {initial.lastError}
-        </Notice>
-      )}
-      {(initial.hasPassword || (!dirty && initial.serviceState === "error")) && (
-        <div className="flex flex-wrap gap-2">
-          {!dirty && initial.serviceState === "error" && (
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => retry.mutate()}>
-              {retry.isPending ? "启动中…" : "重试启动"}
-            </Button>
-          )}
-          {initial.hasPassword && (
-            <Button ref={clearButton} type="button" variant="secondary" disabled={busy} onClick={() => setConfirmClear(true)}>
-              清除已保存密码并停用
-            </Button>
-          )}
-        </div>
-      )}
-      <ConfirmDialog
-        open={confirmClear}
-        title="清除富途牛牛密码？"
-        description="将清除已保存的登录密码，并停用富途牛牛行情。"
-        busy={clear.isPending}
-        confirmLabel="清除并停用"
-        busyLabel="清除中…"
-        onCancel={() => setConfirmClear(false)}
-        onConfirm={() => clear.mutate()}
-        onClosed={() => clearButton.current?.focus()}
-      />
     </section>
   );
 }

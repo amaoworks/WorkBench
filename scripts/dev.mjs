@@ -153,10 +153,9 @@ function parseGoFlags(args) {
   const allowedHosts = [];
   const allowedIndexes = [];
   const valueFlags = new Set([
-    "listen", "data", "db-driver", "futu-config-dir", "futu-runtime-dir", "futu-opend-binary",
-    "futu-opend-address", "auth", "public-url", "log-level", "allowed-host",
+    "listen", "data", "db-driver", "futu-private-key-file", "auth", "public-url", "log-level", "allowed-host",
   ]);
-  const boolFlags = new Set(["futu-allow-non-local", "version", "healthcheck"]);
+  const boolFlags = new Set(["version", "healthcheck"]);
   const boolValues = new Map();
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];

@@ -137,7 +137,7 @@ func TestFrontendContracts(t *testing.T) {
 	capture("networth.disconnected", "investmentNetworth", "GET", "/api/modules/investment/networth?range=all", "", 200)
 	capturePortfolioContracts(t, a, capture)
 	capture("futu", "futu", "GET", "/api/modules/investment/futu", "", 200)
-	capture("futu.saved", "futu", "PUT", "/api/modules/investment/futu", `{"enabled":false,"account":"","password":"","clearPassword":true}`, 200)
+	capture("futu.saved", "futu", "PUT", "/api/modules/investment/futu", `{"enabled":false,"appKey":""}`, 200)
 	capture("overnight", "overnight", "GET", "/api/modules/investment/overnight", "", 200)
 	capture("overnight.saved", "overnight", "PUT", "/api/modules/investment/overnight", `{"enabled":false}`, 200)
 	capture("preferences.empty", "investmentPreferences", "GET", "/api/modules/investment/preferences", "", 200)

@@ -89,11 +89,17 @@ func (s *Service) requestUser(r *http.Request) (dbsqlc.AuthUser, error) {
 		if !s.sessions.GetBool(r.Context(), "authenticated") || !s.browserDeviceActive(r) {
 			return dbsqlc.AuthUser{}, errInvalidToken
 		}
+		if s.mode == ModePassword && s.sessions.GetString(r.Context(), "oidcSubject") != "" {
+			return dbsqlc.AuthUser{}, errInvalidToken
+		}
 		id, version = s.sessions.GetString(r.Context(), "userID"), s.sessions.GetInt64(r.Context(), "credentialVersion")
 	}
 	u, err := s.queries.GetAuthUser(r.Context(), id)
 	if err != nil || u.Status != "active" || u.CredentialVersion != version {
 		return dbsqlc.AuthUser{}, errInvalidToken
+	}
+	if s.mode == ModeOIDC {
+		return s.recheckOIDC(r, u)
 	}
 	return u, nil
 }
@@ -156,6 +162,10 @@ func (s *Service) CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.mode == ModeLocal {
 		httpapi.Error(w, 400, "password_mode_required", "多用户需要启用密码登录")
+		return
+	}
+	if s.mode == ModeOIDC {
+		httpapi.Error(w, 403, "oidc_managed", "请在 YPASS 创建用户")
 		return
 	}
 	var input struct {
@@ -235,6 +245,10 @@ func (s *Service) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 400, "invalid_request", "用户请求格式不正确")
 		return
 	}
+	if s.mode == ModeOIDC && (input.DisplayName != nil || input.Role != nil) {
+		httpapi.Error(w, 403, "oidc_managed", "请在 YPASS 管理用户身份和角色")
+		return
+	}
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
 	if !s.adminRequest(w, r) {
@@ -312,6 +326,10 @@ func (s *Service) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Service) ResetUserPasswordHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !s.adminRequest(w, r) {
+		return
+	}
+	if s.mode == ModeOIDC {
+		httpapi.Error(w, 403, "oidc_managed", "请在 YPASS 重置密码")
 		return
 	}
 	var input struct {

@@ -10,15 +10,10 @@ import (
 
 type InvestmentFutu struct {
 	ID               int64  `json:"id"`
-	Host             string `json:"host"`
-	Port             int64  `json:"port"`
+	AppKey           string `json:"app_key"`
 	Enabled          int64  `json:"enabled"`
-	AllowNonLocal    int64  `json:"allow_non_local"`
-	LastError        string `json:"last_error"`
-	UpdatedAt        int64  `json:"updated_at"`
 	OvernightEnabled int64  `json:"overnight_enabled"`
-	Account          string `json:"account"`
-	PasswordMd5      string `json:"password_md5"`
+	UpdatedAt        int64  `json:"updated_at"`
 }
 
 type InvestmentFutuBar struct {

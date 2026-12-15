@@ -420,7 +420,7 @@ $marker for container $container. Contains a password; keep it private.
 # Database. Native processes reach PostgreSQL on 127.0.0.1; inside Compose the host is \`postgres\`.
 WORKBENCH_DB_DRIVER=postgres
 WORKBENCH_DATABASE_URL=postgresql://$db_user:$password@127.0.0.1:$port/$db_name?sslmode=disable
-# Local runtime files (OpenD, chart cache) for this workspace.
+# Local runtime files (chart cache) for this workspace.
 WORKBENCH_DATA=$data_path
 
 # Go backend and Vite.

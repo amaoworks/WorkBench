@@ -107,8 +107,7 @@ export function mergeQuoteValues(schwab = {}, futu, { equity = false, overnightE
             rtc: quote.rtc ?? null, rch: quote.rch ?? null, rchp: quote.rchp ?? null, rtc_time: quote.rtc_time ?? null,
             ntc: night ?? null, nch: night === undefined ? null : quoteNumber(futu?.ch) ?? null,
             nchp: night === undefined ? null : quoteNumber(futu?.chp) ?? null,
-            // OpenD's overnight quote currently has no trade timestamp.
-            ntc_time: null, cs: session,
+            ntc_time: night === undefined || quoteNumber(futu?.time) === undefined ? null : futu.time / 1000, cs: session,
         });
         if (night !== undefined) {
             // Show the overnight trade as the main price; its change is relative

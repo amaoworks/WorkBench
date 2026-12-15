@@ -102,6 +102,7 @@ func assertMultiUserAdministrationAndPersonalSettings(t *testing.T, a *App) {
 		{"POST", "/api/auth/signing-key/rotate", `{}`},
 		{"GET", "/api/settings/telegram", ""},
 		{"PUT", "/api/modules/investment/futu", `{}`},
+		{"POST", "/api/modules/investment/futu/test", `{}`},
 		{"POST", "/api/modules/investment/futu/disconnect", `{}`},
 		{"PUT", "/api/modules/investment/overnight", `{"enabled":false}`},
 		{"PUT", "/api/modules/investment/schwab", `{}`},

@@ -53,8 +53,8 @@ function PersonalSettings() {
       <SettingsSection id="modules" title="业务"><ModulesPanel /></SettingsSection>
       <SettingsSection id="notifications" title="通知推送"><TelegramRecipientPanel /></SettingsSection>
       <SettingsSection id="security" title="账户安全">
-        <PasswordForm mode={auth.mode} />
-        {auth.mode === "password" && <DeviceSessionsPanel />}
+        {auth.mode !== "oidc" && <PasswordForm mode={auth.mode} />}
+        {auth.mode !== "local" && <DeviceSessionsPanel />}
       </SettingsSection>
     </SettingsLayout>
   );

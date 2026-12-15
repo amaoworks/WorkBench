@@ -9,36 +9,47 @@ import (
 	"context"
 )
 
+const deleteFutuBarRange = `-- name: DeleteFutuBarRange :exec
+DELETE FROM investment_futu_bars
+WHERE symbol = ? AND resolution = ? AND time_ms >= ? AND time_ms < ?
+`
+
+type DeleteFutuBarRangeParams struct {
+	Symbol     string `json:"symbol"`
+	Resolution string `json:"resolution"`
+	TimeMs     int64  `json:"time_ms"`
+	TimeMs_2   int64  `json:"time_ms_2"`
+}
+
+func (q *Queries) DeleteFutuBarRange(ctx context.Context, arg DeleteFutuBarRangeParams) error {
+	_, err := q.db.ExecContext(ctx, deleteFutuBarRange,
+		arg.Symbol,
+		arg.Resolution,
+		arg.TimeMs,
+		arg.TimeMs_2,
+	)
+	return err
+}
+
 const getFutu = `-- name: GetFutu :one
-SELECT host, port, enabled, overnight_enabled, allow_non_local, last_error, updated_at, account, password_md5
-FROM investment_futu WHERE id = 1
+SELECT app_key, enabled, overnight_enabled, updated_at FROM investment_futu WHERE id = 1
 `
 
 type GetFutuRow struct {
-	Host             string `json:"host"`
-	Port             int64  `json:"port"`
+	AppKey           string `json:"app_key"`
 	Enabled          int64  `json:"enabled"`
 	OvernightEnabled int64  `json:"overnight_enabled"`
-	AllowNonLocal    int64  `json:"allow_non_local"`
-	LastError        string `json:"last_error"`
 	UpdatedAt        int64  `json:"updated_at"`
-	Account          string `json:"account"`
-	PasswordMd5      string `json:"password_md5"`
 }
 
 func (q *Queries) GetFutu(ctx context.Context) (GetFutuRow, error) {
 	row := q.db.QueryRowContext(ctx, getFutu)
 	var i GetFutuRow
 	err := row.Scan(
-		&i.Host,
-		&i.Port,
+		&i.AppKey,
 		&i.Enabled,
 		&i.OvernightEnabled,
-		&i.AllowNonLocal,
-		&i.LastError,
 		&i.UpdatedAt,
-		&i.Account,
-		&i.PasswordMd5,
 	)
 	return i, err
 }
@@ -94,62 +105,29 @@ func (q *Queries) ListFutuBars(ctx context.Context, arg ListFutuBarsParams) ([]I
 	return items, nil
 }
 
-const oldestFutuBarTime = `-- name: OldestFutuBarTime :one
-SELECT time_ms FROM investment_futu_bars
-WHERE symbol = ? AND resolution = ?
-ORDER BY time_ms ASC LIMIT 1
-`
-
-type OldestFutuBarTimeParams struct {
-	Symbol     string `json:"symbol"`
-	Resolution string `json:"resolution"`
-}
-
-func (q *Queries) OldestFutuBarTime(ctx context.Context, arg OldestFutuBarTimeParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, oldestFutuBarTime, arg.Symbol, arg.Resolution)
-	var time_ms int64
-	err := row.Scan(&time_ms)
-	return time_ms, err
-}
-
 const upsertFutu = `-- name: UpsertFutu :exec
-INSERT INTO investment_futu(id, host, port, enabled, overnight_enabled, allow_non_local, last_error, updated_at, account, password_md5)
-VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO investment_futu(id, app_key, enabled, overnight_enabled, updated_at)
+VALUES (1, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
-    host = excluded.host,
-    port = excluded.port,
+    app_key = excluded.app_key,
     enabled = excluded.enabled,
     overnight_enabled = excluded.overnight_enabled,
-    allow_non_local = excluded.allow_non_local,
-    last_error = excluded.last_error,
-    updated_at = excluded.updated_at,
-    account = excluded.account,
-    password_md5 = excluded.password_md5
+    updated_at = excluded.updated_at
 `
 
 type UpsertFutuParams struct {
-	Host             string `json:"host"`
-	Port             int64  `json:"port"`
+	AppKey           string `json:"app_key"`
 	Enabled          int64  `json:"enabled"`
 	OvernightEnabled int64  `json:"overnight_enabled"`
-	AllowNonLocal    int64  `json:"allow_non_local"`
-	LastError        string `json:"last_error"`
 	UpdatedAt        int64  `json:"updated_at"`
-	Account          string `json:"account"`
-	PasswordMd5      string `json:"password_md5"`
 }
 
 func (q *Queries) UpsertFutu(ctx context.Context, arg UpsertFutuParams) error {
 	_, err := q.db.ExecContext(ctx, upsertFutu,
-		arg.Host,
-		arg.Port,
+		arg.AppKey,
 		arg.Enabled,
 		arg.OvernightEnabled,
-		arg.AllowNonLocal,
-		arg.LastError,
 		arg.UpdatedAt,
-		arg.Account,
-		arg.PasswordMd5,
 	)
 	return err
 }

@@ -17,11 +17,9 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
   data.db-shm                 SQLite 运行时文件
   data.db.lock                进程锁文件
   backups/                    SQLite 在线一致性备份
-  chart-library/              TradingView 图表库磁盘缓存
-  futu-opend/                 OpenD 运行目录
 ```
 
-二进制和 Docker 使用相同的本地工作空间目录。SQLite 在其中保存数据库、运行文件和备份；PostgreSQL 数据保存在外部数据库，本地目录仍保存图表缓存、OpenD 运行内容等文件。Compose 将整个 `/data` 持久化到命名卷，容器使用 UID/GID `65532:65532`。目录挂载、迁移和权限步骤见[部署与发布](deployment.md)。升级会执行所选方言的迁移，回退旧版本时可能需要一并恢复升级前备份。
+二进制和 Docker 使用相同的本地工作空间目录。SQLite 在其中保存数据库、运行文件和备份；PostgreSQL 数据保存在外部数据库，本地目录仍保存图表缓存等文件。Compose 将整个 `/data` 持久化到命名卷，容器使用 UID/GID `65532:65532`。目录挂载、迁移和权限步骤见[部署与发布](deployment.md)。升级会执行所选方言的迁移，回退旧版本时可能需要一并恢复升级前备份。
 
 业务表隔离由代码组织、契约和审查保证，共享连接不提供数据库级模块权限沙箱。
 
@@ -52,14 +50,14 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 | Todo / Wallos | `todo_wallos_occurrences` | 外部来源、订阅 ID、付款日期与待办映射 |
 | Investment | `investment_schwab_app`、`investment_schwab_connections` | 平台 App Key/Secret、回调及配置版本；各用户独立的令牌、streamer 缓存、OAuth state 与授权状态 |
 | Investment | `investment_trade_audit` | 按用户与账户记录交易代理操作及结果 |
-| Investment | `investment_futu` | 富途账号、登录密码 MD5 摘要、富途与夜盘开关和最近错误；历史地址及许可字段不再控制连接，连接由部署配置管理 |
-| Investment | `investment_futu_bars` | 夜盘 K 线本地缓存（避免重复消耗富途历史额度） |
+| Investment | `investment_futu` | 富途 AppKey、富途与夜盘开关、配置更新时间 |
+| Investment | `investment_futu_bars` | 按标的、时段和周期保存的富途行情缓存 |
 | Investment | `investment_price_rules` | 标的、阈值、启停、规则版本及最近有效报价/错误 |
 | Investment | `investment_price_triggers` | `(rule_id, trading_date)` 唯一的触发快照、站内通知 ID；删除规则后保留 |
 | Investment | `investment_price_monitor` | 最近后台检查时间、状态和错误 |
 | Investment | `investment_watchlists` | 自选列表、分组和顺序、当前列表，以及防止迟到请求和旧窗口覆盖的编辑版本/会话/序号 |
 | Investment | `investment_networth_snapshots`、`investment_networth_account_scopes` | 账户每日净值快照；当前授权可见的账户范围及可读账户名 |
-| Investment | `investment_preferences` | 图表选择、TradingView 用户设置、当前交易账户、页面视图及旧版布局快照；各项独立的编辑版本/会话/序号，终端不再读写布局快照 |
+| Investment | `investment_preferences` | 图表选择、指标、画线、当前交易账户及旧版布局快照。各项独立保存编辑版本、会话和序号 |
 | News | `news_sources`、`news_origins` | 订阅源配置、条件请求与退避状态、条目身份和出处 |
 | News | `news_articles`、`news_rules` | 文章、阅读状态、匹配规则、翻译摘要及缓存 |
 | News | `news_settings`、`news_digests`、`news_ai_usage` | 处理与简报配置、简报快照和通知 ID、每日调用额度 |
