@@ -58,7 +58,7 @@ func (h *HTTPHandler) MarkRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTPHandler) MarkAllRead(w http.ResponseWriter, r *http.Request) {
-	if err := h.service.MarkAllRead(r.Context(), time.Now().UTC()); err != nil {
+	if err := h.service.markAllRead(r.Context(), time.Now().UTC(), contracts.ModuleID(r.URL.Query().Get("source"))); err != nil {
 		httpapi.Error(w, http.StatusInternalServerError, "notification_update_failed", "could not update notifications")
 		return
 	}

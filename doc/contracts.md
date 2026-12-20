@@ -109,7 +109,7 @@ JSON 错误使用 `code`、`message`，并可含 `details`、`requestId`，定�
 | GET | `/api/notifications` | 支持 source、unread、limit、cursor 的列表 |
 | GET | `/api/notifications/unread-count`、`/api/notifications/stream` | 未读数（可按 source 过滤）、SSE |
 | PUT | `/api/notifications/read`、`/api/notifications/archive` | 提交 `{ ids }` |
-| PUT | `/api/notifications/read-all` | 标记当前已有通知为已读 |
+| PUT | `/api/notifications/read-all` | 标记本人未过期的通知为已读，可用 `source` 限定来源。未读列表和计数排除过期项，全部列表保留历史 |
 | POST / PUT / DELETE | `/api/mobile/push-token` | 注册、更新、删除当前设备的 APNs/FCM token；成功返回 204 |
 | GET | `/api/ai/status` | AI 是否可用、可选 `models` 与 `defaultModel`，不含端点或密钥 |
 | POST | `/api/chat`、`/api/chat/stream` | 对话、流式对话 |

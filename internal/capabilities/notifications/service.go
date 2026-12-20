@@ -196,6 +196,7 @@ func (s *Service) List(ctx context.Context, query contracts.NotificationQuery) (
 		CursorCreatedAt: position.CreatedAt,
 		CursorID:        position.ID,
 		UnreadOnly:      boolInt64(query.UnreadOnly),
+		ExpiresAt:       sql.NullInt64{Int64: s.now().UTC().UnixMilli(), Valid: true},
 		SourceModule:    string(query.SourceModule),
 		PageSize:        int64(query.Limit + 1),
 	})
@@ -264,6 +265,10 @@ func (s *Service) updateMany(ctx context.Context, ids []string, column, topic st
 }
 
 func (s *Service) MarkAllRead(ctx context.Context, before time.Time) error {
+	return s.markAllRead(ctx, before, "")
+}
+
+func (s *Service) markAllRead(ctx context.Context, before time.Time, source contracts.ModuleID) error {
 	userID, err := contracts.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -276,10 +281,11 @@ func (s *Service) MarkAllRead(ctx context.Context, before time.Time) error {
 	now := s.now().UTC().UnixMilli()
 	if err := dbsqlc.New(tx).MarkAllNotificationsRead(ctx, dbsqlc.MarkAllNotificationsReadParams{
 		RecipientID: userID, ReadAt: sql.NullInt64{Int64: now, Valid: true}, CreatedAt: before.UTC().UnixMilli(),
+		SourceModule: string(source), ExpiresAt: sql.NullInt64{Int64: now, Valid: true},
 	}); err != nil {
 		return err
 	}
-	payload, _ := json.Marshal(map[string]int64{"before": before.UTC().UnixMilli()})
+	payload, _ := json.Marshal(map[string]any{"before": before.UTC().UnixMilli(), "source": source})
 	if _, err := s.events.PublishTx(ctx, tx, contracts.NewEvent{
 		UserID: userID, Topic: "core.notification.updated", SchemaVersion: 1, SourceModule: "core", Payload: payload,
 	}); err != nil {

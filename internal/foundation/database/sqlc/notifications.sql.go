@@ -257,19 +257,20 @@ FROM notifications
 WHERE recipient_id = ?1 AND archived_at IS NULL
   AND (created_at < ?2
        OR (created_at = ?2 AND id < ?3))
-  AND (?4 = 0 OR read_at IS NULL)
-  AND (?5 = '' OR source_module = ?5)
+  AND (?4 = 0 OR (read_at IS NULL AND (expires_at IS NULL OR expires_at > ?5)))
+  AND (?6 = '' OR source_module = ?6)
 ORDER BY created_at DESC, id DESC
-LIMIT ?6
+LIMIT ?7
 `
 
 type ListNotificationsParams struct {
-	RecipientID     string      `json:"recipient_id"`
-	CursorCreatedAt int64       `json:"cursor_created_at"`
-	CursorID        string      `json:"cursor_id"`
-	UnreadOnly      interface{} `json:"unread_only"`
-	SourceModule    interface{} `json:"source_module"`
-	PageSize        int64       `json:"page_size"`
+	RecipientID     string        `json:"recipient_id"`
+	CursorCreatedAt int64         `json:"cursor_created_at"`
+	CursorID        string        `json:"cursor_id"`
+	UnreadOnly      interface{}   `json:"unread_only"`
+	ExpiresAt       sql.NullInt64 `json:"expires_at"`
+	SourceModule    interface{}   `json:"source_module"`
+	PageSize        int64         `json:"page_size"`
 }
 
 type ListNotificationsRow struct {
@@ -296,6 +297,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 		arg.CursorCreatedAt,
 		arg.CursorID,
 		arg.UnreadOnly,
+		arg.ExpiresAt,
 		arg.SourceModule,
 		arg.PageSize,
 	)
@@ -339,16 +341,26 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
 UPDATE notifications SET read_at = ?1
 WHERE recipient_id = ?2 AND read_at IS NULL AND archived_at IS NULL AND created_at <= ?3
+  AND (expires_at IS NULL OR expires_at > ?4)
+  AND (?5 = '' OR source_module = ?5)
 `
 
 type MarkAllNotificationsReadParams struct {
-	ReadAt      sql.NullInt64 `json:"read_at"`
-	RecipientID string        `json:"recipient_id"`
-	CreatedAt   int64         `json:"created_at"`
+	ReadAt       sql.NullInt64 `json:"read_at"`
+	RecipientID  string        `json:"recipient_id"`
+	CreatedAt    int64         `json:"created_at"`
+	ExpiresAt    sql.NullInt64 `json:"expires_at"`
+	SourceModule interface{}   `json:"source_module"`
 }
 
 func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotificationsReadParams) error {
-	_, err := q.db.ExecContext(ctx, markAllNotificationsRead, arg.ReadAt, arg.RecipientID, arg.CreatedAt)
+	_, err := q.db.ExecContext(ctx, markAllNotificationsRead,
+		arg.ReadAt,
+		arg.RecipientID,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.SourceModule,
+	)
 	return err
 }
 

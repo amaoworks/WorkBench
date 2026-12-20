@@ -748,7 +748,12 @@ paths:
   /api/notifications/read-all:
     put:
       tags: [Notifications]
-      summary: 全部标为已读
+      summary: 将范围内未过期通知标为已读
+      parameters:
+        - name: source
+          in: query
+          description: 限定通知来源，省略时包含所有来源
+          schema: { type: string }
       responses:
         '200':
           description: 已更新

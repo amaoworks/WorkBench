@@ -28,7 +28,9 @@ FROM notifications WHERE id = sqlc.arg(id) AND recipient_id = sqlc.arg(recipient
 
 -- name: MarkAllNotificationsRead :exec
 UPDATE notifications SET read_at = sqlc.arg(read_at)
-WHERE recipient_id = sqlc.arg(recipient_id) AND read_at IS NULL AND archived_at IS NULL AND created_at <= sqlc.arg(created_at);
+WHERE recipient_id = sqlc.arg(recipient_id) AND read_at IS NULL AND archived_at IS NULL AND created_at <= sqlc.arg(created_at)
+  AND (expires_at IS NULL OR expires_at > sqlc.arg(expires_at))
+  AND (sqlc.arg(source_module) = '' OR source_module = sqlc.arg(source_module));
 
 -- name: CountUnreadNotifications :one
 SELECT COUNT(*) FROM notifications
@@ -51,7 +53,7 @@ FROM notifications
 WHERE recipient_id = sqlc.arg(recipient_id) AND archived_at IS NULL
   AND (created_at < sqlc.arg(cursor_created_at)
        OR (created_at = sqlc.arg(cursor_created_at) AND id < sqlc.arg(cursor_id)))
-  AND (sqlc.arg(unread_only) = 0 OR read_at IS NULL)
+  AND (sqlc.arg(unread_only) = 0 OR (read_at IS NULL AND (expires_at IS NULL OR expires_at > sqlc.arg(expires_at))))
   AND (sqlc.arg(source_module) = '' OR source_module = sqlc.arg(source_module))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size);

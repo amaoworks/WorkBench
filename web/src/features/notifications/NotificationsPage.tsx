@@ -32,19 +32,21 @@ export default function NotificationsPage() {
       if (pageParam) query.set("cursor", pageParam);
       return notificationsPageSchema.parse(await api(`/api/notifications?${query}`));
     },
+    refetchInterval: unreadOnly ? 60_000 : false,
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["notifications"] });
   const onError = (error: Error) => toast.error(error.message);
-  // Shares the top-bar badge query; 「全部已读」 is only actionable while something is unread anywhere.
+  const scope = source ? `?source=${encodeURIComponent(source)}` : "";
   const unread = useQuery({
-    queryKey: ["notifications", "count"],
-    queryFn: () => apiValidated("/api/notifications/unread-count", unreadCountSchema),
+    refetchInterval: source ? 60_000 : false,
+    queryKey: source ? ["notifications", "count", source] : ["notifications", "count"],
+    queryFn: () => apiValidated("/api/notifications/unread-count" + scope, unreadCountSchema),
   });
   const unreadCount = unread.data?.count ?? items0Unread(notifications.data);
   const markAll = useMutation({
-    mutationFn: () => api("/api/notifications/read-all", { method: "PUT", body: "{}" }),
+    mutationFn: () => api("/api/notifications/read-all" + scope, { method: "PUT", body: "{}" }),
     onSuccess: refresh,
     onError,
   });
@@ -59,7 +61,7 @@ export default function NotificationsPage() {
     onError,
   });
   const sourceName = (id: string) => modules.data?.items.find((item) => item.id === id)?.name ?? PLATFORM_SOURCES[id] ?? id;
-  const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
+  const items = notifications.data?.pages.flatMap((page) => page.items).filter(item => !unreadOnly || isUnread(item)) ?? [];
   const sources = [
     ...new Set([
       ...(modules.data?.items.map((item) => item.id) ?? []),
@@ -126,7 +128,7 @@ export default function NotificationsPage() {
           onClick={() => markAll.mutate()}
         >
           <CheckCheck size={15} />
-          全部已读
+          {source ? "本来源已读" : "全部已读"}
         </Button>
       </div>
       {notifications.isLoading && (
@@ -186,9 +188,13 @@ export default function NotificationsPage() {
   );
 }
 
+function isUnread(item: Notification) {
+  return !item.readAt && (!item.expiresAt || Date.parse(item.expiresAt) > Date.now());
+}
+
 function NotificationRow({ item, source, onRead, onArchive }: { item: Notification; source: string; onRead: () => void; onArchive: () => void }) {
   return (
-    <div className={cn("notification-row flex gap-3 px-5 py-4", !item.readAt && "notification-unread")}>
+    <div className={cn("notification-row flex gap-3 px-5 py-4", isUnread(item) && "notification-unread")}>
       <div className={cn("icon-tile mt-0.5", severityClass[item.severity])}>
         <Bell size={17} />
       </div>
@@ -196,7 +202,7 @@ function NotificationRow({ item, source, onRead, onArchive }: { item: Notificati
         <div className="notification-heading">
           <div>
             <p className="font-medium break-words">
-              {!item.readAt && <span className="unread-dot" aria-label="未读" />}
+              {isUnread(item) && <span className="unread-dot" aria-label="未读" />}
               {item.title}
             </p>
             <p className="mt-1 text-sm text-[var(--muted)] break-words">{item.content}</p>
@@ -208,11 +214,11 @@ function NotificationRow({ item, source, onRead, onArchive }: { item: Notificati
         </div>
         <div className="notification-actions mt-3 flex flex-wrap gap-2">
           {item.actionRoute && (
-            <ButtonLink to={item.actionRoute} onClick={onRead} variant="ghost" size="sm">
+            <ButtonLink to={item.actionRoute} onClick={isUnread(item) ? onRead : undefined} variant="ghost" size="sm">
               {item.actionLabel ?? "查看"}
             </ButtonLink>
           )}
-          {!item.readAt && (
+          {isUnread(item) && (
             <Button onClick={onRead} variant="ghost" size="sm">
               标为已读
             </Button>
@@ -231,5 +237,5 @@ const severityClass = { info: "status-info", success: "status-success", warning:
 
 /** Fallback before the unread-count query answers: unread rows among what is loaded. */
 function items0Unread(data: InfiniteData<{ items: Notification[] }> | undefined) {
-  return data?.pages.reduce((sum, page) => sum + page.items.filter((item) => !item.readAt).length, 0) ?? 0;
+  return data?.pages.reduce((sum, page) => sum + page.items.filter(isUnread).length, 0) ?? 0;
 }

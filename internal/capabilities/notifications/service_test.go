@@ -209,3 +209,44 @@ func TestListAndUnreadCountFilterBySource(t *testing.T) {
 		t.Fatalf("UnreadCountBySource(news) = %d, %v", count, err)
 	}
 }
+
+func TestUnreadScopeAndExpiration(t *testing.T) {
+	s, _ := openService(t)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	s.now = func() time.Time { return now }
+	expires := now.Add(24 * time.Hour)
+	ctx := testContext()
+	for _, n := range []contracts.NewNotification{
+		{SourceModule: "news", IdempotencyKey: "digest", ExpiresAt: &expires},
+		{SourceModule: "news", IdempotencyKey: "article"},
+		{SourceModule: "todo", IdempotencyKey: "task"},
+	} {
+		n.Severity, n.Title = contracts.NotificationInfo, n.IdempotencyKey
+		if _, err := s.Create(ctx, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now = expires
+	if err := s.markAllRead(ctx, now, "todo"); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.List(ctx, contracts.NotificationQuery{UnreadOnly: true})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Title != "article" {
+		t.Fatalf("unread: %+v %v", page, err)
+	}
+	if n, err := s.UnreadCount(ctx); err != nil || n != 1 {
+		t.Fatalf("count: %d %v", n, err)
+	}
+	if err := s.MarkAllRead(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	history, err := s.List(ctx, contracts.NotificationQuery{})
+	if err != nil || len(history.Items) != 3 {
+		t.Fatalf("history: %+v %v", history, err)
+	}
+	for _, n := range history.Items {
+		if (n.ReadAt == nil) != (n.Title == "digest") {
+			t.Fatalf("unexpected read state: %+v", n)
+		}
+	}
+}
