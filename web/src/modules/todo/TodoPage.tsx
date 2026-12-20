@@ -48,6 +48,7 @@ const GROUPS: { id: GroupId; title: string }[] = [
   { id: "done", title: "已完成" },
 ];
 
+const categoryInput = (value: string) => Array.from(value).slice(0, 40).join("");
 const utf8 = new TextEncoder();
 function contentErrors(draft: TaskDraft) {
   const title = utf8.encode(draft.title.trim()).length > 300 ? "标题不能超过 300 字节" : undefined;
@@ -283,8 +284,7 @@ export default function TodoPage() {
             <input
               aria-label="按分类筛选"
               value={categoryDraft}
-              onChange={(event) => setCategoryDraft(event.target.value)}
-              maxLength={40}
+              onChange={(event) => setCategoryDraft(categoryInput(event.target.value))}
               placeholder="分类"
               className="ui-input todo-filter-category"
             />
@@ -331,8 +331,7 @@ export default function TodoPage() {
             <input
               aria-label="分类"
               value={newTask.category}
-              onChange={(event) => changeNewTask("category", event.target.value)}
-              maxLength={40}
+              onChange={(event) => changeNewTask("category", categoryInput(event.target.value))}
               placeholder="分类"
               className="ui-input composer-category"
             />
@@ -625,7 +624,7 @@ function EditTaskDialog({
                   <Select value={draft.priority} onValueChange={(value) => changeDraft("priority", value as TaskPriority)} options={PRIORITIES} />
                 </Field>
                 <Field label="分类">
-                  <input className="ui-input" value={draft.category} onChange={(event) => changeDraft("category", event.target.value)} maxLength={40} />
+                  <input className="ui-input" value={draft.category} onChange={(event) => changeDraft("category", categoryInput(event.target.value))} />
                 </Field>
               </div>
               {conflicts.map((field) => (

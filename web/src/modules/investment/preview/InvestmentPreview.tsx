@@ -430,6 +430,13 @@ export function InvestmentPreview() {
   const feed = market?.feed ?? null;
 
   const trading = useTrading(canTrade);
+  const [draftAccount, setDraftAccount] = useState<string>();
+  if (draftAccount !== trading.state?.account) {
+    setDraftAccount(trading.state?.account);
+    setOrderSeed(undefined);
+    setCancelTarget(undefined);
+    setTradingNotice(undefined);
+  }
   const activeQuotes = usePreviewQuotes(feed, enabled ? [symbol] : []);
   const currentQuote = activeQuotes.items?.get(symbol);
 

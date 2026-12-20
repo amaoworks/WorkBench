@@ -4,7 +4,7 @@ export const taskSchema = z.object({
   id: z.string(), title: z.string(), description: z.string(),
   dueAt: z.string().optional(), completedAt: z.string().optional(),
   priority: z.enum(["none", "low", "medium", "high"]).default("none"),
-  category: z.string().max(40).optional(),
+  category: z.string().refine(value => Array.from(value).length <= 40).optional(),
   createdAt: z.string(), updatedAt: z.string(), revision: z.number().int().positive()
 });
 export type Task = z.infer<typeof taskSchema>;

@@ -593,6 +593,7 @@ async function checkTrading(page, context, origin, terminal, state) {
   await button(page, '展开交易面板').click();
   await panel.getByRole('button', { name: /当前订单/ }).click();
   await button(panel, '改单 41').click();
+  await page.getByText('修改 AAPL #41', { exact: true }).waitFor();
   const duration = ticket.getByRole('combobox', { name: '有效期' });
   assert.match(await duration.innerText(), /GTC/);
   assert(await duration.isDisabled());
@@ -614,6 +615,7 @@ async function checkTrading(page, context, origin, terminal, state) {
 
   const other = panel.getByRole('button', { name: '改单 42' });
   await other.click();
+  await page.getByText('修改 AAPL #42', { exact: true }).waitFor();
   await review.click();
   fixture.orders.get('42').price = 115;
   await confirm.click();
@@ -649,7 +651,12 @@ async function checkTrading(page, context, origin, terminal, state) {
   await pause(400);
   assert.equal(fixture.writes.length, 4);
 
+  await panel.getByRole('button', { name: /当前订单/ }).click();
+  await button(panel, '改单 50').click();
+  await page.getByText('修改 AAPL #50', { exact: true }).waitFor();
   await choose(page, '交易账户', /2222/);
+  await page.getByText('修改 AAPL #50', { exact: true }).waitFor({ state: 'hidden' });
+  assert.equal(await confirm.count(), 0);
   await panel.getByRole('button', { name: /^持仓/ }).click();
   await panel.getByText('暂无持仓', { exact: true }).waitFor();
   await waitSaved(context, origin, preferences + '?name=account', body => body.entries.account?.value === 'hash-b');

@@ -143,7 +143,7 @@ func normalizeTaskMetadata(priority, category string) (string, string, error) {
 	}
 	category = strings.TrimSpace(category)
 	if utf8.RuneCountInString(category) > 40 {
-		return "", "", errors.New("category exceeds 40 characters")
+		return "", "", errors.New("分类不能超过 40 个字符")
 	}
 	return priority, category, nil
 }
