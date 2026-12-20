@@ -1,0 +1,14 @@
+Workbench bundled fonts, charts and icons
+
+Outfit · SIL Open Font License 1.1
+Copyright 2021 The Outfit Project Authors
+https://github.com/Outfitio/Outfit-Fonts
+/OFL.txt
+
+TradingView Lightweight Charts™ · Apache License 2.0
+https://www.tradingview.com/lightweight-charts/
+/lightweight-charts.LICENSE.txt
+
+Lucide Aperture · ISC and MIT licenses
+https://lucide.dev/icons/aperture
+/favicon.LICENSE.txt
