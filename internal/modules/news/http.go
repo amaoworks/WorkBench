@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"workbench/internal/contracts"
 	"workbench/internal/foundation/httpapi"
@@ -215,6 +216,7 @@ func pageParams(r *http.Request, def int) (pageCursor, int, error) {
 }
 
 type articleListParams struct {
+	Compact                  bool
 	Search, SourceID, Topic  string
 	Unread, Starred, Matched bool
 	Cursor                   string
@@ -242,7 +244,7 @@ func (m *Module) articles(ctx context.Context, params articleListParams) (articl
 	if len(search) > 500 {
 		return articleListPage{}, errors.New("搜索词过长")
 	}
-	rows, err := m.q.ListArticlesPage(ctx, newssqlc.ListArticlesPageParams{UserID: contracts.UserID(ctx), Search: search, Pattern: escapedPattern(search), SourceID: params.SourceID, Topic: params.Topic,
+	rows, err := m.q.ListArticlesPage(ctx, newssqlc.ListArticlesPageParams{Compact: bit(params.Compact), UserID: contracts.UserID(ctx), Search: search, Pattern: escapedPattern(search), SourceID: params.SourceID, Topic: params.Topic,
 		Unread: bit(params.Unread), Starred: bit(params.Starred), Matched: bit(params.Matched),
 		CursorTime: cursor.Time, CursorID: cursor.ID, PageLimit: int64(params.Limit + 1),
 	})
@@ -256,13 +258,36 @@ func (m *Module) articles(ctx context.Context, params articleListParams) (articl
 		out.NextCursor = encodeCursor(last.PublishedAt, last.ID)
 	}
 	for _, row := range rows {
-		article, err := m.articleDTO(ctx, row)
+		out.Items = append(out.Items, articleFields(newssqlc.NewsArticle(row)))
+	}
+	if !params.Compact && len(rows) > 0 {
+		ids := make([]string, len(rows))
+		index := make(map[string]int, len(rows))
+		for i, row := range rows {
+			ids[i], index[row.ID] = row.ID, i
+		}
+		origins, err := m.q.ListArticleOrigins(ctx, newssqlc.ListArticleOriginsParams{UserID: contracts.UserID(ctx), Ids: ids})
 		if err != nil {
 			return articleListPage{}, err
 		}
-		out.Items = append(out.Items, article)
+		for _, o := range origins {
+			item := &out.Items[index[o.ArticleID]]
+			item.Origins = append(item.Origins, Origin{SourceID: o.SourceID, SourceName: o.SourceName, URL: o.Url})
+		}
 	}
 	return out, nil
+}
+
+type articleSummary struct {
+	ID              string    `json:"id"`
+	Title           string    `json:"title"`
+	SourceName      string    `json:"sourceName"`
+	Topic           string    `json:"topic"`
+	PublishedAt     time.Time `json:"publishedAt"`
+	Read            bool      `json:"read"`
+	Starred         bool      `json:"starred"`
+	Matched         bool      `json:"matched"`
+	TranslatedTitle string    `json:"translatedTitle"`
 }
 
 func (m *Module) listArticlesHTTP(w http.ResponseWriter, r *http.Request) {
@@ -276,8 +301,10 @@ func (m *Module) listArticlesHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	compact := query.Get("view") == "compact"
 	out, e := m.articles(r.Context(), articleListParams{
-		Search: query.Get("q"), SourceID: query.Get("sourceId"), Topic: query.Get("topic"),
+		Compact: compact,
+		Search:  query.Get("q"), SourceID: query.Get("sourceId"), Topic: query.Get("topic"),
 		Unread: query.Get("unread") == "true", Starred: query.Get("starred") == "true", Matched: query.Get("matched") == "true",
 		Cursor: query.Get("cursor"), Limit: limit,
 	})
@@ -285,8 +312,38 @@ func (m *Module) listArticlesHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, e)
 		return
 	}
+	if compact {
+		items := make([]articleSummary, 0, len(out.Items))
+		for _, a := range out.Items {
+			items = append(items, articleSummary{
+				ID: a.ID, Title: a.Title, TranslatedTitle: a.TranslatedTitle,
+				SourceName: a.SourceName, Topic: a.Topic, PublishedAt: a.PublishedAt,
+				Read: a.Read, Starred: a.Starred, Matched: a.Matched,
+			})
+		}
+		httpapi.Write(w, 200, struct {
+			Items      []articleSummary `json:"items"`
+			NextCursor string           `json:"nextCursor,omitempty"`
+		}{items, out.NextCursor})
+		return
+	}
 	httpapi.Write(w, 200, out)
 }
+
+func (m *Module) listTopicsHTTP(w http.ResponseWriter, r *http.Request) {
+	userID, err := contracts.RequireUserID(r.Context())
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	topics, err := m.q.ListTopics(r.Context(), userID)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	httpapi.Write(w, 200, map[string][]string{"items": topics})
+}
+
 func (m *Module) listDigestsHTTP(w http.ResponseWriter, r *http.Request) {
 	c, n, e := pageParams(r, 20)
 	if e != nil {

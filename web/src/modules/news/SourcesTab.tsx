@@ -14,6 +14,7 @@ import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
 import { cn } from "../../shared/cn";
 import { formatDateTime } from "../../shared/format";
 import { NewsDialog } from "./NewsDialog";
+import { OpmlActions } from "./OpmlActions";
 import { deleteSource, refreshAllSources, refreshSource, saveSource, useRefreshNews, useSources } from "./queries";
 import type { Source, SourceInput } from "./schema";
 
@@ -96,6 +97,7 @@ export default function SourcesTab({
       <div className="toolbar news-toolbar">
         {nav}
         <div className="news-toolbar-actions">
+          {sources.data && <OpmlActions sources={items} />}
           <Button size="sm" variant="secondary" disabled={allRefresh.isPending || items.length === 0} onClick={() => allRefresh.mutate()}>
             <RefreshCw size={15} />
             {allRefresh.isPending ? "刷新中…" : "全部刷新"}

@@ -57,6 +57,15 @@ export const articleSchema = z.object({
 export type Article = z.infer<typeof articleSchema>;
 export const articlesResponseSchema = z.object({ items: z.array(articleSchema), nextCursor: z.string().optional() });
 
+export const articleSummarySchema = articleSchema.pick({
+  id: true, title: true, translatedTitle: true, sourceName: true, topic: true,
+  publishedAt: true, read: true, starred: true, matched: true,
+});
+export const compactArticlesSchema = articlesResponseSchema.extend({ items: z.array(articleSummarySchema) });
+export const topicsSchema = z.object({ items: z.array(z.string()) });
+export type ArticleSummary = z.infer<typeof articleSummarySchema>;
+export type CompactArticles = z.infer<typeof compactArticlesSchema>;
+
 export const settingsSchema = z.object({
   autoAI: z.boolean(),
   targetLanguage: z.string(),

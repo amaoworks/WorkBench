@@ -7,6 +7,7 @@ package newssqlc
 
 import (
 	"context"
+	"strings"
 )
 
 const countSources = `-- name: CountSources :one
@@ -612,22 +613,86 @@ func (q *Queries) ListAllArticles(ctx context.Context, userID string) ([]NewsArt
 	return items, nil
 }
 
+const listArticleOrigins = `-- name: ListArticleOrigins :many
+SELECT DISTINCT article_id, source_id, source_name, url FROM news_origins
+WHERE user_id=?1 AND article_id IN (/*SLICE:ids*/?)
+ORDER BY article_id, source_name, source_id, url
+`
+
+type ListArticleOriginsParams struct {
+	UserID string   `json:"user_id"`
+	Ids    []string `json:"ids"`
+}
+
+type ListArticleOriginsRow struct {
+	ArticleID  string `json:"article_id"`
+	SourceID   string `json:"source_id"`
+	SourceName string `json:"source_name"`
+	Url        string `json:"url"`
+}
+
+func (q *Queries) ListArticleOrigins(ctx context.Context, arg ListArticleOriginsParams) ([]ListArticleOriginsRow, error) {
+	query := listArticleOrigins
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.UserID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListArticleOriginsRow{}
+	for rows.Next() {
+		var i ListArticleOriginsRow
+		if err := rows.Scan(
+			&i.ArticleID,
+			&i.SourceID,
+			&i.SourceName,
+			&i.Url,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listArticlesPage = `-- name: ListArticlesPage :many
-SELECT user_id, id, title, url, source_name, content, language, topic, matched, is_read, starred, published_at, created_at, translated_title, translated_content, summary, ai_status, ai_error, ai_cache_key, ai_attempted_at FROM news_articles a
-WHERE a.user_id=?1
-AND (CAST(?2 AS TEXT)='' OR (LOWER(a.title) LIKE CAST(?3 AS TEXT) ESCAPE '\')
- OR (LOWER(a.content) LIKE CAST(?3 AS TEXT) ESCAPE '\')
- OR (LOWER(a.translated_title) LIKE CAST(?3 AS TEXT) ESCAPE '\'))
-AND (CAST(?4 AS TEXT)='' OR EXISTS(SELECT 1 FROM news_origins o WHERE o.user_id=a.user_id AND o.article_id=a.id AND o.source_id=?4))
-AND (CAST(?5 AS TEXT)='' OR a.topic=?5)
-AND (CAST(?6 AS BIGINT)=0 OR a.is_read=0)
-AND (CAST(?7 AS BIGINT)=0 OR a.starred=1)
-AND (CAST(?8 AS BIGINT)=0 OR a.matched=1)
-AND (a.published_at < CAST(?9 AS BIGINT) OR (a.published_at=CAST(?9 AS BIGINT) AND a.id < CAST(?10 AS TEXT)))
-ORDER BY a.published_at DESC,a.id DESC LIMIT ?11
+SELECT a.user_id, a.id, a.title, a.url, a.source_name,
+ CAST(CASE WHEN CAST(?1 AS BIGINT)=0 THEN a.content ELSE '' END AS TEXT) AS content,
+ a.language, a.topic, a.matched, a.is_read, a.starred, a.published_at, a.created_at, a.translated_title,
+ CAST(CASE WHEN CAST(?1 AS BIGINT)=0 THEN a.translated_content ELSE '' END AS TEXT) AS translated_content,
+ CAST(CASE WHEN CAST(?1 AS BIGINT)=0 THEN a.summary ELSE '' END AS TEXT) AS summary,
+ a.ai_status, a.ai_error, a.ai_cache_key, a.ai_attempted_at
+FROM news_articles a
+WHERE a.user_id=?2
+AND (CAST(?3 AS TEXT)='' OR (LOWER(a.title) LIKE CAST(?4 AS TEXT) ESCAPE '\')
+ OR (LOWER(a.content) LIKE CAST(?4 AS TEXT) ESCAPE '\')
+ OR (LOWER(a.translated_title) LIKE CAST(?4 AS TEXT) ESCAPE '\'))
+AND (CAST(?5 AS TEXT)='' OR EXISTS(SELECT 1 FROM news_origins o WHERE o.user_id=a.user_id AND o.article_id=a.id AND o.source_id=?5))
+AND (CAST(?6 AS TEXT)='' OR a.topic=?6)
+AND (CAST(?7 AS BIGINT)=0 OR a.is_read=0)
+AND (CAST(?8 AS BIGINT)=0 OR a.starred=1)
+AND (CAST(?9 AS BIGINT)=0 OR a.matched=1)
+AND (a.published_at < CAST(?10 AS BIGINT) OR (a.published_at=CAST(?10 AS BIGINT) AND a.id < CAST(?11 AS TEXT)))
+ORDER BY a.published_at DESC,a.id DESC LIMIT ?12
 `
 
 type ListArticlesPageParams struct {
+	Compact    int64  `json:"compact"`
 	UserID     string `json:"user_id"`
 	Search     string `json:"search"`
 	Pattern    string `json:"pattern"`
@@ -641,8 +706,32 @@ type ListArticlesPageParams struct {
 	PageLimit  int64  `json:"page_limit"`
 }
 
-func (q *Queries) ListArticlesPage(ctx context.Context, arg ListArticlesPageParams) ([]NewsArticle, error) {
+type ListArticlesPageRow struct {
+	UserID            string `json:"user_id"`
+	ID                string `json:"id"`
+	Title             string `json:"title"`
+	Url               string `json:"url"`
+	SourceName        string `json:"source_name"`
+	Content           string `json:"content"`
+	Language          string `json:"language"`
+	Topic             string `json:"topic"`
+	Matched           int64  `json:"matched"`
+	IsRead            int64  `json:"is_read"`
+	Starred           int64  `json:"starred"`
+	PublishedAt       int64  `json:"published_at"`
+	CreatedAt         int64  `json:"created_at"`
+	TranslatedTitle   string `json:"translated_title"`
+	TranslatedContent string `json:"translated_content"`
+	Summary           string `json:"summary"`
+	AiStatus          string `json:"ai_status"`
+	AiError           string `json:"ai_error"`
+	AiCacheKey        string `json:"ai_cache_key"`
+	AiAttemptedAt     int64  `json:"ai_attempted_at"`
+}
+
+func (q *Queries) ListArticlesPage(ctx context.Context, arg ListArticlesPageParams) ([]ListArticlesPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listArticlesPage,
+		arg.Compact,
 		arg.UserID,
 		arg.Search,
 		arg.Pattern,
@@ -659,9 +748,9 @@ func (q *Queries) ListArticlesPage(ctx context.Context, arg ListArticlesPagePara
 		return nil, err
 	}
 	defer rows.Close()
-	items := []NewsArticle{}
+	items := []ListArticlesPageRow{}
 	for rows.Next() {
-		var i NewsArticle
+		var i ListArticlesPageRow
 		if err := rows.Scan(
 			&i.UserID,
 			&i.ID,
@@ -857,6 +946,36 @@ func (q *Queries) ListSources(ctx context.Context, userID string) ([]NewsSource,
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTopics = `-- name: ListTopics :many
+SELECT topic FROM news_articles WHERE news_articles.user_id=?1 AND topic<>''
+UNION SELECT topic FROM news_rules WHERE news_rules.user_id=?1 AND topic<>''
+UNION SELECT topic FROM news_sources WHERE news_sources.user_id=?1 AND topic<>''
+ORDER BY topic
+`
+
+func (q *Queries) ListTopics(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTopics, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var topic string
+		if err := rows.Scan(&topic); err != nil {
+			return nil, err
+		}
+		items = append(items, topic)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

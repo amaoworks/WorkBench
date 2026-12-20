@@ -74,11 +74,28 @@ func newsRequest(router http.Handler, ctx context.Context, method, path, body st
 	return w
 }
 
+func TestTopicsIncludeHistoricalArticlesForCurrentUser(t *testing.T) {
+	m, db, _ := openModule(t)
+	for _, user := range []string{"alice", "bob"} {
+		if _, err := db.SQL().Exec("INSERT INTO news_articles(user_id,id,title,url,source_name,content,topic,published_at,created_at) VALUES(?, 'same', 'story', '', 'removed', 'body', ?, 1, 1)", user, user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := newsRequest(newsRouter(t, m), userContext("alice"), "GET", "topics", "")
+	if result.Code != 200 || strings.TrimSpace(result.Body.String()) != `{"items":["alice"]}` {
+		t.Fatalf("topics: %s", result.Body.String())
+	}
+}
+
 func TestPrivateNewsSourcesRulesArticlesAndSettings(t *testing.T) {
 	m, _, ai := openModule(t)
 	a, b := userContext("alice"), userContext("bob")
 	sa, aa := userIngest(t, m, a, "alice", "https://media.example/shared", "Alice private headline")
 	sb, ab := userIngest(t, m, b, "bob", "https://media.example/shared", "Bob private headline")
+	router := newsRouter(t, m)
+	if result := newsRequest(router, a, "GET", "articles?view=compact&q=private", ""); result.Code != 200 || !strings.Contains(result.Body.String(), aa.Title) || strings.Contains(result.Body.String(), ab.Title) || strings.Contains(result.Body.String(), `"content"`) || strings.Contains(result.Body.String(), `"origins"`) {
+		t.Fatalf("compact articles: %s", result.Body.String())
+	}
 	if aa.ID != ab.ID {
 		t.Fatal("fixture should exercise identical article identifiers across users")
 	}
@@ -135,7 +152,6 @@ func TestPrivateNewsSourcesRulesArticlesAndSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	router := newsRouter(t, m)
 	if w := newsRequest(router, a, "PATCH", "articles/"+aa.ID, `{"read":true,"starred":true}`); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}

@@ -70,8 +70,25 @@ UPDATE news_articles SET topic=sqlc.arg(topic),matched=sqlc.arg(matched) WHERE u
 UPDATE news_articles SET is_read=sqlc.arg(is_read) WHERE user_id=sqlc.arg(user_id) AND id=sqlc.arg(id);
 -- name: SetArticleStarred :exec
 UPDATE news_articles SET starred=sqlc.arg(starred) WHERE user_id=sqlc.arg(user_id) AND id=sqlc.arg(id);
+-- name: ListArticleOrigins :many
+SELECT DISTINCT article_id, source_id, source_name, url FROM news_origins
+WHERE user_id=sqlc.arg(user_id) AND article_id IN (sqlc.slice('ids'))
+ORDER BY article_id, source_name, source_id, url;
+
+-- name: ListTopics :many
+SELECT topic FROM news_articles WHERE news_articles.user_id=sqlc.arg(user_id) AND topic<>''
+UNION SELECT topic FROM news_rules WHERE news_rules.user_id=sqlc.arg(user_id) AND topic<>''
+UNION SELECT topic FROM news_sources WHERE news_sources.user_id=sqlc.arg(user_id) AND topic<>''
+ORDER BY topic;
+
 -- name: ListArticlesPage :many
-SELECT * FROM news_articles a
+SELECT a.user_id, a.id, a.title, a.url, a.source_name,
+ CAST(CASE WHEN CAST(sqlc.arg(compact) AS BIGINT)=0 THEN a.content ELSE '' END AS TEXT) AS content,
+ a.language, a.topic, a.matched, a.is_read, a.starred, a.published_at, a.created_at, a.translated_title,
+ CAST(CASE WHEN CAST(sqlc.arg(compact) AS BIGINT)=0 THEN a.translated_content ELSE '' END AS TEXT) AS translated_content,
+ CAST(CASE WHEN CAST(sqlc.arg(compact) AS BIGINT)=0 THEN a.summary ELSE '' END AS TEXT) AS summary,
+ a.ai_status, a.ai_error, a.ai_cache_key, a.ai_attempted_at
+FROM news_articles a
 WHERE a.user_id=sqlc.arg(user_id)
 AND (CAST(sqlc.arg(search) AS TEXT)='' OR (LOWER(a.title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\')
  OR (LOWER(a.content) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\')

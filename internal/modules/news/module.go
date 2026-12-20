@@ -98,6 +98,7 @@ func (m *Module) Register(r contracts.ModuleRegistrar) error {
 		{"GET", "sources", m.listSourcesHTTP}, {"POST", "sources", m.saveSourceHTTP}, {"PUT", "sources/{id}", m.saveSourceHTTP}, {"DELETE", "sources/{id}", m.deleteSourceHTTP},
 		{"POST", "sources/{id}/refresh", m.refreshSourceHTTP}, {"POST", "refresh", m.refreshHTTP},
 		{"GET", "rules", m.listRulesHTTP}, {"POST", "rules", m.saveRuleHTTP}, {"PUT", "rules/{id}", m.saveRuleHTTP}, {"DELETE", "rules/{id}", m.deleteRuleHTTP},
+		{"GET", "topics", m.listTopicsHTTP},
 		{"GET", "articles", m.listArticlesHTTP}, {"GET", "articles/{id}", m.articleHTTP}, {"PATCH", "articles/{id}", m.updateArticleHTTP}, {"POST", "articles/{id}/analyze", m.analyzeHTTP},
 		{"GET", "settings", m.settingsHTTP}, {"PUT", "settings", m.saveSettingsHTTP}, {"GET", "stats", m.statsHTTP}, {"GET", "brief", m.briefHTTP},
 		{"GET", "digests", m.listDigestsHTTP}, {"POST", "digests", m.createDigestHTTP}, {"POST", "digests/{id}/push", m.pushDigestHTTP},

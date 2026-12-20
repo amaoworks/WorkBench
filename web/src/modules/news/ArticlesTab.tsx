@@ -17,11 +17,12 @@ import {
   useArticles,
   useDigests,
   useRefreshNews,
-  useRules,
+  useSyncArticle,
+  useTopics,
   useSources,
   type ArticleFilters,
 } from "./queries";
-import type { Article } from "./schema";
+import type { ArticleSummary } from "./schema";
 import { cn } from "../../shared/cn";
 import { formatDateTime, formatRelative } from "../../shared/format";
 import { safeExternalURL } from "../../shared/url";
@@ -80,7 +81,8 @@ export default function ArticlesTab({
   const [expanded, setExpanded] = useState<string | null>(null);
   const articles = useArticles(filters);
   const sources = useSources();
-  const rules = useRules();
+  const topics = useTopics();
+  const syncArticle = useSyncArticle(filters);
   const filtered = filtersActive(filters);
   const items = articles.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -88,16 +90,7 @@ export default function ArticlesTab({
     { value: "", label: "全部订阅源" },
     ...(sources.data?.items.map((source) => ({ value: source.id, label: source.name })) ?? []),
   ];
-  const topicValues = [
-    ...new Set(
-      [
-        filters.topic,
-        ...(sources.data?.items.map((source) => source.topic) ?? []),
-        ...(rules.data?.items.map((rule) => rule.topic) ?? []),
-        ...items.map((article) => article.topic),
-      ].filter(Boolean),
-    ),
-  ];
+  const topicValues = [...new Set([filters.topic, ...(topics.data?.items ?? [])].filter(Boolean))];
   const topicOptions = [{ value: "", label: "全部话题" }, ...topicValues.map((topic) => ({ value: topic, label: topic }))];
 
   const refreshNews = useRefreshNews();
@@ -190,6 +183,7 @@ export default function ArticlesTab({
             )}
           </div>
         </div>
+        {topics.isError && <Notice tone="danger" title="话题读取失败">{topics.error.message}</Notice>}
         {articles.isPending && (
           <div className="space-y-2">
             <Skeleton className="h-16 rounded-xl" />
@@ -218,6 +212,7 @@ export default function ArticlesTab({
               <ArticleRow
                 key={article.id}
                 article={article}
+                syncArticle={syncArticle}
                 expanded={expanded === article.id}
                 onToggle={() => setExpanded((current) => (current === article.id ? null : article.id))}
               />
@@ -348,18 +343,20 @@ function FilterChip({ label, pressed, onChange }: { label: string; pressed: bool
   );
 }
 
-function ArticleRow({ article, expanded, onToggle }: { article: Article; expanded: boolean; onToggle: () => void }) {
+function ArticleRow({ article, expanded, onToggle, syncArticle }: {
+  article: ArticleSummary; expanded: boolean; onToggle: () => void; syncArticle: ReturnType<typeof useSyncArticle>;
+}) {
   const detail = useArticle(expanded ? article.id : null);
   const refresh = useRefreshNews();
   const update = useMutation({
     mutationFn: (patch: { read?: boolean; starred?: boolean }) => updateArticle(article.id, patch),
-    onSuccess: () => void refresh(),
+    onSuccess: syncArticle,
     onError: (error) => toast.error(error.message),
   });
   const analyze = useMutation({
     mutationFn: () => analyzeArticle(article.id),
-    onSuccess: () => {
-      void refresh();
+    onSuccess: async result => {
+      await syncArticle(result);
       toast.success("AI 分析已完成");
     },
     onError: (error) => {
@@ -367,9 +364,9 @@ function ArticleRow({ article, expanded, onToggle }: { article: Article; expande
       toast.error(error.message);
     },
   });
-  const shown = detail.data ?? article;
-  const externalURL = safeExternalURL(shown.url);
-  const hasAIContent = Boolean(shown.summary || shown.translatedContent);
+  const shown = detail.data;
+  const externalURL = shown && safeExternalURL(shown.url);
+  const hasAIContent = Boolean(shown?.summary || shown?.translatedContent);
 
   return (
     <article id={`article-${article.id}`} className={cn("news-row", !article.read && "is-unread", expanded && "is-open")}>
@@ -430,7 +427,7 @@ function ArticleRow({ article, expanded, onToggle }: { article: Article; expande
                 {detail.error.message}
               </Notice>
             )}
-            {!detail.isPending && (
+            {shown && (
               <>
                 {shown.summary && (
                   <section className="news-summary">

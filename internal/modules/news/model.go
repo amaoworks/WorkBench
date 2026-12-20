@@ -97,12 +97,16 @@ type Article struct {
 	Origins           []Origin  `json:"origins"`
 }
 
+func articleFields(v newssqlc.NewsArticle) Article {
+	return Article{ID: v.ID, Title: v.Title, URL: v.Url, SourceName: v.SourceName, Topic: v.Topic, Content: v.Content, Language: v.Language, PublishedAt: time.UnixMilli(v.PublishedAt).UTC(), CreatedAt: time.UnixMilli(v.CreatedAt).UTC(), Read: v.IsRead == 1, Starred: v.Starred == 1, Matched: v.Matched == 1, TranslatedTitle: v.TranslatedTitle, TranslatedContent: v.TranslatedContent, Summary: v.Summary, AIStatus: v.AiStatus, AIError: v.AiError, Origins: []Origin{}}
+}
+
 func (m *Module) articleDTO(ctx context.Context, v newssqlc.NewsArticle) (Article, error) {
 	if _, err := contracts.RequireUserID(ctx); err != nil {
 		return Article{}, err
 	}
 
-	a := Article{ID: v.ID, Title: v.Title, URL: v.Url, SourceName: v.SourceName, Topic: v.Topic, Content: v.Content, Language: v.Language, PublishedAt: time.UnixMilli(v.PublishedAt).UTC(), CreatedAt: time.UnixMilli(v.CreatedAt).UTC(), Read: v.IsRead == 1, Starred: v.Starred == 1, Matched: v.Matched == 1, TranslatedTitle: v.TranslatedTitle, TranslatedContent: v.TranslatedContent, Summary: v.Summary, AIStatus: v.AiStatus, AIError: v.AiError, Origins: []Origin{}}
+	a := articleFields(v)
 	origins, err := m.q.ListOrigins(ctx, newssqlc.ListOriginsParams{UserID: contracts.UserID(ctx), ArticleID: v.ID})
 	if err != nil {
 		return a, err

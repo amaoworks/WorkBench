@@ -46,7 +46,7 @@ type Brief struct {
 	Related []BriefArticle `json:"related"`
 }
 
-func briefArticle(v newssqlc.NewsArticle) BriefArticle {
+func briefArticle(v newssqlc.ListArticlesPageRow) BriefArticle {
 	title := v.TranslatedTitle
 	if title == "" {
 		title = v.Title
