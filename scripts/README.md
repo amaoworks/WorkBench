@@ -149,7 +149,7 @@ actionlint v1.7.12 尚未识别 GitHub 的 `concurrency.queue`；`.github/action
 
 ## 发布和部署验证
 
-`VERSION=v0.1.1 ./scripts/release.sh` 重新构建前端并生成 Linux amd64、arm64 压缩包、部署文件包及 SHA256 校验文件，输出到 `dist/release/v0.1.1/`。版本号需符合 `vMAJOR.MINOR.PATCH`，可带预发布后缀。Actions 的版本、权限、产物和部署步骤见[部署与发布](../doc/deployment.md)。
+`VERSION=v0.4.2 ./scripts/release.sh` 重新构建前端并生成 Linux amd64、arm64 压缩包、部署文件包及 SHA256 校验文件，输出到 `dist/release/v0.4.2/`。版本号需符合 `vMAJOR.MINOR.PATCH`，可带预发布后缀。Actions 的版本、权限、产物和部署步骤见[部署与发布](../doc/deployment.md)。
 
 Release 工作流传入 `BUILD_ARTIFACTS_DIR`，其 `amd64/`、`arm64/` 子目录分别保存本次 CI 导出的完整 artifact。`release.sh` 校验各目录的 `SHA256SUMS` 后直接复制二进制压缩包，并生成部署包与发布校验文件，不调用 Go 或 npm。`publish-release.sh` 在 Release 串行队列中创建 GitHub Release；仅最高稳定版将 GitHub Release 与 GHCR `latest` 更新到同一版本，旧版和预发布保留当前 `latest`。
 
@@ -185,7 +185,7 @@ npm install --prefix /tmp/workbench-e2e playwright
 
 ### 投资图表预览
 
-`investment-preview.e2e.cjs` 在 Chromium 中运行真实 Workbench 和 Lightweight Charts，用临时 SQLite、WebView 换票接口和虚构行情验证双源、四种时段、历史与实时 K 线、断线回补、标的搜索、报价详情、偏好与自选保存/冲突、布局导入与指标画线、Schwab 交易安全护栏以及入口回退。
+`investment-preview.e2e.cjs` 在 Chromium 中运行真实 Workbench 和 Lightweight Charts，用临时 SQLite、WebView 换票接口和虚构行情验证双源、四种时段、历史与实时 K 线、断线回补、标的搜索、报价详情、偏好与自选保存/冲突、布局导入与指标画线、快捷仓位、切换标的、锁定改单有效期、模拟交易请求、账户切换、图表快捷键、窄屏布局和重启恢复。
 
 ```bash
 npm --prefix web run build

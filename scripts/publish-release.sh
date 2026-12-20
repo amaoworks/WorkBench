@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+notes="$(cd "$(dirname "$0")/.." && pwd)/doc/releases/$VERSION.md"
 cd "${1:?set the release packages directory}"
 sha256sum --check SHA256SUMS
 printf 'Released from: main\nCommit: %s\n\nContainer: %s:%s\n\nDigest: %s@%s\n\nSee the deployment guide in the attached packages.\n' \
     "$GITHUB_SHA" "$IMAGE" "$VERSION" "$IMAGE" "$DIGEST" > "$RUNNER_TEMP/release-notes.md"
+
+if [[ -f "$notes" ]]; then
+    printf '\n' >> "$RUNNER_TEMP/release-notes.md"
+    cat "$notes" >> "$RUNNER_TEMP/release-notes.md"
+fi
 
 latest=
 extra=(--latest=false)

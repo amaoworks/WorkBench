@@ -27,12 +27,23 @@ Compose 的 `postgres_data` 卷保存默认数据库，`workbench_data` 卷保�
 
 ## 二进制部署
 
-从 [GitHub Releases](https://github.com/amaoworks/WorkBench/releases) 下载相同版本的 `SHA256SUMS` 和对应架构压缩包。`uname -m` 为 `x86_64` 时选择 amd64，为 `aarch64` 时选择 arm64。下文 `v0.1.1` 仅为示例，请替换为已发布版本。
+在空目录下载并校验 [GitHub Releases](https://github.com/amaoworks/WorkBench/releases) 中的 Linux 包。安装其他版本时修改 `VERSION`。
 
 ```bash
-sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf workbench_v0.1.1_linux_amd64.tar.gz
-cd workbench_v0.1.1_linux_amd64
+set -eu
+VERSION=v0.4.2
+case "$(uname -m)" in
+  x86_64) ARCH=amd64 ;;
+  aarch64|arm64) ARCH=arm64 ;;
+  *) echo "需要 Linux amd64 或 arm64" >&2; exit 1 ;;
+esac
+BASE="https://github.com/amaoworks/WorkBench/releases/download/$VERSION"
+NAME="workbench_${VERSION}_linux_${ARCH}"
+curl -fLO "$BASE/$NAME.tar.gz"
+curl -fLO "$BASE/SHA256SUMS"
+awk -v file="$NAME.tar.gz" '$2 == file || $2 == "./" file' SHA256SUMS | sha256sum --check
+tar -xzf "$NAME.tar.gz"
+cd "$NAME"
 ./workbench -version
 ./workbench
 ```
@@ -150,7 +161,7 @@ Compose 固定声明 `name: workbench`，更换目录解压新版发布包后仍
 
 ```dotenv
 WORKBENCH_IMAGE=ghcr.io/amaoworks/workbench
-WORKBENCH_VERSION=v0.1.1
+WORKBENCH_VERSION=v0.4.2
 ```
 
 ```bash
@@ -267,10 +278,10 @@ Dockerfile 从源码多阶段构建，忽略本地 `internal/webui/dist` 并重�
 本地生成发布包：
 
 ```bash
-VERSION=v0.1.1 ./scripts/release.sh
+VERSION=v0.4.2 ./scripts/release.sh
 ```
 
-产物位于 `dist/release/v0.1.1/`，包括两个 Linux 压缩包、发布镜像部署文件包和 `SHA256SUMS`。部署文件包使用 `compose.image.yaml`，不包含需要源码构建的根 `compose.yaml`。本地打包需要 Go、Node.js/npm、tar 及 sha256sum；Go、前端依赖和 sqlc 要求见[配置与运行](configuration.md)。
+产物位于 `dist/release/v0.4.2/`，包括两个 Linux 压缩包、发布镜像部署文件包和 `SHA256SUMS`。部署文件包使用 `compose.image.yaml`，不包含需要源码构建的根 `compose.yaml`。本地打包需要 Go、Node.js/npm、tar 及 sha256sum；Go、前端依赖和 sqlc 要求见[配置与运行](configuration.md)。
 
 ## GitHub Actions 编译与发布
 
@@ -284,16 +295,23 @@ VERSION=v0.1.1 ./scripts/release.sh
 3. amd64 与 arm64 分别构建镜像，并用 SQLite 与 `--database postgres` 两套 Compose 验证生命周期、登录、备份和数据保留。
 4. `scripts/export-build.sh` 从已验证镜像导出二进制和部署包。分支版本为 `v0.0.0-dev.<运行序号>-<短提交号>`。产物为 `workbench-linux-amd64-<提交号>` 与 `workbench-linux-arm64-<提交号>`。
 5. 下载后执行 `sha256sum --check SHA256SUMS`。`*_docker.tar.gz` 用 `docker load` 导入，镜像名为 `workbench:sha-<完整提交号>-<架构>`。在 `.env` 设置 `WORKBENCH_IMAGE=workbench` 与对应 `WORKBENCH_VERSION`，用 `compose.image.yaml` 启动。普通构建不推送 GHCR，也不创建正式 Release。
-6. 正式发布接受 `vMAJOR.MINOR.PATCH` 及预发布后缀（如 `v0.1.1-rc.1`），不用带 `+` 的构建元数据。在 `dev` 通过 `./scripts/test.sh` 后快进合入 `main`，再推送标签：
+6. 正式发布接受 `vMAJOR.MINOR.PATCH` 及预发布后缀（如 `v0.4.2-rc.1`），不用带 `+` 的构建元数据。先在 `dev` 更新 `web/package.json`、锁文件及 `doc/releases/<版本>.md` 并提交。通过基准检查后快进合入 `main`，再推送标签。
 
 ```bash
-git checkout main
+git switch dev
+git pull --ff-only origin dev
+./scripts/test.sh
+git push origin dev
+git switch main
 git pull --ff-only origin main
-git tag -a v0.1.1 -m "Release v0.1.1"
-git push origin v0.1.1
+git merge --ff-only dev
+git push origin main
+VERSION="v$(node -p "require('./web/package.json').version")"
+git tag -a "$VERSION" -m "Release $VERSION"
+git push origin "$VERSION"
 ```
 
-7. **Require commit on main** 用 `git merge-base --is-ancestor` 检查。未合入 `main` 时，后续检查、打包、GHCR 和 GitHub Release 不执行。通过后复用同一次运行的产物，把已验证的单架构镜像推到 GHCR 并合成多架构清单。Release 说明包含 `Released from: main` 和提交号。
+7. **Require commit on main** 用 `git merge-base --is-ancestor` 检查。未合入 `main` 时，后续检查、打包、GHCR 和 GitHub Release 不执行。通过后复用同一次运行的产物，把已验证的单架构镜像推到 GHCR 并合成多架构清单。Release 说明包含提交号、镜像摘要和对应的版本文档。
 8. 镜像标签含版本原文、`sha-<完整提交号>`，以及 `sha-<提交号>-amd64/arm64`。同一并发组串行排队，最多保留 100 个等待运行。只有最高稳定版更新 `latest`；预发布和补发旧稳定版不移动 `latest`。不要移动已发布标签。
 9. `GITHUB_TOKEN`：镜像任务 `packages: write`，Release 任务 `contents: write` 与 `packages: write`。推送镜像和创建 Release 不是同一事务。Fork 的镜像名取仓库小写路径，`.env` 的 `WORKBENCH_IMAGE` 需对应修改。
 

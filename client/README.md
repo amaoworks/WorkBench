@@ -1,6 +1,6 @@
 # 移动客户端
 
-iOS 采用 SwiftUI，Android 采用 Jetpack Compose。两端复用网页的 Go 后端、账号和业务数据，使用相同的 HTTPS 入口。总览、待办、通知等用原生界面实现，投资图表可通过系统 WebView 复用现有 TradingView 终端。
+移动端可通过浏览器访问工作台。Go 后端提供[设备登录、通知和业务接口](../doc/mobile.md)。Android 工程可启动 Compose 主界面，目前显示应用名。iOS 目录包含接入方案。下文说明两个原生客户端的开发计划。
 
 ## 技术路线
 

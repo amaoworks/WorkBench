@@ -33,12 +33,14 @@ else
         name="workbench_${VERSION}_linux_${arch}"
         mkdir -p "$staging/$name"
         GOOS=linux GOARCH="$arch" OUTPUT="$staging/$name/workbench" ./scripts/compile.sh
-        cp README.md "$staging/$name/"
+        cp README.md LICENSE.md "$staging/$name/"
+        mkdir -p "$staging/$name/web/public"
+        cp web/public/*.txt "$staging/$name/web/public/"
         cp -R doc deploy "$staging/$name/"
         tar -czf "$release_dir/$name.tar.gz" -C "$staging" "$name"
     done
 fi
-tar -czf "$release_dir/workbench_${VERSION}_deployment.tar.gz" compose.image.yaml .env.example deploy doc README.md
+tar -czf "$release_dir/workbench_${VERSION}_deployment.tar.gz" compose.image.yaml .env.example deploy doc README.md LICENSE.md web/public/*.txt
 cd "$release_dir"
 sha256sum ./*.tar.gz > SHA256SUMS
 printf 'Release artifacts: %s\n' "$release_dir"

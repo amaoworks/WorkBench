@@ -26,7 +26,8 @@ function checksums(directory) {
 function buildArtifacts(root) {
     for (const name of ['scripts', 'doc', 'deploy']) mkdirSync(join(root, name));
     copyFileSync(releaseScript, join(root, 'scripts/release.sh'));
-    for (const name of ['README.md', '.env.example', 'compose.image.yaml']) writeFileSync(join(root, name), 'fixture\n');
+    mkdirSync(join(root, 'web/public'), { recursive: true });
+    for (const name of ['README.md', 'LICENSE.md', 'web/public/OFL.txt', '.env.example', 'compose.image.yaml']) writeFileSync(join(root, name), 'fixture\n');
     for (const arch of ['amd64', 'arm64']) {
         const directory = join(root, 'builds', arch);
         mkdirSync(directory, { recursive: true });
@@ -46,6 +47,10 @@ test('release packages reuse the verified binary archives without a source build
         assert.deepEqual(readFileSync(join(output, name)), readFileSync(join(root, 'builds', arch, name)));
     }
     assert.equal(readdirSync(output).filter(name => name.endsWith('.tar.gz')).length, 3);
+    const deployment = spawnSync('tar', ['-tzf', `workbench_${version}_deployment.tar.gz`], { cwd: output, encoding: 'utf8' });
+    assert.equal(deployment.status, 0, deployment.stderr);
+    assert.match(deployment.stdout, /^web\/public\/OFL\.txt$/m);
+    assert.match(deployment.stdout, /^LICENSE\.md$/m);
     const checked = spawnSync('sha256sum', ['--check', 'SHA256SUMS'], { cwd: output, encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr);
 });

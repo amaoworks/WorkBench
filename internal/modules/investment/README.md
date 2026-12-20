@@ -46,21 +46,17 @@
 
 价格扫描由 `scanMu` 串行化，行情 HTTP 不持有业务写锁；提交前取得 `monitorMu`、`tokenMu`，检查启停、规则版本及当前授权。规则 CRUD 与生命周期也通过 `monitorMu` 串行。每日触发记录与通知事件共用事务，使用平台 `NotificationService`，不直接发送 TG。
 
-终端位于 `chart/`，与外层 React 投资页分开，由 Go embed 提供同源资源：
+## 投资终端
 
-| 文件 | 职责 |
+[InvestmentPage.tsx](../../../web/src/modules/investment/InvestmentPage.tsx) 通过同源 iframe 打开 `/investment/terminal`。[chart.go](chart.go) 调用平台注入的终端处理器。[webui.go](../../webui/webui.go) 提供 Vite 嵌入的预览入口，直接请求 `/investment-preview.html` 返回 404。
+
+| 位置 | 职责 |
 |---|---|
-| `datafeed.js` | 行情回调、缓存、连接代次、订阅与清理 |
-| `datafeed-symbols.js` | 标的类型识别和交易时段定义 |
-| `datafeed-bars.js` | 历史请求、K 线规范化、时段合并和周期时间对齐 |
-| `datafeed-realtime.js` | Schwab 字段转换与实时 K 线聚合 |
-| `datafeed-quotes.js` | TV 报价字段规范化、Schwab 优先与富途夜盘补充、时段报价口径 |
-| `broker.js`、`broker-models.js` | 账户和交易适配、订单与持仓模型 |
-| `schwab.js`、`stream.js`、`futu.js`、`websocket.js`、`market-data.js` | 请求客户端、行情源选择与行情连接 |
-| `index.html`、`loading.js`、`theme.js`、`custom.css`、`identity.js`、`session-menu.js` | 终端装配、加载反馈、主题覆盖、身份校验与会话菜单 |
-| `chart-state.js`、`preferences.js` | 图表状态持久化与交易偏好同步 |
-| `watchlists.js` | 自选表恢复、自动保存、待提交草稿与重试 |
+| [React 终端](../../../web/src/modules/investment/preview/) | `main.tsx` 启动，`InvestmentPreview.tsx` 装配图表、侧栏和交易面板，`preview.css` 管理主题与响应式布局 |
+| [行情适配](../../../web/src/modules/investment/preview/market.js) | 观察行情源，连接 Schwab 或富途，读取历史与实时行情 |
+| [交易侧栏](../../../web/src/modules/investment/preview/OrderPanel.tsx) | 草稿、仓位、核对和确认提交，`tradingSchema.ts` 校验返回值 |
+| [chart/](chart/) | `datafeed*.js` 规范化行情和时段，`broker*.js` 处理账户、持仓、订单与交易请求 |
+| [身份](chart/identity.js)与[偏好](chart/preferences.js) | 终端身份绑定、用户变更处理、图表偏好保存与冲突检测 |
+| [自选](chart/watchlists.js) | 列表恢复、自动保存、待提交草稿和重试 |
 
-行情转换函数接收明确的输入和缓存，连接代数校验由 `datafeed.js` 传入历史请求函数。新增终端 JS 放在 `chart/` 同层，可被当前嵌入规则、lint 和浏览器测试路由直接发现。
-
-相关行为测试位于本目录的 `*_test.go` 和 `chart-tests/`。从仓库根目录运行 `go test -race ./internal/modules/investment`、`npm --prefix web run test:investment` 和 `npm --prefix web run lint:investment`；浏览器验证方式见 [scripts/README](../../../scripts/README.md#投资账户管理器)，功能与接口见 [Investment 文档](../../../doc/modules/investment.md)。
+相关行为测试位于本目录的 `*_test.go` 和 `chart-tests/`。从仓库根目录运行 `go test -race ./internal/modules/investment`、`npm --prefix web run test:investment` 和 `npm --prefix web run lint:investment`；浏览器验证方式见 [scripts/README](../../../scripts/README.md#投资图表预览)，功能与接口见 [Investment 文档](../../../doc/modules/investment.md)。

@@ -1,4 +1,6 @@
-# iOS
+# iOS 接入方案
+
+本目录记录原生客户端设计，尚无 Xcode 工程。
 
 使用 Xcode、Swift 和 SwiftUI。登录完成后通过 `TabView` 切换一级页面，使用 `NavigationStack` 进入详情，列表用 `List` 或 `LazyVStack`。适配 Dynamic Type、VoiceOver 和系统深色模式。
 

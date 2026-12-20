@@ -1,4 +1,6 @@
-# Android
+# Android 工程骨架
+
+当前主界面显示应用名。设备登录、业务页面和推送接入进度见下方待办。
 
 在 Android Studio 打开 `client/android`，安装 Android SDK Platform 36、Build-Tools 36.0.0 和 Platform-Tools。命令行构建可使用 JDK 17，把 Android SDK 路径设为 `ANDROID_HOME`。连接并授权 USB 调试后，从仓库根目录运行：
 

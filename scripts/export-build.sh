@@ -30,7 +30,9 @@ mkdir -p "$staging/$name"
 container=$(docker create "$IMAGE")
 docker cp "$container:/workbench" "$staging/$name/workbench"
 chmod 0755 "$staging/$name/workbench"
-cp README.md "$staging/$name/"
+cp README.md LICENSE.md "$staging/$name/"
+mkdir -p "$staging/$name/web/public"
+cp web/public/*.txt "$staging/$name/web/public/"
 cp -R doc deploy "$staging/$name/"
 tar -czf "$output/$name.tar.gz" -C "$staging" "$name"
 
@@ -38,7 +40,7 @@ tar -czf "$output/$name.tar.gz" -C "$staging" "$name"
 # successful compressor in POSIX sh.
 docker save --output "$staging/image.tar" "$IMAGE"
 gzip -c "$staging/image.tar" > "$output/${name}_docker.tar.gz"
-tar -czf "$output/workbench_${VERSION}_deployment.tar.gz" compose.image.yaml .env.example deploy doc README.md
+tar -czf "$output/workbench_${VERSION}_deployment.tar.gz" compose.image.yaml .env.example deploy doc README.md LICENSE.md web/public/*.txt
 cd "$output"
 sha256sum "$name.tar.gz" "${name}_docker.tar.gz" "workbench_${VERSION}_deployment.tar.gz" > SHA256SUMS
 printf 'Build artifacts: %s\nDocker image: %s\n' "$output" "$IMAGE"
