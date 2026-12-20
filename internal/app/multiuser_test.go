@@ -194,7 +194,7 @@ func assertMultiUserPrivateTodoAndOwnPasswordChange(t *testing.T, a *App) {
 		if listed.Code != 200 || strings.Contains(listed.Body.String(), "Alice private task") {
 			t.Errorf("private list: %d %s", listed.Code, listed.Body.String())
 		}
-		deleted := request(t, a.Handler(), "DELETE", "/api/modules/todo/tasks/"+task.ID, nil, client.token, client.cookies)
+		deleted := request(t, a.Handler(), "DELETE", "/api/modules/todo/tasks/"+task.ID+"?revision=1", nil, client.token, client.cookies)
 		if deleted.Code != 404 {
 			t.Errorf("cross-owner delete: %d %s", deleted.Code, deleted.Body.String())
 		}

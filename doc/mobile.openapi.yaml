@@ -575,7 +575,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
               examples:
-                task: { value: { code: todo_create_failed, message: title must contain 1 to 300 bytes } }
+                task: { value: { code: todo_create_failed, message: 标题须为 1 至 300 字节 } }
                 key: { value: { code: invalid_idempotency_key, message: invalid Idempotency-Key } }
         '401':
           $ref: '#/components/responses/Unauthorized'
@@ -588,6 +588,23 @@ paths:
         '503':
           $ref: '#/components/responses/ModuleUnavailable'
   /api/modules/todo/tasks/{id}:
+    get:
+      tags: [Todo]
+      summary: 读取本人待办
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '200':
+          description: 待办详情
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Task' }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: 待办不存在
+        '503':
+          $ref: '#/components/responses/ModuleUnavailable'
     patch:
       tags: [Todo]
       summary: 修改待办
@@ -614,7 +631,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-              example: { code: todo_update_failed, message: title must contain 1 to 300 bytes }
+              example: { code: todo_update_failed, message: 标题须为 1 至 300 字节 }
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -622,7 +639,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-              example: { code: todo_not_found, message: task not found }
+              example: { code: todo_not_found, message: 待办已不存在 }
         '409':
           description: revision 与当前 Task 不匹配
           content:
@@ -635,6 +652,7 @@ paths:
       tags: [Todo]
       summary: 删除待办
       parameters:
+        - { name: revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
         - name: id
           in: path
           required: true
@@ -642,6 +660,10 @@ paths:
       responses:
         '204':
           description: 已删除
+        '400':
+          description: 待办版本缺失或无效
+        '409':
+          description: 待办已更新，请重新读取并核对
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -649,7 +671,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-              example: { code: todo_not_found, message: task not found }
+              example: { code: todo_not_found, message: 待办已不存在 }
         '503':
           $ref: '#/components/responses/ModuleUnavailable'
   /api/notifications:

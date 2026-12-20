@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"workbench/internal/contracts"
 	"workbench/internal/foundation/httpapi"
@@ -62,6 +63,23 @@ func validIdempotencyKey(value string) bool {
 	return true
 }
 
+func (m *Module) getTask(w http.ResponseWriter, r *http.Request) {
+	userID, ok := requireHTTPUser(w, r)
+	if !ok {
+		return
+	}
+	row, err := m.queries.GetTask(r.Context(), todosqlc.GetTaskParams{ID: r.PathValue("id"), UserID: userID})
+	if errors.Is(err, sql.ErrNoRows) {
+		httpapi.Error(w, http.StatusNotFound, "todo_not_found", "待办已不存在")
+		return
+	}
+	if err != nil {
+		httpapi.Error(w, http.StatusInternalServerError, "todo_read_failed", "读取待办失败")
+		return
+	}
+	httpapi.Write(w, http.StatusOK, taskFromRow(row))
+}
+
 func (m *Module) updateTask(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireHTTPUser(w, r); !ok {
 		return
@@ -78,7 +96,7 @@ func (m *Module) updateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.Error(w, http.StatusNotFound, "todo_not_found", "task not found")
+		httpapi.Error(w, http.StatusNotFound, "todo_not_found", "待办已不存在")
 		return
 	}
 	if err != nil {
@@ -92,19 +110,28 @@ func (m *Module) deleteTask(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireHTTPUser(w, r); !ok {
 		return
 	}
-	err := m.delete(r.Context(), r.PathValue("id"))
+	revision, err := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
+	if err != nil || revision < 1 {
+		httpapi.Error(w, http.StatusBadRequest, "invalid_revision", "请刷新后重新核对待办版本")
+		return
+	}
+	err = m.delete(r.Context(), r.PathValue("id"), revision)
+	if errors.Is(err, ErrTaskConflict) {
+		httpapi.Error(w, http.StatusConflict, "todo_conflict", "待办已在其他设备更新，请重新核对后删除")
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.Error(w, http.StatusNotFound, "todo_not_found", "task not found")
+		httpapi.Error(w, http.StatusNotFound, "todo_not_found", "待办已不存在")
 		return
 	}
 	if err != nil {
-		httpapi.Error(w, http.StatusInternalServerError, "todo_delete_failed", "could not delete task")
+		httpapi.Error(w, http.StatusInternalServerError, "todo_delete_failed", "删除待办失败")
 		return
 	}
 	httpapi.Write(w, http.StatusNoContent, nil)
 }
 
-func (m *Module) delete(ctx context.Context, id string) error {
+func (m *Module) delete(ctx context.Context, id string, revision int64) error {
 	userID, err := contracts.RequireUserID(ctx)
 	if err != nil {
 		return err
@@ -114,12 +141,16 @@ func (m *Module) delete(ctx context.Context, id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := m.queries.WithTx(tx).DeleteTask(ctx, todosqlc.DeleteTaskParams{ID: id, UserID: userID})
+	q := m.queries.WithTx(tx)
+	rows, err := q.DeleteTask(ctx, todosqlc.DeleteTaskParams{ID: id, UserID: userID, Revision: revision})
 	if err != nil {
 		return err
 	}
 	if rows == 0 {
-		return sql.ErrNoRows
+		if _, err := q.GetTask(ctx, todosqlc.GetTaskParams{ID: id, UserID: userID}); err != nil {
+			return err
+		}
+		return ErrTaskConflict
 	}
 	payload, _ := json.Marshal(map[string]string{"taskId": id})
 	if _, err := m.events.PublishTx(ctx, tx, contracts.NewEvent{

@@ -67,6 +67,7 @@ func (m *Module) Register(r contracts.ModuleRegistrar) error {
 		r.Handle(http.MethodGet, "/api/modules/todo/tasks", http.HandlerFunc(m.listTasks)),
 		r.Handle(http.MethodGet, "/api/modules/todo/tasks/counts", http.HandlerFunc(m.taskCounts)),
 		r.Handle(http.MethodPost, "/api/modules/todo/tasks", http.HandlerFunc(m.createTask)),
+		r.Handle(http.MethodGet, "/api/modules/todo/tasks/{id}", http.HandlerFunc(m.getTask)),
 		r.Handle(http.MethodPatch, "/api/modules/todo/tasks/{id}", http.HandlerFunc(m.updateTask)),
 		r.Handle(http.MethodDelete, "/api/modules/todo/tasks/{id}", http.HandlerFunc(m.deleteTask)),
 		r.Handle(http.MethodGet, "/api/modules/todo/widget/summary", http.HandlerFunc(m.summary)),

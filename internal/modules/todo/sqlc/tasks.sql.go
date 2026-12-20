@@ -140,16 +140,17 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) error {
 }
 
 const deleteTask = `-- name: DeleteTask :execrows
-DELETE FROM todo_tasks WHERE id = ? AND user_id = ?
+DELETE FROM todo_tasks WHERE id = ? AND user_id = ? AND revision = ?
 `
 
 type DeleteTaskParams struct {
-	ID     string `json:"id"`
-	UserID string `json:"user_id"`
+	ID       string `json:"id"`
+	UserID   string `json:"user_id"`
+	Revision int64  `json:"revision"`
 }
 
 func (q *Queries) DeleteTask(ctx context.Context, arg DeleteTaskParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteTask, arg.ID, arg.UserID)
+	result, err := q.db.ExecContext(ctx, deleteTask, arg.ID, arg.UserID, arg.Revision)
 	if err != nil {
 		return 0, err
 	}
@@ -277,8 +278,12 @@ func (q *Queries) ListAgendaTasks(ctx context.Context, arg ListAgendaTasksParams
 }
 
 const listDueTasks = `-- name: ListDueTasks :many
-SELECT id, title, due_at FROM todo_tasks
-WHERE user_id = ?1 AND completed_at IS NULL AND due_at IS NOT NULL AND due_at <= ?2
+SELECT id, title, due_at, revision FROM todo_tasks
+WHERE todo_tasks.user_id = ?1 AND completed_at IS NULL AND todo_tasks.due_at IS NOT NULL AND todo_tasks.due_at <= ?2
+  AND NOT EXISTS (
+    SELECT 1 FROM todo_due_reminders r WHERE r.user_id = todo_tasks.user_id
+      AND r.task_id = todo_tasks.id AND r.due_at = todo_tasks.due_at
+  )
   AND (CAST(?3 AS BIGINT) = 0 OR
     (due_at, id) > (CAST(?4 AS BIGINT), CAST(?5 AS TEXT)))
 ORDER BY due_at, id LIMIT 100
@@ -293,9 +298,10 @@ type ListDueTasksParams struct {
 }
 
 type ListDueTasksRow struct {
-	ID    string        `json:"id"`
-	Title string        `json:"title"`
-	DueAt sql.NullInt64 `json:"due_at"`
+	ID       string        `json:"id"`
+	Title    string        `json:"title"`
+	DueAt    sql.NullInt64 `json:"due_at"`
+	Revision int64         `json:"revision"`
 }
 
 func (q *Queries) ListDueTasks(ctx context.Context, arg ListDueTasksParams) ([]ListDueTasksRow, error) {
@@ -313,7 +319,12 @@ func (q *Queries) ListDueTasks(ctx context.Context, arg ListDueTasksParams) ([]L
 	items := []ListDueTasksRow{}
 	for rows.Next() {
 		var i ListDueTasksRow
-		if err := rows.Scan(&i.ID, &i.Title, &i.DueAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.DueAt,
+			&i.Revision,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -416,6 +427,33 @@ func (q *Queries) ListTasksPage(ctx context.Context, arg ListTasksPageParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordDueReminder = `-- name: RecordDueReminder :execrows
+INSERT INTO todo_due_reminders(user_id, task_id, due_at)
+SELECT todo_tasks.user_id, id, todo_tasks.due_at FROM todo_tasks
+WHERE todo_tasks.user_id = ? AND id = ? AND revision = ? AND completed_at IS NULL AND todo_tasks.due_at = ?
+ON CONFLICT(user_id, task_id, due_at) DO NOTHING
+`
+
+type RecordDueReminderParams struct {
+	UserID   string        `json:"user_id"`
+	ID       string        `json:"id"`
+	Revision int64         `json:"revision"`
+	DueAt    sql.NullInt64 `json:"due_at"`
+}
+
+func (q *Queries) RecordDueReminder(ctx context.Context, arg RecordDueReminderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordDueReminder,
+		arg.UserID,
+		arg.ID,
+		arg.Revision,
+		arg.DueAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const todoSummary = `-- name: TodoSummary :one

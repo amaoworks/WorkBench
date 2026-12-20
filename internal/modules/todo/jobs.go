@@ -62,24 +62,38 @@ func (m *Module) scanDueUser(ctx context.Context) error {
 			return nil
 		}
 		for _, task := range rows {
-			active, err := m.users.IsUserActive(ctx, userID)
-			if err != nil {
-				return err
-			}
-			if !active {
-				return nil
-			}
-			_, err = m.notifications.Create(ctx, contracts.NewNotification{
-				RecipientID: userID, SourceModule: "todo", Severity: contracts.NotificationWarning,
-				Title: "待办已到期", Content: task.Title, ActionLabel: "查看待办", ActionRoute: "/todo",
-				External:       true,
-				IdempotencyKey: fmt.Sprintf("todo:due:%s:%d", task.ID, task.DueAt.Int64),
-			})
-			if err != nil {
+			if err := m.notifyDue(ctx, userID, task); err != nil {
 				return err
 			}
 		}
 		last := rows[len(rows)-1]
 		page.HasCursor, page.CursorDue, page.CursorID = 1, last.DueAt.Int64, last.ID
 	}
+}
+
+func (m *Module) notifyDue(ctx context.Context, userID string, task todosqlc.ListDueTasksRow) error {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	active, err := m.users.IsUserActiveTx(ctx, tx, userID)
+	if err != nil || !active {
+		return err
+	}
+	recorded, err := m.queries.WithTx(tx).RecordDueReminder(ctx, todosqlc.RecordDueReminderParams{
+		UserID: userID, ID: task.ID, Revision: task.Revision, DueAt: task.DueAt,
+	})
+	if err != nil || recorded == 0 {
+		return err
+	}
+	_, err = m.notifications.CreateTx(ctx, tx, contracts.NewNotification{
+		RecipientID: userID, SourceModule: "todo", Severity: contracts.NotificationWarning,
+		Title: "待办已到期", Content: task.Title, ActionLabel: "查看待办", ActionRoute: "/todo",
+		External: true, IdempotencyKey: fmt.Sprintf("todo:due:%s:%d", task.ID, task.DueAt.Int64),
+	})
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -63,7 +63,7 @@ func TestPrivateTaskCRUDAndIdempotency(t *testing.T) {
 	if _, err := m.update(ctxB, a.ID, UpdateTask{Title: &title}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("foreign update = %v", err)
 	}
-	request := userRequest("bob", "DELETE", "/", "")
+	request := userRequest("bob", "DELETE", "/?revision=1", "")
 	request.SetPathValue("id", a.ID)
 	w := httptest.NewRecorder()
 	m.deleteTask(w, request)
@@ -98,7 +98,7 @@ func TestPrivateTaskCRUDAndIdempotency(t *testing.T) {
 	if len(recorder.events) != 2 || recorder.events[0].UserID != "alice" || recorder.events[1].UserID != "bob" {
 		t.Fatalf("event owners: %+v", recorder.events)
 	}
-	request = userRequest("alice", "DELETE", "/", "")
+	request = userRequest("alice", "DELETE", "/?revision=1", "")
 	request.SetPathValue("id", a.ID)
 	w = httptest.NewRecorder()
 	m.deleteTask(w, request)
@@ -259,7 +259,7 @@ type capturedNotifications struct {
 	failUser string
 }
 
-func (r *capturedNotifications) Create(ctx context.Context, n contracts.NewNotification) (contracts.Notification, error) {
+func (r *capturedNotifications) CreateTx(ctx context.Context, _ *sql.Tx, n contracts.NewNotification) (contracts.Notification, error) {
 	r.items = append(r.items, n)
 	r.contexts = append(r.contexts, contracts.UserID(ctx))
 	if n.RecipientID == r.failUser {
@@ -292,5 +292,12 @@ func TestRemindersEnumerateOnlyActiveOwnersAndDoNotStopAtOneFailure(t *testing.T
 		if n.RecipientID != id || recorder.contexts[i] != id || n.Content != id+" private" {
 			t.Fatalf("wrong recipient: %+v context=%s", n, recorder.contexts[i])
 		}
+	}
+	recorder.failUser = ""
+	if err := m.scanDue(context.Background(), contracts.JobRun{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.items) != 3 || recorder.items[2].RecipientID != "alice" {
+		t.Fatalf("retry recipients: %+v", recorder.items)
 	}
 }

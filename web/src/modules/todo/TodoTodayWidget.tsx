@@ -38,7 +38,9 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
   const today = useTodoToday(widget);
   const client = useQueryClient();
   // Tasks completed from this card stay visible (struck through) until the page is left, so a misclick can be undone.
-  const [done, setDone] = useState<Item[]>([]);
+  const [recent, setDone] = useState<Item[]>([]);
+  const done = recent.filter(item => !today.data?.items.some(open => open.id === item.id && open.revision >= item.revision));
+  if (done.length !== recent.length) setDone(done);
   const toggle = useMutation({
     mutationFn: ({ item, completed }: { item: Item; completed: boolean }) => updateTask({
       id: item.id, completed, revision: item.revision,
@@ -48,8 +50,9 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
       setDone((current) => applyWidgetCompletion(current, item, task, completed));
       return client.invalidateQueries({ queryKey: moduleQueryKey("todo") });
     },
-    onError: (error) => {
-      if (error instanceof APIError && error.status === 409) {
+    onError: (error, { item }) => {
+      if (error instanceof APIError && (error.status === 409 || error.status === 404)) {
+        setDone(current => current.filter(entry => entry.id !== item.id));
         void client.invalidateQueries({ queryKey: moduleQueryKey("todo") });
       }
     },

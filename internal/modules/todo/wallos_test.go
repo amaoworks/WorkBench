@@ -51,13 +51,14 @@ func TestWallosOccurrenceLifecycle(t *testing.T) {
 		t.Fatalf("due = %d, want %d", due, now.UnixMilli())
 	}
 	complete := true
-	if _, err := m.update(ctx, id, UpdateTask{Completed: &complete}); err != nil {
+	updated, err := m.update(ctx, id, UpdateTask{Completed: &complete})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if n, err := m.importWallos(ctx, c, subs); err != nil || n != 0 {
 		t.Fatalf("completed: %d %v", n, err)
 	}
-	if _, err := m.queries.DeleteTask(ctx, todosqlc.DeleteTaskParams{ID: id, UserID: contracts.UserID(ctx)}); err != nil {
+	if _, err := m.queries.DeleteTask(ctx, todosqlc.DeleteTaskParams{ID: id, Revision: updated.Revision, UserID: contracts.UserID(ctx)}); err != nil {
 		t.Fatal(err)
 	}
 	// A new module instance models an application restart; deduplication is durable.

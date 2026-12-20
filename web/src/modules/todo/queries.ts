@@ -3,7 +3,6 @@ import { api, apiValidated } from "../../shared/api";
 import { savedSchema, type Widget } from "../../shared/schema";
 import { moduleQueryKey } from "../../shared/queryKeys";
 import { widgetSeed } from "../../shared/dashboard";
-import { findTaskForEdit } from "./taskActions";
 import {
   todoTodaySchema, taskCountsSchema, tasksResponseSchema, wallosSettingsSchema, wallosSyncSchema, taskSchema,
   type TaskPriority, type WallosSettingsInput
@@ -72,15 +71,11 @@ export function updateTask({ id, ...input }: TaskUpdateInput) {
 }
 
 export function loadTaskForEdit(id: string) {
-  return findTaskForEdit(id, (cursor) => {
-    const params = new URLSearchParams({ limit: "100", tz: browserTimeZone() });
-    if (cursor) params.set("cursor", cursor);
-    return apiValidated(`/api/modules/todo/tasks?${params}`, tasksResponseSchema);
-  });
+  return apiValidated(`/api/modules/todo/tasks/${encodeURIComponent(id)}`, taskSchema);
 }
 
-export function deleteTask(id: string) {
-  return api(`/api/modules/todo/tasks/${id}`, { method: "DELETE" });
+export function deleteTask({ id, revision }: { id: string; revision: number }) {
+  return api(`/api/modules/todo/tasks/${encodeURIComponent(id)}?revision=${revision}`, { method: "DELETE" });
 }
 
 export const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";

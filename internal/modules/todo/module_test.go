@@ -15,6 +15,7 @@ import (
 	"workbench/internal/capabilities/notifications"
 	"workbench/internal/contracts"
 	workbenchdb "workbench/internal/foundation/database"
+	dbsqlc "workbench/internal/foundation/database/sqlc"
 	"workbench/internal/foundation/events"
 )
 
@@ -118,7 +119,8 @@ func TestDueScanCreatesOneIdempotentNotification(t *testing.T) {
 	now := time.Unix(1_000, 0).UTC()
 	module.now = func() time.Time { return now }
 	due := now.Add(-time.Minute)
-	if _, err := module.Create(todoContext(), CreateTask{Title: "Overdue", DueAt: &due}); err != nil {
+	task, err := module.Create(todoContext(), CreateTask{Title: "Overdue", DueAt: &due})
+	if err != nil {
 		t.Fatal(err)
 	}
 	run := contracts.JobRun{ID: "run", JobID: "todo.scan_due", ScheduledAt: now, Attempt: 1}
@@ -141,6 +143,29 @@ func TestDueScanCreatesOneIdempotentNotification(t *testing.T) {
 	}
 	if external != 1 {
 		t.Fatalf("notification external = %d, want 1", external)
+	}
+	ctx := todoContext()
+	if _, err := database.SQL().Exec("UPDATE notifications SET created_at=?, read_at=?", now.UnixMilli(), now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbsqlc.New(database.SQL()).DeleteOldHandledNotifications(ctx, now.Add(time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if err := module.scanDue(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SQL().QueryRow("SELECT COUNT(*) FROM notifications").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("duplicate reminder after cleanup: %d %v", count, err)
+	}
+	changed := due.Add(-time.Hour)
+	if _, err := module.update(ctx, task.ID, UpdateTask{DueAt: &changed}); err != nil {
+		t.Fatal(err)
+	}
+	if err := module.scanDue(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.SQL().QueryRow("SELECT COUNT(*) FROM notifications").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("rescheduled reminders: %d %v", count, err)
 	}
 }
 

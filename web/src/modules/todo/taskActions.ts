@@ -54,17 +54,3 @@ export function applyWidgetCompletion(current: TodayItem[], item: TodayItem, tas
   const remaining = current.filter((entry) => entry.id !== item.id);
   return completed ? [...remaining, { ...item, ...task }] : remaining;
 }
-
-/** There is no single-task GET endpoint; read unfiltered pages so moved/completed tasks remain discoverable. */
-export async function findTaskForEdit(
-  id: string, readPage: (cursor: string) => Promise<{ items: Task[]; nextCursor?: string }>,
-): Promise<Task> {
-  let cursor = "";
-  do {
-    const page = await readPage(cursor);
-    const task = page.items.find((item) => item.id === id);
-    if (task) return task;
-    cursor = page.nextCursor ?? "";
-  } while (cursor);
-  throw new Error("待办已不存在，草稿已保留");
-}

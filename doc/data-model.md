@@ -45,6 +45,7 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 | 工作空间设置 | `workspace_settings` | AI、日志、Telegram 服务等平台共享配置；日志内容写入 stderr |
 | 个人设置 | `user_settings` | `(user_id, section)` 范围内的外观、总览布局和接收偏好 |
 | Todo | `todo_tasks` | 标题、说明、提醒时间、优先级、分类、完成状态和创建/更新时间 |
+| Todo | `todo_due_reminders` | 已提醒的用户、任务和到期时间，随任务删除 |
 | Todo | `todo_create_requests` | 按用户保存的创建幂等键、请求哈希和首次响应 |
 | Todo / Wallos | `todo_wallos_settings` | 联动配置、密钥、最近成功同步和错误 |
 | Todo / Wallos | `todo_wallos_occurrences` | 外部来源、订阅 ID、付款日期与待办映射 |

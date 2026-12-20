@@ -123,10 +123,10 @@ func createRequestHash(input CreateTask) (string, error) {
 func validateTaskContent(title, description string) (string, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || len(title) > 300 {
-		return "", errors.New("title must contain 1 to 300 bytes")
+		return "", errors.New("标题须为 1 至 300 字节")
 	}
 	if len(description) > 10_000 {
-		return "", errors.New("description exceeds 10000 bytes")
+		return "", errors.New("备注不能超过 10000 字节")
 	}
 	return title, nil
 }

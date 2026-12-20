@@ -58,7 +58,7 @@ FROM todo_tasks
 WHERE completed_at >= ? AND completed_at < ? AND user_id = ?;
 
 -- name: DeleteTask :execrows
-DELETE FROM todo_tasks WHERE id = ? AND user_id = ?;
+DELETE FROM todo_tasks WHERE id = ? AND user_id = ? AND revision = ?;
 
 -- name: TodoSummary :one
 SELECT
@@ -68,11 +68,21 @@ SELECT
 FROM todo_tasks WHERE user_id = sqlc.arg(user_id);
 
 -- name: ListDueTasks :many
-SELECT id, title, due_at FROM todo_tasks
-WHERE user_id = sqlc.arg(user_id) AND completed_at IS NULL AND due_at IS NOT NULL AND due_at <= sqlc.arg(scan_before)
+SELECT id, title, due_at, revision FROM todo_tasks
+WHERE todo_tasks.user_id = sqlc.arg(user_id) AND completed_at IS NULL AND todo_tasks.due_at IS NOT NULL AND todo_tasks.due_at <= sqlc.arg(scan_before)
+  AND NOT EXISTS (
+    SELECT 1 FROM todo_due_reminders r WHERE r.user_id = todo_tasks.user_id
+      AND r.task_id = todo_tasks.id AND r.due_at = todo_tasks.due_at
+  )
   AND (CAST(sqlc.arg(has_cursor) AS BIGINT) = 0 OR
     (due_at, id) > (CAST(sqlc.arg(cursor_due) AS BIGINT), CAST(sqlc.arg(cursor_id) AS TEXT)))
 ORDER BY due_at, id LIMIT 100;
+
+-- name: RecordDueReminder :execrows
+INSERT INTO todo_due_reminders(user_id, task_id, due_at)
+SELECT todo_tasks.user_id, id, todo_tasks.due_at FROM todo_tasks
+WHERE todo_tasks.user_id = ? AND id = ? AND revision = ? AND completed_at IS NULL AND todo_tasks.due_at = ?
+ON CONFLICT(user_id, task_id, due_at) DO NOTHING;
 
 -- name: ListAgendaTasks :many
 SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id

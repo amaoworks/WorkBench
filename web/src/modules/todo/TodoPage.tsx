@@ -48,8 +48,16 @@ const GROUPS: { id: GroupId; title: string }[] = [
   { id: "done", title: "已完成" },
 ];
 
+const utf8 = new TextEncoder();
+function contentErrors(draft: TaskDraft) {
+  const title = utf8.encode(draft.title.trim()).length > 300 ? "标题不能超过 300 字节" : undefined;
+  const description = utf8.encode(draft.description).length > 10000 ? "备注不能超过 10000 字节" : undefined;
+  return { title, description, invalid: Boolean(title || description) };
+}
+
 const VIEWS = [
   { id: "all", label: "全部", groups: ["overdue", "today", "week", "later", "none", "done"] },
+  { id: "overdue", label: "已逾期", groups: ["overdue"] },
   { id: "today", label: "今天", groups: ["overdue", "today"] },
   { id: "week", label: "本周", groups: ["overdue", "today", "week"] },
   { id: "later", label: "以后", groups: ["later", "none"] },
@@ -163,12 +171,20 @@ export default function TodoPage() {
   const deletion = useConfirmDelete<Task>({
     title: "删除待办",
     description: (task) => `确定删除“${task.title}”吗？`,
-    onConfirm: (task) => remove.mutateAsync(task.id),
+    onConfirm: async (task) => {
+      try {
+        await remove.mutateAsync(task);
+      } catch (error) {
+        if (!(error instanceof APIError && (error.status === 409 || error.status === 404))) throw error;
+        await refresh();
+      }
+    },
     fallbackFocus: () => titleInput.current,
   });
+  const errors = contentErrors(newTask);
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (newTask.title.trim() && !create.isPending) {
+    if (!errors.invalid && newTask.title.trim() && !create.isPending) {
       createAttempt.current = prepareTaskCreate(createAttempt.current, newTask);
       create.mutate(createAttempt.current);
     }
@@ -187,11 +203,12 @@ export default function TodoPage() {
   const groups = taskCounts.data;
   const counts: Record<ViewId, number> = groups ? {
     all: groups.overdue + groups.today + groups.week + groups.later + groups.none + groups.done,
+    overdue: groups.overdue,
     today: groups.overdue + groups.today,
     week: groups.overdue + groups.today + groups.week,
     later: groups.later + groups.none,
     done: groups.done,
-  } : { all: 0, today: 0, week: 0, later: 0, done: 0 };
+  } : { all: 0, overdue: 0, today: 0, week: 0, later: 0, done: 0 };
   const visible = GROUPS.filter((group) => (view.groups as readonly GroupId[]).includes(group.id) && grouped.get(group.id)?.length);
   const viewLink = (nextView: ViewId) => {
     const next = new URLSearchParams();
@@ -283,6 +300,8 @@ export default function TodoPage() {
           <input
             ref={titleInput}
             aria-label="待办标题"
+            aria-invalid={Boolean(errors.title)}
+            aria-describedby={errors.title ? "new-title-error" : undefined}
             value={newTask.title}
             onChange={(event) => changeNewTask("title", event.target.value)}
             placeholder="添加待办"
@@ -293,7 +312,8 @@ export default function TodoPage() {
               aria-label="备注"
               value={newTask.description}
               onChange={(event) => changeNewTask("description", event.target.value)}
-              maxLength={10000}
+              aria-invalid={Boolean(errors.description)}
+              aria-describedby={errors.description ? "new-description-error" : undefined}
               placeholder="备注"
               className="ui-input min-w-40 flex-1"
             />
@@ -316,12 +336,15 @@ export default function TodoPage() {
               placeholder="分类"
               className="ui-input composer-category"
             />
-            <Button size="sm" disabled={create.isPending || !newTask.title.trim()}>
+            <Button size="sm" disabled={errors.invalid || create.isPending || !newTask.title.trim()}>
               <Plus size={15} />
               添加
             </Button>
           </div>
         </form>
+
+        {errors.title && <p id="new-title-error" className="field-error" role="alert">{errors.title}</p>}
+        {errors.description && <p id="new-description-error" className="field-error" role="alert">{errors.description}</p>}
 
         {tasks.isLoading && (
           <div className="mt-2 space-y-2">
@@ -515,6 +538,7 @@ function EditTaskDialog({
   const [conflicts, setConflicts] = useState<TaskDraftField[]>([]);
   const latest = useMutation({ mutationFn: loadTaskForEdit, retry: false });
   const remote = taskDraft(base);
+  const errors = contentErrors(draft);
   const blocked = pending || latest.isPending;
 
   function changeDraft<K extends TaskDraftField>(field: K, value: TaskDraft[K]) {
@@ -536,7 +560,7 @@ function EditTaskDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!draft.title.trim() || blocked || needsLatest || conflicts.length > 0) return;
+    if (errors.invalid || !draft.title.trim() || blocked || needsLatest || conflicts.length > 0) return;
     try {
       await onSave(taskEditInput(base, draft));
     } catch (error) {
@@ -579,15 +603,15 @@ function EditTaskDialog({
               </Notice>
             )}
             <fieldset disabled={blocked} className="min-w-0 space-y-4">
-              <Field label="标题">
+              <Field label="标题" error={errors.title}>
                 <input
-                  className="ui-input" value={draft.title} onChange={(event) => changeDraft("title", event.target.value)} maxLength={300} autoFocus
+                  className="ui-input" value={draft.title} onChange={(event) => changeDraft("title", event.target.value)} autoFocus
                 />
               </Field>
-              <Field label="备注">
+              <Field label="备注" error={errors.description}>
                 <textarea
                   className="ui-input min-h-24 resize-y" value={draft.description}
-                  onChange={(event) => changeDraft("description", event.target.value)} maxLength={10000}
+                  onChange={(event) => changeDraft("description", event.target.value)}
                 />
               </Field>
               <Field label="截止时间">
@@ -630,7 +654,7 @@ function EditTaskDialog({
               <Dialog.Close asChild>
                 <Button type="button" variant="secondary">取消</Button>
               </Dialog.Close>
-              <Button disabled={blocked || needsLatest || conflicts.length > 0 || !draft.title.trim()}>{pending ? "保存中…" : "保存"}</Button>
+              <Button disabled={errors.invalid || blocked || needsLatest || conflicts.length > 0 || !draft.title.trim()}>{pending ? "保存中…" : "保存"}</Button>
             </div>
           </form>
         </Dialog.Content>

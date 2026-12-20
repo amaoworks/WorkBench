@@ -115,7 +115,7 @@ Task 的 `revision` 从 1 开始，每次 PATCH 递增。更新时提交最近�
 
 ## 通知与推送
 
-原生设备使用 Bearer 调用 `GET /api/notifications`、`GET /api/notifications/unread-count` 和 `GET /api/notifications/stream` 读取通知，并用 `PUT /api/notifications/read`、`read-all`、`archive` 更新状态。`POST` 或 `PUT /api/mobile/push-token` 注册 APNs/FCM token，`DELETE` 删除；成功均返回 204。通知只投递至收件人的有效设备。推送 token 与当前设备会话绑定，网页 Cookie 不能注册移动推送。删除待办使用 `DELETE /api/modules/todo/tasks/{id}`，成功返回 204。
+原生设备使用 Bearer 调用 `GET /api/notifications`、`GET /api/notifications/unread-count` 和 `GET /api/notifications/stream` 读取通知，并用 `PUT /api/notifications/read`、`read-all`、`archive` 更新状态。`POST` 或 `PUT /api/mobile/push-token` 注册 APNs/FCM token，`DELETE` 删除；成功均返回 204。通知只投递至收件人的有效设备。推送 token 与当前设备会话绑定，网页 Cookie 不能注册移动推送。删除待办使用 `DELETE /api/modules/todo/tasks/{id}?revision=当前版本`，成功返回 204。版本冲突返回 409，重新读取详情并核对后再删除。
 
 APNs 和 FCM payload 均包含 `notificationId` 与 `actionRoute`。客户端把 `actionRoute` 当作 Workbench 站内路径映射到原生页面：
 

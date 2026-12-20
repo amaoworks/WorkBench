@@ -105,7 +105,7 @@ func TestWallosDetailsFetchAndExistingTaskRefresh(t *testing.T) {
 	if err := db.SQL().QueryRow("SELECT COUNT(*) FROM events_log WHERE topic='todo.task.updated'").Scan(&updates); err != nil || updates != 1 {
 		t.Fatalf("unchanged sync events: %d %v", updates, err)
 	}
-	if _, err := m.queries.DeleteTask(ctx, todosqlc.DeleteTaskParams{ID: id, UserID: contracts.UserID(ctx)}); err != nil {
+	if _, err := m.queries.DeleteTask(ctx, todosqlc.DeleteTaskParams{ID: id, Revision: unchanged.Revision, UserID: contracts.UserID(ctx)}); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := m.importWallos(ctx, c, subs); err != nil || n != 1 {

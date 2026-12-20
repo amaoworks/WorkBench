@@ -249,6 +249,12 @@ type TodoCreateRequest struct {
 	ResponseJson string `json:"response_json"`
 }
 
+type TodoDueReminder struct {
+	UserID string `json:"user_id"`
+	TaskID string `json:"task_id"`
+	DueAt  int64  `json:"due_at"`
+}
+
 type TodoTask struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
