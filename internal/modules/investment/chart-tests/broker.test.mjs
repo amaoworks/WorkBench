@@ -9,6 +9,12 @@ const rawOrder = {
     quantity: 10, price: 100, status: 'WORKING', enteredTime: '2026-01-01T15:00:00Z',
     orderLegCollection: [{ instruction: 'BUY', quantity: 10, instrument: { symbol: 'AAPL', assetType: 'EQUITY' } }],
 };
+test('changing sessions cannot shorten the original duration', () => {
+    assert.throws(() => buildOrder({ ...order, session: 'PM', duration: { type: 'DAY' } }, rawOrder), /保留原订单有效期/);
+    assert.throws(() => buildOrder({ ...order, duration: { type: 'DAY' } }, rawOrder), /保留原订单有效期/);
+    assert.equal(buildOrder({ ...order, session: 'SEAMLESS', duration: { type: 'GTC' } }, rawOrder).duration, 'GOOD_TILL_CANCEL');
+});
+
 const json = (data, status = 200, headers) => new Response(JSON.stringify(data), { status, headers });
 
 async function setup(t, handler = () => undefined, options = {}) {

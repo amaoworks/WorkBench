@@ -180,6 +180,10 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
       const type: unknown = event.data?.type;
+      if (type === "workbench.terminal.toggle-ai") {
+        window.dispatchEvent(new Event("workbench:toggle-ai"));
+        return;
+      }
       if (type === "workbench.terminal.progress" || type === "workbench.terminal.slow") {
         heardFromTerminal.current = true;
         if (type === "workbench.terminal.progress") lastProgress.current = Date.now();

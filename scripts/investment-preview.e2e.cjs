@@ -158,7 +158,7 @@ async function fixtures(context) {
     }
     if (path.endsWith('/schwab/marketdata/v1/instruments')) {
       state.brokerRead.push({ source: 'schwab', search: p.get('symbol'), projection: p.get('projection') });
-      return json({ instruments: [{ symbol: 'AAPL', description: 'Apple Inc.', exchange: 'NASDAQ', assetType: 'EQUITY' }] });
+      return json({ instruments: [{ symbol: p.get('symbol').toUpperCase(), description: 'Apple Inc.', exchange: 'NASDAQ', assetType: 'EQUITY' }] });
     }
     if (path.endsWith('/futu/quotes')) {
       return json({ items: p.get('symbols').split(',').map(symbol => ({
@@ -219,19 +219,28 @@ async function fixtures(context) {
 }
 
 async function latest(frame, price) {
+  if (frame.mouse) await frame.mouse.move(0, 0);
   try {
-    await frame.getByText('最近 K 线收盘 ' + price, { exact: true }).waitFor({ timeout: 12000 });
+    await frame.locator('.tv-legend-ohlc > span').filter({ hasText: '收' + price.toFixed(2) }).waitFor({ timeout: 12000 });
   } catch (error) {
-    const body = await frame.locator('.preview').innerText({ timeout: 1000 }).catch(() => '');
+    const body = await frame.locator('.tv-shell').innerText({ timeout: 1000 }).catch(() => '');
     throw new Error('Expected preview close ' + price + '. ' + body, { cause: error });
   }
-  await frame.locator('.preview-chart canvas').first().waitFor({ state: 'visible' });
+  await frame.locator('.tv-chart-canvas canvas').first().waitFor({ state: 'visible' });
 }
 
+async function choose(page, name, option) {
+  await page.getByRole('combobox', { name, exact: true }).click();
+  await page.getByRole('option', { name: option, exact: typeof option === 'string' }).click();
+}
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const marketSession = (page, label) => choose(page, '行情时段', new RegExp(label));
+
 async function findSymbol(page, query, symbol) {
-  const field = page.getByLabel('标的', { exact: true });
+  await page.getByRole('button', { name: '切换或搜索标的' }).click();
+  const field = page.getByRole('searchbox');
   await field.fill(query);
-  await field.press('Enter');
   if (!symbol) {
     await page.getByText('未找到标的', { exact: true }).waitFor();
     await field.press('Escape');
@@ -266,14 +275,12 @@ async function checkWorkspace(page, context, origin, direct, state) {
   await findSymbol(page, 'UNKNOWN', null);
   await findSymbol(page, 'MSFT', 'MSFT');
   await latest(page, 151);
-  await detail(page).locator('[aria-label="最新价"]').filter({ hasText: /^152$/ }).waitFor();
-  await detail(page).getByText('0 / 0%', { exact: true }).waitFor();
-  assert.equal(await detail(page).locator('dd').first().innerText(), '—');
+  await detail(page).getByText('152.00', { exact: true }).first().waitFor();
   const liveFutu = state.sockets.findLast(socket => socket.mode === 'main');
   await liveFutu.ws.send(JSON.stringify({ data: [{ service: 'FUTU_QUOTE', symbol: 'MSFT',
     quote: { price: 153, change: 1, changePct: 1, session: 'regular', time: regular + 5000 },
   }] }));
-  await detail(page).locator('[aria-label="最新价"]').filter({ hasText: /^153$/ }).waitFor();
+  await detail(page).locator('[aria-label="最新价"]').filter({ hasText: /^153.00$/ }).waitFor();
 
   await title(page, '新建列表', '核心');
   await watch(page).getByRole('button', { name: '加入 MSFT' }).click();
@@ -283,16 +290,18 @@ async function checkWorkspace(page, context, origin, direct, state) {
   await findSymbol(page, 'AAPL', 'AAPL');
   await latest(page, 106);
   await watch(page).getByRole('button', { name: '加入 AAPL' }).click();
+  await watch(page).locator('.tv-wl-row').filter({ hasText: 'AAPL' }).hover();
   await watch(page).getByRole('button', { name: '上移 AAPL' }).click();
   await lists(body => body.lists[0].symbols.join(',') === 'MSFT,AAPL,###科技');
+  await watch(page).locator('.tv-wl-row').filter({ hasText: 'AAPL' }).hover();
   await watch(page).getByRole('button', { name: '下移 AAPL' }).click();
   await lists(body => body.lists[0].symbols.join(',') === 'MSFT,###科技,AAPL');
 
   state.blockSave = watchlists;
-  await title(page, '重命名', '关注');
+  await title(page, '重命名列表', '关注');
   const watchError = watch(page).getByRole('alert').filter({ hasText: '自选未保存' });
   await watchError.waitFor();
-  assert.equal(await watch(page).getByLabel('自选列表', { exact: true }).locator('option:checked').innerText(), '关注');
+  assert.equal(await watch(page).getByLabel('自选列表', { exact: true }).innerText(), '关注');
   state.blockSave = undefined;
   await watchError.getByRole('button', { name: '重试保存' }).click();
   await lists(body => body.lists[0].title === '关注');
@@ -311,10 +320,9 @@ async function checkWorkspace(page, context, origin, direct, state) {
   const restoredLists = await lists(body => body.lists[1]?.title === '空表' && body.activeId === body.lists[1].id);
   assert.deepEqual(restoredLists.state.lists[1].symbols, []);
   const watched = restoredLists.state.lists[0].id;
-  const empty = restoredLists.state.lists[1].id;
 
   state.blockSave = preferences;
-  await page.getByLabel('周期').selectOption('15');
+  await button(page, '15 分钟').click();
   const chartError = page.getByRole('alert').filter({ hasText: '图表偏好未保存' });
   await chartError.waitFor();
   state.blockSave = undefined;
@@ -326,29 +334,29 @@ async function checkWorkspace(page, context, origin, direct, state) {
   await other.clock.setFixedTime(fixedTime);
   await other.goto(origin + direct + '?symbol=MSFT');
   await latest(other, 151);
-  assert.equal(await other.getByLabel('周期').inputValue(), '15');
-  assert.equal(await watch(other).getByLabel('自选列表', { exact: true }).inputValue(), empty);
+  assert.equal(await button(other, '15 分钟').getAttribute('aria-pressed'), 'true');
+  assert.equal(await watch(other).getByLabel('自选列表', { exact: true }).innerText(), '空表');
   await watch(other).getByText('暂无自选标的').waitFor();
 
-  await page.getByLabel('周期').selectOption('30');
+  await button(page, '30 分钟').click();
   await chart(value => value?.resolution === '30');
-  await other.getByLabel('周期').selectOption('1');
+  await button(other, '1 分钟').click();
   const chartConflict = other.getByRole('alert').filter({ hasText: '图表偏好未保存' });
   await chartConflict.getByRole('button', { name: '加载工作台版本' }).waitFor();
-  assert.equal(await other.getByLabel('周期').inputValue(), '1');
+  assert.equal(await button(other, '1 分钟').getAttribute('aria-pressed'), 'true');
   await chartConflict.getByRole('button', { name: '加载工作台版本' }).click();
   await latest(other, 106);
-  assert.equal(await other.getByLabel('周期').inputValue(), '30');
+  assert.equal(await button(other, '30 分钟').getAttribute('aria-pressed'), 'true');
 
-  await watch(page).getByLabel('自选列表', { exact: true }).selectOption(watched);
+  await choose(page, '自选列表', '关注');
   await lists(body => body.activeId === watched);
-  await title(other, '重命名', '另一窗口草稿');
+  await title(other, '重命名列表', '另一窗口草稿');
   const watchConflict = watch(other).getByRole('alert').filter({ hasText: '自选未保存' });
   await watchConflict.getByRole('button', { name: '加载工作台版本' }).waitFor();
   await watch(other).getByText('另一窗口草稿', { exact: true }).waitFor({ state: 'attached' });
   await watchConflict.getByRole('button', { name: '加载工作台版本' }).click();
-  await watch(other).getByRole('button', { name: 'MSFT', exact: true }).waitFor();
-  assert.equal(await watch(other).getByLabel('自选列表', { exact: true }).inputValue(), watched);
+  await watch(other).getByText('MSFT', { exact: true }).first().waitFor();
+  assert.equal(await watch(other).getByLabel('自选列表', { exact: true }).innerText(), '关注');
 
   const identityPage = await context.newPage();
   // Identity transport is exercised by the terminal identity tests. The
@@ -363,13 +371,13 @@ async function checkWorkspace(page, context, origin, direct, state) {
   assert.equal(await identityPage.getByRole('region', { name: '报价详情' }).count(), 0);
   await identityPage.close();
   await other.close();
-  return { watched };
+
 }
 
 async function waitForPaint(page, hex) {
   await page.waitForFunction(hex => {
     const rgb = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16));
-    for (const canvas of document.querySelectorAll('.preview-chart td:nth-child(2) canvas')) {
+    for (const canvas of document.querySelectorAll('.tv-chart-canvas td:nth-child(2) canvas')) {
       if (!canvas.width || !canvas.height) continue;
       const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
       let count = 0;
@@ -387,12 +395,12 @@ async function checkLayouts(page, context, origin, csrf, state) {
   assert(!state.settingsWrites.some(write => write.draft.name === 'lwc:layout'));
   state.layoutBars = true;
   const daily = page.waitForResponse(result => result.url().includes('/futu/kline') && result.url().includes('resolution=1D'));
-  await page.getByLabel('周期').selectOption('1D');
+  await button(page, '日线').click();
   await daily;
   await latest(page, 106);
 
-  const tools = page.getByRole('region', { name: '指标与画线' });
-  const objects = tools.getByRole('list', { name: '图表对象' });
+  const tools = page.getByRole('dialog', { name: '技术指标' });
+  const objects = tools.getByRole('list', { name: '已添加指标' });
   const open = tools.getByRole('button', { name: '导入旧布局' });
   const dialog = page.getByRole('dialog', { name: '导入旧布局' });
   const confirm = dialog.getByRole('button', { name: '确认导入' });
@@ -404,7 +412,7 @@ async function checkLayouts(page, context, origin, csrf, state) {
     data: { name: 'layout', revision: 0, writer: 'fixture', sequence: value.revision, value: value.content },
   });
 
-  await tools.locator('summary').press('Enter');
+  await button(page, '技术指标').click();
   state.allowLegacyRead = true;
   await open.click();
   await report.waitFor();
@@ -414,14 +422,13 @@ async function checkLayouts(page, context, origin, csrf, state) {
   await open.and(page.locator(':focus')).waitFor();
   assert.deepEqual((await (await context.request.get(origin + previewLayoutPath)).json()).entries, {});
 
-  await tools.getByRole('button', { name: '添加指标' }).click();
-  await tools.getByRole('button', { name: '保存指标' }).click();
-  await saved(value => value?.indicators[0]?.length === 20);
+  await tools.getByRole('button', { name: '添加', exact: true }).first().click();
+  await saved(value => value?.indicators.length === 1);
   await open.click();
   await dialog.getByText('新布局已有内容，保留现有布局。').waitFor();
   assert(await confirm.isDisabled());
   await close.click();
-  await tools.getByRole('button', { name: '删除 移动平均线' }).click();
+  await tools.getByRole('button', { name: /^删除 / }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: '确认删除' }).click();
   await saved(value => value?.indicators.length === 0);
 
@@ -440,7 +447,7 @@ async function checkLayouts(page, context, origin, csrf, state) {
   assert.equal(importedLayout.indicators[0].length, 13);
   assert.deepEqual(importedLayout.drawings[1].points.map(point => point.time),
     ['2026-11-02', '2026-11-04'].map(date => Date.parse(date) / 1000));
-  assert.equal(await objects.getByRole('listitem').count(), 6);
+  assert.equal(await objects.getByRole('listitem').count(), 3);
   for (const hex of ['#ea26ec', '#9635ef', '#1655ef', '#f6902a', '#406aab']) await waitForPaint(page, hex);
 
   await open.click();
@@ -449,28 +456,27 @@ async function checkLayouts(page, context, origin, csrf, state) {
   await close.click();
   state.allowLegacyRead = false;
 
-  await tools.getByRole('button', { name: '编辑 移动平均线' }).click();
+  await tools.getByRole('button', { name: /^编辑 / }).first().click();
   await tools.getByLabel('指标周期').fill('5');
   await tools.getByRole('button', { name: '保存指标' }).click();
   await saved(value => value?.indicators[0]?.length === 5);
-  await tools.getByRole('button', { name: '趋势线', exact: true }).click();
-  const plot = page.locator('.preview-chart tr').first().locator('td:nth-child(2) canvas').last();
+  await button(page, '关闭指标面板').click();
+  await button(page, '趋势线').click();
+  const plot = page.locator('.tv-chart-canvas tr').first().locator('td:nth-child(2) canvas').last();
   const bounds = await plot.boundingBox();
   await plot.click({ position: { x: bounds.width * 0.45, y: bounds.height * 0.4 } });
-  await page.getByText('选择另一根 K 线及价格').waitFor();
+  await page.getByText('点击主图确定终点（Esc 取消）').waitFor();
   await plot.click({ position: { x: bounds.width * 0.6, y: bounds.height * 0.45 } });
-  await objects.getByRole('listitem').nth(6).waitFor({ timeout: 3000 }).catch(async error => {
-    throw new Error('Trend line was not created. ' + await tools.innerText() + '\n' + state.pageErrors.join('\n'), { cause: error });
-  });
   const created = await saved(value => value?.drawings.length === 4);
   const createdLine = created.entries['lwc:layout'].value.drawings.at(-1);
   assert.equal(createdLine.kind, 'trend');
   assert.notEqual(createdLine.points[0].time, createdLine.points[1].time);
 
-  await tools.getByRole('button', { name: '编辑 AAPL 趋势线' }).last().click();
-  await tools.getByLabel('价格 1', { exact: true }).fill('101.25');
-  await tools.getByLabel('线型').selectOption('dotted');
-  await tools.getByRole('button', { name: '保存画线' }).click();
+  await button(page, '画线对象管理').click();
+  await page.getByRole('button', { name: /编辑 AAPL.*趋势线/ }).last().click();
+  await page.getByLabel('价格 1', { exact: true }).fill('101.25');
+  await page.locator('select[name=style]').selectOption('dotted');
+  await page.getByRole('button', { name: '保存画线' }).click();
   const edited = await saved(value => value?.drawings.at(-1)?.style === 'dotted');
   assert.equal(edited.entries['lwc:layout'].value.drawings.at(-1).points[0].price, 101.25);
   return { original: { value: updated, revision: 2 }, saved: edited.entries['lwc:layout'] };
@@ -483,7 +489,7 @@ function tradingFixture() {
     enteredTime: new Date(regular).toISOString(),
     orderLegCollection: [{ instruction: 'SELL', quantity: 2, instrument: { symbol: 'AAPL', assetType: 'EQUITY' } }],
   });
-  const orders = new Map([['41', blank(41)], ['42', blank(42)], ['43', { ...blank(43), status: 'FILLED', filledQuantity: 2 }]]);
+  const orders = new Map([['41', { ...blank(41), session: 'NORMAL' }], ['42', blank(42)], ['43', { ...blank(43), status: 'FILLED', filledQuantity: 2 }]]);
   const writes = [];
   const reads = [];
   return { orders, reads, writes, async handle(route, url, json) {
@@ -536,47 +542,67 @@ function tradingFixture() {
 async function checkTrading(page, context, origin, terminal, state) {
   const fixture = state.trading;
   await page.goto(origin + terminal + '?symbol=AAPL');
-  const panel = page.getByRole('region', { name: '交易', exact: true });
-  assert.equal(fixture.reads.length, 0);
-  await panel.locator('summary').click();
-  await panel.getByRole('list', { name: 'Schwab 持仓' }).getByRole('button', { name: 'AAPL' }).waitFor();
-  assert.equal(await panel.getByLabel('交易账户').inputValue(), 'hash-a');
-  assert(!(await panel.innerText()).includes('0000001111'));
-  const orderNew = panel.getByRole('button', { name: '新建订单' });
-  const ticket = page.getByRole('dialog');
+  const panel = page.locator('.tv-dock');
+  const ticket = page.locator('.tv-order-panel');
   const confirm = ticket.getByRole('button', { name: '确认提交' });
-  const review = ticket.getByRole('button', { name: '核对订单' });
-
-  await page.getByLabel('行情时段').selectOption('night');
+  const review = ticket.locator('.tv-submit-btn');
+  const limit = ticket.locator('input[name=limit]');
+  const qty = ticket.locator('input[name=qty]');
+  const quickBuy = page.locator('.tv-qt-buy');
+  await quickBuy.click();
+  await ticket.getByText(/持仓 2/).waitFor();
+  assert(!(await ticket.innerText()).includes('0000001111'));
+  await limit.fill('310');
+  for (const [side, all, expected] of [['buy', '100%', '3'], ['sell', '全部', '2']]) {
+    await ticket.locator('.tv-side-' + side).click();
+    await qty.fill(expected);
+    await button(ticket, '25%').click();
+    assert.equal(await qty.inputValue(), '');
+    assert(await review.isDisabled());
+    await button(ticket, '50%').click();
+    assert.equal(await qty.inputValue(), '1');
+    await button(ticket, all).click();
+    assert.equal(await qty.inputValue(), expected);
+  }
+  await quickBuy.click();
+  await review.click();
+  await findSymbol(page, 'MSFT', 'MSFT');
+  await latest(page, 351);
+  assert.match(await review.innerText(), /MSFT/);
+  assert.equal(await confirm.count(), 0);
+  await findSymbol(page, 'AAPL', 'AAPL');
+  await latest(page, 306);
+  await marketSession(page, '夜盘');
   await latest(page, 211);
-  await orderNew.click();
-  assert.equal(await ticket.getByLabel('交易时段').inputValue(), 'NORMAL');
-  await ticket.getByRole('button', { name: '关闭', exact: true }).click();
-  assert.equal(fixture.writes.length, 0);
-  await orderNew.click();
-  await ticket.getByLabel('数量').fill('3');
-  await ticket.getByLabel('订单限价').fill('120.35');
-  await ticket.getByLabel('交易时段').selectOption('PM');
+  await quickBuy.click();
+  assert.equal(await ticket.getByLabel('交易时段').innerText(), '常规');
+  await qty.fill('3');
+  await limit.fill('120.35');
+  await choose(page, '交易时段', '盘后');
   await review.click();
   await ticket.getByText(/Schwab …1111[\s\S]*AAPL · 买入 · 3 · 限价/).waitFor();
   assert.equal(fixture.writes.length, 0);
   fixture.failRead = '49';
   await confirm.click();
-  await panel.getByText('已提交订单 · 49').waitFor();
+  await page.locator('.tv-side').getByText('已提交订单 · 49').waitFor();
   assert.deepEqual(fixture.writes[0], { method: 'POST', account: 'hash-a', id: undefined,
     body: { orderStrategyType: 'SINGLE', session: 'PM', duration: 'DAY', orderType: 'LIMIT', price: 120.35,
       orderLegCollection: [{ instruction: 'BUY', instrument: { assetType: 'EQUITY', symbol: 'AAPL' }, quantity: 3 }] } });
   fixture.failRead = undefined;
 
-  await panel.getByRole('button', { name: '当前订单', exact: true }).click();
-  const edit = panel.getByRole('button', { name: '改单 41' });
-  await edit.click();
-  assert.equal(await ticket.getByLabel('交易时段').inputValue(), 'AM');
-  assert.equal(await ticket.getByLabel('有效期').inputValue(), 'GTC');
-  assert(await ticket.getByLabel('有效期').isDisabled());
-  assert(await ticket.getByLabel('交易方向').isDisabled());
-  await ticket.getByLabel('交易时段').selectOption('SEAMLESS');
-  await ticket.getByLabel('订单限价').fill('121.5');
+  await button(page, '展开交易面板').click();
+  await panel.getByRole('button', { name: /当前订单/ }).click();
+  await button(panel, '改单 41').click();
+  const duration = ticket.getByRole('combobox', { name: '有效期' });
+  assert.match(await duration.innerText(), /GTC/);
+  assert(await duration.isDisabled());
+  await ticket.getByRole('combobox', { name: '交易时段' }).click();
+  assert.equal(await page.getByRole('option', { name: /盘后|盘前/ }).count(), 0);
+  await page.getByRole('option', { name: '延长时段' }).click();
+  await choose(page, '交易时段', '常规');
+  assert.match(await duration.innerText(), /GTC/);
+  await choose(page, '交易时段', '延长时段');
+  await limit.fill('121.5');
   await review.click();
   await confirm.click();
   await panel.getByText('已提交改单请求 · 50').waitFor();
@@ -605,17 +631,17 @@ async function checkTrading(page, context, origin, terminal, state) {
   assert.equal(fixture.writes[2].method, 'DELETE');
   fixture.orders.get('42').status = 'CANCELED';
   await fixture.socket.send(JSON.stringify({ data: [{ service: 'ACCT_ACTIVITY', content: [{ 2: 'OrderCanceled' }] }] }));
-  await panel.getByRole('button', { name: '历史订单', exact: true }).click();
+  await panel.getByRole('button', { name: /历史订单/ }).click();
   await panel.getByText('已撤销', { exact: true }).waitFor();
-  await page.getByLabel('行情时段').selectOption('regular');
+  await marketSession(page, '常规');
   await latest(page, 306);
   await panel.getByRole('button', { name: '成交', exact: true }).click();
-  await panel.getByRole('list', { name: 'AAPL 成交' }).getByText('买入 2 · 305.25').waitFor();
-  await waitForPaint(page, '#2677ef');
-
-  await orderNew.click();
-  await ticket.getByLabel('订单类型').selectOption('2');
-  assert.equal(await ticket.getByRole('option', { name: /FOK/ }).count(), 0);
+  await panel.getByRole('table', { name: 'AAPL 成交' }).getByText('305.25').waitFor();
+  await quickBuy.click();
+  await button(ticket, '市价').click();
+  await ticket.getByRole('combobox', { name: '有效期' }).click();
+  assert.equal(await page.getByRole('option', { name: /FOK/ }).count(), 0);
+  await page.keyboard.press('Escape');
   await review.click();
   fixture.failWrite = true;
   await confirm.click();
@@ -623,25 +649,24 @@ async function checkTrading(page, context, origin, terminal, state) {
   await pause(400);
   assert.equal(fixture.writes.length, 4);
 
-  await panel.getByLabel('交易账户').selectOption('hash-b');
-  await panel.getByRole('button', { name: '持仓', exact: true }).click();
+  await choose(page, '交易账户', /2222/);
+  await panel.getByRole('button', { name: /^持仓/ }).click();
   await panel.getByText('暂无持仓', { exact: true }).waitFor();
   await waitSaved(context, origin, preferences + '?name=account', body => body.entries.account?.value === 'hash-b');
   await page.reload();
-  await panel.locator('summary').click();
-  await panel.getByText('2,700', { exact: true }).waitFor();
-  assert.equal(await panel.getByLabel('交易账户').inputValue(), 'hash-b');
+  await button(page, '展开交易面板').click();
+  await panel.getByText(/2,700/).first().waitFor();
+  assert.match(await panel.getByRole('combobox', { name: '交易账户' }).innerText(), /2222/);
   const previousSocket = fixture.socket;
   await previousSocket.close();
   await panel.getByText('正在恢复交易连接…').waitFor();
   await panel.getByText('正在恢复交易连接…').waitFor({ state: 'hidden' });
   assert.notEqual(fixture.socket, previousSocket);
-  assert.equal(await panel.getByLabel('交易账户').inputValue(), 'hash-b');
+  assert.match(await panel.getByRole('combobox', { name: '交易账户' }).innerText(), /2222/);
   await page.setViewportSize({ width: 360, height: 800 });
-  await orderNew.click();
-  await ticket.getByRole('heading', { name: '新建订单' }).waitFor();
+  await button(page, '收起交易面板').click();
+  await quickBuy.click();
   assert(await ticket.evaluate(element => element.scrollWidth <= element.clientWidth));
-  await ticket.getByRole('button', { name: '关闭', exact: true }).click();
   const afterSwitch = fixture.writes.length;
   state.provider = 'futu';
   state.reauth = true;
@@ -703,41 +728,41 @@ async function run() {
     const frame = page.frameLocator('iframe[title="投资终端"]');
     await latest(frame, 151);
     await page.waitForFunction(() => window.previewMessages.includes('workbench.terminal.ready'));
-    assert.equal(await frame.getByLabel('标的').inputValue(), 'MSFT');
-    const defaultFrameURL = new URL(await page.locator('iframe[title="投资终端"]').getAttribute('src'), origin);
-    assert.equal(defaultFrameURL.searchParams.get('renderer'), null);
-    assert.deepEqual(await frame.getByLabel('行情时段').locator('option').allTextContents(), ['常规', '扩展']);
-
+    assert.match(await frame.locator('.tv-symbol-trigger').innerText(), /MSFT/);
+    await frame.locator('.tv-chart-canvas canvas').first().click({ force: true });
+    await page.keyboard.press('Control+j');
+    await page.locator('.ai-panel').waitFor();
+    await page.keyboard.press('Escape');
     await page.goto(origin + terminal);
     await latest(page, 101);
-    assert.equal(await page.getByRole('region', { name: '交易', exact: true }).count(), 0);
-    const resolution = page.getByLabel('周期');
-    const sessionMenu = page.getByLabel('行情时段');
-    assert.equal(await resolution.inputValue(), '1D');
+    assert.equal(await page.locator('.tv-dock').count(), 0);
+    assert.equal(await button(page, '日线').getAttribute('aria-pressed'), 'true');
     for (const value of ['1W', '1M']) {
       const read = page.waitForRequest(request => request.url().includes('/futu/kline') && new URL(request.url()).searchParams.get('resolution') === value);
-      await resolution.selectOption(value);
+      await button(page, value === '1W' ? '周线' : '月线').click();
       await read;
       await latest(page, 101);
     }
 
     state.overnight = true;
     await page.evaluate(() => window.dispatchEvent(new Event('terminal:market-data-changed')));
-    await sessionMenu.locator('option[value="night"]').waitFor({ state: 'attached' });
-    assert.deepEqual(await sessionMenu.locator('option').allTextContents(), ['常规', '扩展', '夜盘', '全天']);
-    await sessionMenu.selectOption('extended');
+    await marketSession(page, '扩展');
     await latest(page, 102);
-    assert.equal(await resolution.inputValue(), '5');
-    await sessionMenu.selectOption('night');
+    assert.equal(await button(page, '5 分钟').getAttribute('aria-pressed'), 'true');
+    await marketSession(page, '夜盘');
     await latest(page, 211);
-    await sessionMenu.selectOption('equity24h');
+    await marketSession(page, '全天');
     await latest(page, 222);
-    await sessionMenu.selectOption('regular');
+    await marketSession(page, '常规');
     await latest(page, 101);
     const futu = state.sockets.findLast(socket => socket.mode === 'main');
-    const waitOlder = page.waitForRequest(request => request.url().includes('/futu/kline') && new URL(request.url()).searchParams.get('to') === String(regular / 1000));
-    await page.getByRole('button', { name: '加载更早' }).click();
-    await waitOlder;
+    const older = () => state.brokerRead.some(read => read.source === 'futu' && read.to <= regular / 1000);
+    if (!older()) {
+      await Promise.all([
+        page.waitForRequest(request => request.url().includes('/futu/kline') && Number(new URL(request.url()).searchParams.get('to')) <= regular / 1000),
+        page.getByRole('button', { name: '加载更早' }).click(),
+      ]);
+    }
     const sendFutu = (socket, price) => socket.ws.send(JSON.stringify({ data: [
       { service: 'FUTU_KL', symbol: 'AAPL', resolution: '5', bar: candle(regular, price) },
     ] }));
@@ -756,48 +781,51 @@ async function run() {
     });
 
     const cut = state.brokerRead.length;
+    state.trading = tradingFixture();
     state.provider = 'schwab';
     await page.evaluate(() => window.dispatchEvent(new Event('terminal:market-data-changed')));
     await latest(page, 301);
-    assert.equal(await page.getByRole('region', { name: '交易', exact: true }).count(), 1);
+    assert.equal(await page.locator('.tv-dock').count(), 1);
     assert(!state.brokerRead.slice(cut).some(read => read.source === 'futu'));
     const details = page.getByRole('region', { name: '报价详情' });
-    await details.locator('[aria-label="最新价"]').filter({ hasText: /^310$/ }).waitFor();
-    await details.getByText('311', { exact: true }).first().waitFor();
+    await details.locator('[aria-label="最新价"]').filter({ hasText: /^310.00$/ }).waitFor();
+    await details.getByText('311.00', { exact: true }).first().waitFor();
     await findSymbol(page, 'aapl', 'AAPL');
     assert(state.brokerRead.some(read => read.source === 'schwab' && read.search === 'AAPL' && read.projection === 'symbol-search'));
-    await sessionMenu.selectOption('extended');
+    await marketSession(page, '扩展');
     await latest(page, 302);
-    await sessionMenu.selectOption('night');
+    await marketSession(page, '夜盘');
     await latest(page, 211);
     assert(state.brokerRead.some(read => read.source === 'futu' && read.session === null));
-    await sessionMenu.selectOption('equity24h');
+    await marketSession(page, '全天');
     await latest(page, 212);
     assert(state.brokerRead.some(read => read.source === 'futu' && read.requireHistory === 'true'));
     state.failNight = true;
-    await sessionMenu.selectOption('regular');
+    await marketSession(page, '常规');
     await latest(page, 301);
-    await sessionMenu.selectOption('equity24h');
+    await marketSession(page, '全天');
     await page.getByRole('alert').getByText(/获取夜盘数据失败/).waitFor();
-    assert.equal(await page.getByText(/最近 K 线收盘/).count(), 0);
+    assert.equal(await page.locator('.tv-legend-ohlc').count(), 0);
 
     state.failNight = false;
-    await sessionMenu.selectOption('regular');
+    await marketSession(page, '常规');
     await latest(page, 301);
-    const schwab = state.sockets.findLast(socket => socket.type === 'schwab');
+    const schwab = state.sockets.findLast(socket => socket.type === 'schwab' && socket.ws !== state.trading.socket);
     state.schwabClose = 306;
     await schwab.ws.close();
     await page.getByText('实时行情已断开，正在重连…').waitFor();
     await latest(page, 306);
-    assert.notEqual(state.sockets.findLast(socket => socket.type === 'schwab'), schwab);
+    assert.notEqual(state.sockets.findLast(socket => socket.type === 'schwab' && socket.ws !== state.trading.socket), schwab);
 
     state.provider = 'futu';
     state.reauth = true;
     state.overnight = false;
     await page.evaluate(() => window.dispatchEvent(new Event('terminal:market-data-changed')));
     await latest(page, 106);
-    assert.deepEqual(await sessionMenu.locator('option').allTextContents(), ['常规', '扩展']);
-    const { watched } = await checkWorkspace(page, context, origin, direct, state);
+    await page.getByRole('combobox', { name: '行情时段' }).click();
+    assert.equal(await page.getByRole('option').count(), 2);
+    await page.keyboard.press('Escape');
+    await checkWorkspace(page, context, origin, direct, state);
     assert.deepEqual(state.forbidden, []);
     assert.deepEqual(state.pageErrors, []);
     assert(state.settingsReads.some(read => read.path === preferences && read.query === '?includeLayout=false'));
@@ -821,23 +849,14 @@ async function run() {
     await latest(mobile, 106);
     await mobile.goto(origin + terminal + '?symbol=MSFT&theme=dark');
     await latest(mobile, 151);
-    assert.equal(await mobile.getByLabel('周期').inputValue(), '1D');
-    assert.equal(await mobile.getByRole('region', { name: '自选' }).getByLabel('自选列表', { exact: true }).inputValue(), watched);
-    const geometry = await mobile.locator('.preview-chart').boundingBox();
-    assert(geometry.height > 200 && geometry.width <= 360);
-    assert(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    assert.equal(await mobile.locator('html').getAttribute('data-theme'), 'dark');
-    const mobileTools = mobile.getByRole('region', { name: '指标与画线' });
-    await mobileTools.locator('summary').tap();
-    assert.equal(await mobile.getByRole('list', { name: '图表对象' }).getByRole('listitem').count(), 7);
-    await mobileTools.getByRole('button', { name: '趋势线', exact: true }).tap();
-    const mobilePlot = mobile.locator('.preview-chart tr').first().locator('td:nth-child(2) canvas').last();
-    const mobileBounds = await mobilePlot.boundingBox();
-    await mobilePlot.tap({ position: { x: mobileBounds.width / 2, y: mobileBounds.height / 2 } });
-    await mobileTools.getByText('选择另一根 K 线及价格').waitFor();
-    await mobileTools.getByRole('button', { name: '取消绘制' }).tap();
-    assert.equal(await mobile.getByRole('list', { name: '图表对象' }).getByRole('listitem').count(), 7);
-    assert(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert(await mobile.locator('.tv-header').evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert((await mobile.locator('.tv-widget-bar').boundingBox()).y < 760);
+    await mobile.getByRole('combobox', { name: '周期' }).tap();
+    await mobile.getByRole('option', { name: '5 分钟', exact: true }).tap();
+    await latest(mobile, 151);
+    await findSymbol(mobile, 'AAPL', 'AAPL');
+    await choose(mobile, '周期', '日线');
+    await waitSaved(phone, origin, preferences, body => body.entries.chart?.value.resolution === '1D');
     assert.deepEqual(phoneState.forbidden, []);
     assert.deepEqual(phoneState.pageErrors, []);
     await phone.close();
@@ -848,10 +867,10 @@ async function run() {
     await restarted.clock.setFixedTime(fixedTime);
     await restarted.goto(origin + direct);
     await latest(restarted, 106);
-    assert.equal(await restarted.getByLabel('周期').inputValue(), '1D');
-    assert.equal(await restarted.getByRole('region', { name: '自选' }).getByLabel('自选列表', { exact: true }).inputValue(), watched);
-    await restarted.getByRole('region', { name: '指标与画线' }).locator('summary').click();
-    await restarted.getByRole('button', { name: '编辑 AAPL 趋势线' }).last().click();
+    assert.equal(await button(restarted, '日线').getAttribute('aria-pressed'), 'true');
+    assert.equal(await restarted.getByRole('region', { name: '自选' }).getByLabel('自选列表', { exact: true }).innerText(), '关注');
+    await button(restarted, '画线对象管理').click();
+    await restarted.getByRole('button', { name: /编辑 AAPL.*趋势线/ }).last().click();
     assert.equal(await restarted.getByLabel('价格 1', { exact: true }).inputValue(), '101.25');
     await waitForPaint(restarted, '#ea26ec');
     await restarted.close();

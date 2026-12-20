@@ -1,6 +1,6 @@
 import { BellPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Button } from "../../../components/ui/Button";
+import { Button, ButtonAnchor } from "../../../components/ui/Button";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { Notice } from "../../../components/ui/Notice";
 import { Switch } from "../../../components/ui/Switch";
@@ -14,7 +14,8 @@ const MONITOR = "/api/modules/investment/monitor";
 
 export type MonitorDraft = { nonce: number; direction: "up" | "down"; threshold: string };
 
-export function MonitorSidePanel({ symbol, onSelectSymbol, draft }: {
+export function MonitorSidePanel({ symbol, onSelectSymbol, draft, needsAuth }: {
+  needsAuth: boolean;
   symbol: string; onSelectSymbol(code: string): void; draft?: MonitorDraft;
 }) {
   const [rules, setRules] = useState<PriceRule[]>();
@@ -130,6 +131,9 @@ export function MonitorSidePanel({ symbol, onSelectSymbol, draft }: {
         </div>
       </div>
 
+      {needsAuth && <Notice tone="warning" title="监控待授权" action={
+        <ButtonAnchor target="_top" size="sm" variant="secondary" href="/settings?tab=modules&module=investment">连接 Schwab</ButtonAnchor>
+      } />}
       <form className="tv-monitor-form" onSubmit={createRule}>
         <div className="tv-monitor-head">
           <strong>{symbol}</strong>

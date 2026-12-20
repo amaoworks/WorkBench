@@ -11,6 +11,7 @@ import {
   type Bar, type Connection, type MarketStatus, type PreviewMarket, type Provider, type Resolution, type Session,
 } from "./market.js";
 
+import { isAIShortcut } from "../../../shared/keyboard";
 import { Button } from "../../../components/ui/Button";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { Notice } from "../../../components/ui/Notice";
@@ -477,8 +478,17 @@ export function InvestmentPreview() {
       if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "workbench.theme") return;
       if (event.data.theme === "light" || event.data.theme === "dark") setTheme(event.data.theme);
     };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (window.parent === window || !isAIShortcut(event)) return;
+      event.preventDefault();
+      window.parent.postMessage({ type: "workbench.terminal.toggle-ai" }, location.origin);
+    };
+    window.addEventListener("keydown", onKey);
     window.addEventListener("message", receiveTheme);
-    return () => window.removeEventListener("message", receiveTheme);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("message", receiveTheme);
+    };
   }, []);
 
   useEffect(() => {
@@ -508,8 +518,23 @@ export function InvestmentPreview() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeStroke, measuring, selectedDrawing, tools]);
 
+  function selectPeriod(nextResolution: Resolution) {
+    const next = selectionForPeriod({ symbol, session, provider, nextResolution });
+    if (resolution === nextResolution && session === next.session) return;
+    setStroke(undefined);
+    setMeasuring(false);
+    setSelectedDrawingId(undefined);
+    setRangeRequest(undefined);
+    settings.save({ symbol, resolution: next.resolution, session: next.session });
+  }
+
   function selectSymbol(code: string) {
     if (code === symbol) return;
+    setMonitorDraft(undefined);
+    if (!orderSeed?.original) {
+      setOrderSeed(undefined);
+      if (sideTab === "order") setTradingNotice({ text: "已切换至 " + code + "，请重新填写订单" });
+    }
     setStroke(undefined);
     setMeasuring(false);
     setSelectedDrawingId(undefined);
@@ -717,7 +742,13 @@ export function InvestmentPreview() {
           <SymbolSearch key={marketKey} feed={enabled ? feed : null} symbol={symbol}
             provider={provider === "none" ? undefined : provider} onSelect={selectSymbol} />
           <div className="tv-sep" />
-          <div className="tv-header-group" role="group" aria-label="周期">
+          <Select className="tv-select tv-period-menu" aria-label="周期" value={resolution} disabled={!enabled}
+            options={periods.map(item => ({ value: item.value, label: item.name }))}
+            onValueChange={value => {
+              const item = periods.find(period => period.value === value);
+              if (item) selectPeriod(item.value);
+            }} />
+          <div className="tv-header-group tv-period-buttons" role="group" aria-label="周期">
             {periods.map(item => {
               const next = selectionForPeriod({ symbol, session, provider, nextResolution: item.value });
               return (
@@ -729,14 +760,7 @@ export function InvestmentPreview() {
                 aria-label={next.sessionSwitched ? item.name + "（将切换至常规时段）" : item.name}
                 aria-pressed={resolution === item.value}
                 disabled={!enabled}
-                onClick={() => {
-                  if (resolution === item.value && session === next.session) return;
-                  setStroke(undefined);
-                  setMeasuring(false);
-                  setSelectedDrawingId(undefined);
-                  setRangeRequest(undefined);
-                  settings.save({ symbol, resolution: next.resolution, session: next.session });
-                }}
+                onClick={() => selectPeriod(item.value)}
               >
                 {item.short}
               </button>
@@ -774,7 +798,7 @@ export function InvestmentPreview() {
 
         <div className="tv-header-group">
           <Select
-            className="tv-select"
+            className="tv-select tv-session-menu"
             aria-label="行情时段"
             disabled={!enabled}
             value={session}
@@ -980,12 +1004,13 @@ export function InvestmentPreview() {
                   symbol={symbol}
                   quote={currentQuote}
                   seed={orderSeed}
+                  notice={tradingNotice}
                   onClearEdit={() => setOrderSeed(undefined)}
                   onResult={setTradingNotice}
                 />
               )}
               {effectiveSideTab === "monitor" && (
-                <MonitorSidePanel symbol={symbol} onSelectSymbol={selectSymbol} draft={monitorDraft} />
+                <MonitorSidePanel key={symbol} needsAuth={Boolean(market && (!market.status.schwabConnected || market.status.reauthorizationRequired))} symbol={symbol} onSelectSymbol={selectSymbol} draft={monitorDraft} />
               )}
             </aside>
           </>

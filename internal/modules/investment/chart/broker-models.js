@@ -29,11 +29,12 @@ export function buildOrder(order, original) {
     const durationType = order.duration?.type ?? original?.duration ?? 'DAY';
     const duration = DURATIONS[durationType];
     if (!duration || order.duration?.datetime) throw new Error('不支持的订单有效期');
+    if (original && duration !== DURATIONS[original.duration]) throw new Error('改单须保留原订单有效期');
     const session = String(order.customFields?.session ?? order.session ?? original?.session ?? 'NORMAL');
     if (!SESSIONS.includes(session)) throw new Error('不支持的交易时段，请重新选择');
     if (session !== 'NORMAL') {
         const allowed = session === 'SEAMLESS' ? ['DAY', 'GOOD_TILL_CANCEL'] : ['DAY'];
-        const preserved = original?.session === session && original?.duration === duration && !allowed.includes(duration);
+        const preserved = original?.session === session && DURATIONS[original.duration] === duration && !allowed.includes(duration);
         if (type !== 'LIMIT' || assetType !== 'EQUITY' || (!allowed.includes(duration) && !preserved)) {
             throw new Error(session === 'SEAMLESS'
                 ? '延长时段仅支持当天有效或取消前有效的股票限价单'

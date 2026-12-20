@@ -1602,7 +1602,17 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
 }
 
 /* ── Responsive Layout (Tablet & Mobile down to 360px) ── */
+.tv-period-menu { display: none; }
 @media (max-width: 900px) {
+  .tv-period-buttons, .tv-header .tv-sep { display: none; }
+  .tv-period-menu { display: block; }
+  .tv-header { flex-wrap: wrap; padding: 4px 6px; justify-content: flex-start; }
+  .tv-header > .tv-header-group { display: contents; }
+  .tv-symbol-trigger, .tv-period-menu, .tv-session-menu { order: -1; }
+  .tv-symbol-trigger { max-width: 30%; overflow: hidden; }
+  .tv-header .ui-select-trigger { padding: 0 4px; gap: 2px; }
+  .tv-conn { margin-left: auto; }
+  .tv-side { order: 1; }
   html, body, #investment-preview { overflow: auto; }
   .tv-shell { height: auto; min-height: 100%; }
   .tv-body,
@@ -1627,7 +1637,7 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
     overflow-x: auto;
   }
   .tv-rail-sep { width: 1px; height: 20px; margin: 0 4px; }
-  .tv-stage { height: max(320px, 56dvh); flex: 0 0 auto; }
+  .tv-stage { height: max(300px, 48dvh); flex: 0 0 auto; }
   .tv-side { gap: 4px; overflow: visible; }
   .tv-watchlist-pane { max-height: 320px; }
   .tv-details-pane { flex: 0 0 auto; max-height: none; }

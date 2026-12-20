@@ -55,8 +55,9 @@ function initialOrderInput(symbol: string, quote: PreviewQuote | undefined, seed
   };
 }
 
-export function OrderPanel({ trading, symbol, quote, seed, onClearEdit, onResult }: {
+export function OrderPanel({ trading, symbol, quote, seed, notice, onClearEdit, onResult }: {
   trading: TradingController; symbol: string; quote?: PreviewQuote; seed?: OrderDraftSeed;
+  notice?: { text: string; error?: boolean };
   onClearEdit(): void; onResult(result: { text: string; error?: boolean }): void;
 }) {
   const { state, snapshot } = trading;
@@ -94,7 +95,7 @@ export function OrderPanel({ trading, symbol, quote, seed, onClearEdit, onResult
   return (
     <section className="tv-side-panel" aria-label="下单面板">
       <div className="tv-pane-head">
-        <strong className="tv-pane-title">{seed?.original ? `修改订单 #${seed.original.orderId}` : "下单面板"}</strong>
+        <strong className="tv-pane-title">{seed?.original ? `修改 ${targetSymbol} #${seed.original.orderId}` : "下单面板"}</strong>
         <div className="tv-pane-actions">
           {seed?.original && (
             <button type="button" className="tv-icon-btn" title="退出改单" aria-label="退出改单" onClick={onClearEdit}>
@@ -104,6 +105,7 @@ export function OrderPanel({ trading, symbol, quote, seed, onClearEdit, onResult
         </div>
       </div>
       <div className="tv-side-scroll">
+        {notice && <p role={notice.error ? "alert" : "status"} className="tv-dock-msg">{notice.text}</p>}
         <OrderForm
           key={formKey}
           account={account}
@@ -156,7 +158,6 @@ function OrderForm({
   });
   const [review, setReview] = useState<TradePayload>();
   const [error, setError] = useState("");
-  const [status, setStatus] = useState<{ text: string; error?: boolean }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const back = useRef<HTMLButtonElement>(null);
@@ -191,6 +192,7 @@ function OrderForm({
     .map(([key, title]) => ({ value: key, label: `${key}（${title}）` }));
 
   const sessionOptions = Object.entries(orderSessions)
+    .filter(([key]) => !original || original.session === key || input.duration.type !== "GTC" || key === "NORMAL" || key === "SEAMLESS")
     .filter(([key]) => key === "NORMAL" || (!isOption && input.type === 1 && !["FOK", "IOC"].includes(input.duration.type)))
     .map(([key, title]) => ({ value: key, label: title }));
 
@@ -219,15 +221,12 @@ function OrderForm({
   }
 
   function applyPercent(ratio: number) {
-    if (input.side === -1 && position && position.qty > 0) {
-      const shares = ratio >= 1 ? position.qty : Math.floor(position.qty * ratio);
-      if (shares > 0) setQtyText(String(shares));
-      return;
-    }
-    if (input.side === 1 && balances?.buyingPower && refPrice && refPrice > 0) {
-      const shares = Math.floor((balances.buyingPower * ratio) / (refPrice * multiplier));
-      if (shares > 0) setQtyText(String(shares));
-    }
+    const available = input.side === -1
+      ? position?.qty ?? 0
+      : (balances?.buyingPower ?? 0) / ((refPrice ?? 0) * multiplier);
+    const shares = input.side === -1 && ratio === 1 ? available : Math.floor(available * ratio);
+    setQtyText(shares > 0 ? String(shares) : "");
+    setError(shares > 0 ? "" : "该比例不足一个交易单位，请调整数量");
   }
 
   function examine(event: FormEvent<HTMLFormElement>) {
@@ -246,7 +245,6 @@ function OrderForm({
       setReview(tradePayloadSchema.parse(buildOrder(priced, original)));
       setInput(priced);
       setError("");
-      setStatus(undefined);
       requestAnimationFrame(() => back.current?.focus());
     } catch (failure) {
       setError(errorMessage(failure));
@@ -266,13 +264,11 @@ function OrderForm({
         : await broker.placeOrder(input, account.id);
       const description = original ? "已提交改单请求" : "已提交订单";
       const message = { text: description + (result.orderId ? " · " + result.orderId : "，请刷新订单核对") };
-      setStatus(message);
       onResult(message);
       setReview(undefined);
       if (original) onClearEdit();
     } catch (failure) {
       const message = { text: errorMessage(failure), error: true };
-      setStatus(message);
       onResult(message);
       setReview(undefined);
     } finally {
@@ -471,7 +467,7 @@ function OrderForm({
               step={isOption ? "1" : "any"}
               required
               value={qtyText}
-              onChange={event => setQtyText(event.target.value)}
+              onChange={event => { setQtyText(event.target.value); setError(""); }}
             />
           </label>
 
@@ -513,7 +509,7 @@ function OrderForm({
                     setInput(current => ({
                       ...current,
                       session: next,
-                      duration: next === "AM" || next === "PM" ? { type: "DAY" } : current.duration,
+                      duration: !original && (next === "AM" || next === "PM") ? { type: "DAY" } : current.duration,
                     }));
                   }
                 }}
@@ -550,11 +546,10 @@ function OrderForm({
           </div>
 
           {error && <p role="alert" className="pnl-up">{error}</p>}
-          {status && <p role={status.error ? "alert" : "status"} className={status.error ? "pnl-up" : "tv-muted"}>{status.text}</p>}
 
           <button
             type="submit"
-            disabled={!connected || waitingForPosition}
+            disabled={!connected || waitingForPosition || !(parsedQty > 0)}
             className={input.side === 1 ? "tv-submit-btn tv-submit-buy" : "tv-submit-btn tv-submit-sell"}
           >
             {waitingForPosition ? "等待读取持仓" : original ? "核对改单" : `${input.side === 1 ? "买入" : "卖出"} ${symbol} · 核对`}

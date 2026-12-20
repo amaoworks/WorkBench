@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bell, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../../components/ui/Badge";
-import { Button } from "../../components/ui/Button";
+import { Button, ButtonLink } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -13,7 +13,7 @@ import { Skeleton } from "../../components/ui/States";
 import { Switch } from "../../components/ui/Switch";
 import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
 import { useTelegramRecipient } from "../../features/settings/queries";
-import { deletePriceRule, savePriceRule, usePriceHistory, usePriceMonitor } from "./queries";
+import { deletePriceRule, savePriceRule, useMarketDataStatus, usePriceHistory, usePriceMonitor } from "./queries";
 import type { PriceRule, PriceRuleInput } from "./schema";
 import { formatDateTime } from "../../shared/format";
 import { moduleQueryKey } from "../../shared/queryKeys";
@@ -33,6 +33,8 @@ const price = (value: number | null) =>
 
 export function InvestmentMonitor() {
   const monitor = usePriceMonitor();
+  const market = useMarketDataStatus();
+  const needsAuth = market.data && (!market.data.schwabConnected || market.data.reauthorizationRequired);
   const history = usePriceHistory();
   const telegram = useTelegramRecipient();
   const client = useQueryClient();
@@ -72,7 +74,7 @@ export function InvestmentMonitor() {
                       data?.status === "error" || data?.status === "stale" ? "danger" : data?.status === "monitoring" ? "info" : "neutral"
                     }
                   >
-                    {data ? states[data.status] : "状态未知"}
+                    {needsAuth ? "待授权" : data ? states[data.status] : "状态未知"}
                   </Badge>
                 )}
               </h2>
@@ -97,6 +99,9 @@ export function InvestmentMonitor() {
             </Button>
           </div>
         </div>
+        {needsAuth && <Notice className="mt-3" tone="warning" title="监控待授权" action={
+          <ButtonLink size="sm" variant="secondary" to="/settings?tab=modules&module=investment">连接 Schwab</ButtonLink>
+        }>授权后开始检查已启用的规则。</Notice>}
         {(monitor.isError || data?.lastError) && (
           <Notice className="mt-3" tone="danger" title="监控状态异常">
             {monitor.error?.message || data?.lastError}
@@ -135,7 +140,7 @@ export function InvestmentMonitor() {
                     </span>
                   </h3>
                   <div className="mt-1">
-                    <Badge tone={rule.enabled ? "info" : "neutral"}>{rule.enabled ? "已启用" : "已暂停"}</Badge>
+                    <Badge tone={rule.enabled ? "info" : "neutral"}>{rule.enabled ? needsAuth ? "待授权" : "已启用" : "已暂停"}</Badge>
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1">
@@ -154,7 +159,7 @@ export function InvestmentMonitor() {
                         })
                       }
                     />
-                    <span aria-hidden="true">{rule.enabled ? "已启用" : "已暂停"}</span>
+                    <span aria-hidden="true">{rule.enabled ? needsAuth ? "待授权" : "已启用" : "已暂停"}</span>
                   </label>
                   <Button size="sm" variant="ghost" disabled={editing !== null} onClick={() => setEditing(rule)}>
                     编辑

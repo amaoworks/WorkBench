@@ -1,3 +1,4 @@
+import { isAIShortcut } from "../shared/keyboard";
 import { unreadCountSchema, type WorkbenchModule } from "../shared/schema";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Bell, CheckSquare2, LayoutDashboard } from "lucide-react";
@@ -94,13 +95,18 @@ export function Layout() {
   }, []);
   // Ctrl+J (⌘J on macOS) toggles the AI panel from anywhere, including inside text fields.
   useEffect(() => {
+    const toggle = () => setAIOpen(value => !value);
     const onKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "j") return;
+      if (!isAIShortcut(event)) return;
       event.preventDefault();
-      setAIOpen((value) => !value);
+      toggle();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("workbench:toggle-ai", toggle);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("workbench:toggle-ai", toggle);
+    };
   }, []);
   const [navCache] = useState(() => readNavCache(navCacheKey));
   // Every enabled module keeps its slot; only the ready ones get routes.
