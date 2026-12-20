@@ -13,6 +13,7 @@ export type ModuleMenuItem = {
 export type WidgetMeta = {
   icon?: ComponentType<{ size?: number }>;
   summaryOrder?: number;
+  emptyAction?: Pick<ModuleMenuItem, "to" | "label">;
 };
 
 export type ModuleUI = {

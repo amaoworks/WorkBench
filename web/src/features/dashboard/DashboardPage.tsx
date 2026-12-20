@@ -8,7 +8,7 @@ import { dashboardSchema, widgetCatalogSchema, type ConfigurableWidget, type Wid
 import { DashboardSignalsContext, WidgetHeaderSlotContext, type OverviewSummary } from "../../shared/dashboard";
 import { widgetMetaRegistry, widgetRegistry } from "../../modules/registry";
 import { Card } from "../../components/ui/Card";
-import { Button } from "../../components/ui/Button";
+import { Button, ButtonLink } from "../../components/ui/Button";
 import { Skeleton } from "../../components/ui/States";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
@@ -64,19 +64,23 @@ export default function DashboardPage() {
   // Only the first configured card may lead, preserving the user's card order.
   const lead = widgets[0]?.size === "large" ? widgets[0] : undefined;
   const rest = widgets.filter((widget) => widget !== lead);
+  const actions = widgets.flatMap(widget => widgetMetaRegistry[widget.widgetKind]?.emptyAction ?? []);
   const tiles = Object.entries(summaries).sort(([a], [b]) => summaryRank(a) - summaryRank(b));
   return (
     <div className="page overview-page">
       <header className="overview-hero">
         <h1>总览</h1>
         <p>{todayLabel()}</p>
-        <Button className="overview-edit" variant="ghost" size="sm" aria-pressed={editing} onClick={() => setEditing(!editing)}>
-          <LayoutGrid size={14} />
-          {editing ? "完成" : "配置卡片"}
-        </Button>
+        {!editing && (
+          <Button className="overview-edit" variant="ghost" size="sm" onClick={() => setEditing(true)}>
+            <LayoutGrid size={14} />
+            配置卡片
+          </Button>
+        )}
       </header>
       {editing && (
         <Card className="mb-5 p-5">
+          {!catalog.data && <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>取消</Button>}
           {catalog.isPending ? (
             <Skeleton className="h-32" />
           ) : catalog.isError ? (
@@ -84,7 +88,7 @@ export default function DashboardPage() {
               {catalog.error.message}
             </Notice>
           ) : (
-            <LayoutEditor key={JSON.stringify(catalog.data)} widgets={catalog.data.widgets} onSaved={() => setEditing(false)} />
+            <LayoutEditor widgets={catalog.data.widgets} onSaved={() => setEditing(false)} />
           )}
         </Card>
       )}
@@ -127,9 +131,15 @@ export default function DashboardPage() {
             <DashboardCard key={widget.id} widget={widget} />
           ))}
         </div>
-        {widgets.length > 0 && (
+        {configured.length > 0 && !editing && tiles.length === 0 && (
           <Card className="dashboard-all-empty">
-            <EmptyState title="暂无内容" />
+            <EmptyState title="暂无内容" action={actions.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-2">
+                {actions.map((action, index) => (
+                  <ButtonLink key={action.to} to={action.to} variant={index === 0 ? "primary" : "secondary"}>{action.label}</ButtonLink>
+                ))}
+              </div>
+            )} />
           </Card>
         )}
       </DashboardSignalsContext.Provider>
@@ -224,6 +234,7 @@ function LayoutEditor({ widgets, onSaved }: { widgets: ConfigurableWidget[]; onS
     onSuccess: async () => {
       await refresh();
       toast.success("已恢复默认布局");
+      onSaved();
     },
     onError: (err) => toast.error(err.message),
   });
@@ -238,7 +249,14 @@ function LayoutEditor({ widgets, onSaved }: { widgets: ConfigurableWidget[]; onS
   }
   return (
     <fieldset disabled={busy}>
-      <legend className="mb-3 font-medium">总览卡片</legend>
+      <legend className="sr-only">总览卡片</legend>
+      <div className="layout-actions">
+        <h2 className="mr-auto font-medium">总览卡片</h2>
+        <Button size="sm" variant="ghost" type="button" onClick={onSaved} disabled={busy}>取消</Button>
+        <Button size="sm" onClick={() => save.mutate()} disabled={busy}>
+          {save.isPending ? "保存中…" : "保存"}
+        </Button>
+      </div>
       {items.map((item, index) => (
         <div key={item.id} className="layout-row">
           <div className="layout-name flex flex-1 items-center gap-2">
@@ -268,14 +286,8 @@ function LayoutEditor({ widgets, onSaved }: { widgets: ConfigurableWidget[]; onS
         </div>
       ))}
       <div className="mt-4 flex gap-3">
-        <Button onClick={() => save.mutate()} disabled={busy}>
-          {save.isPending ? "保存中…" : "保存"}
-        </Button>
         <Button variant="secondary" onClick={() => reset.mutate()} disabled={busy}>
           恢复默认
-        </Button>
-        <Button variant="ghost" type="button" onClick={() => { setItems(widgets); onSaved(); }} disabled={busy}>
-          取消
         </Button>
       </div>
     </fieldset>

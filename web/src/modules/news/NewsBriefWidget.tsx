@@ -44,7 +44,7 @@ export default function NewsBriefWidget({ widget }: { widget: Widget }) {
           title: "资讯",
           value: summaryData.unread,
           unit: "篇未读文章",
-          detail: summaryData.digest ? "AI 简报已生成" : `${summaryData.sources} 个订阅源`,
+          detail: summaryData.digest ? (summaryData.digest.aiUsed ? "AI 简报已生成" : "简报已生成") : `${summaryData.sources} 个订阅源`,
           to: "/news",
         }
       : null,

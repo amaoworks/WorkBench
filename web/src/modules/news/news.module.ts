@@ -7,6 +7,6 @@ export default {
   settings: lazy(() => import("./NewsSettings")),
   pages: { "news.list": lazy(() => import("./NewsPage")) },
   widgets: { "news.brief": lazy(() => import("./NewsBriefWidget")) },
-  widgetMeta: { "news.brief": { icon: Newspaper, summaryOrder: 2 } },
+  widgetMeta: { "news.brief": { icon: Newspaper, summaryOrder: 2, emptyAction: { label: "添加订阅源", to: "/news?tab=sources&new=1" } } },
   icons: { newspaper: Newspaper },
 } satisfies ModuleUI;

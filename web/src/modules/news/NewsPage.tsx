@@ -27,11 +27,12 @@ export default function NewsPage() {
   const requested = params.get("tab");
   const active: Tab = allTabs.some((tab) => tab.id === requested) ? (requested as Tab) : "articles";
   const stats = useNewsStats();
-  const [addSource, setAddSource] = useState(false);
+  const [addSource, setAddSource] = useState(params.get("new") === "1" && active === "sources");
 
   function selectTab(tab: Tab, { add = false }: { add?: boolean } = {}) {
     setAddSource(add);
     const next = new URLSearchParams(params);
+    next.delete("new");
     if (tab === "articles") next.delete("tab");
     else next.set("tab", tab);
     setParams(next, { replace: true });

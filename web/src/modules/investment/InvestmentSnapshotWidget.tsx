@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Widget } from "../../shared/schema";
-import { Button, ButtonLink } from "../../components/ui/Button";
+import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
@@ -32,12 +32,7 @@ export default function InvestmentSnapshotWidget({ widget }: { widget: Widget })
       </Notice>
     );
   const data = snapshot.data;
-  if (data.status === "disconnected")
-    return (
-      <WidgetSetup action={<ButtonLink size="sm" variant="secondary" to="/settings?tab=modules&module=investment">连接券商</ButtonLink>}>
-        未连接 Schwab 账户
-      </WidgetSetup>
-    );
+  if (data.status === "disconnected") return null;
   if (data.status === "reauth")
     return (
       <WidgetSetup action={<Button size="sm" onClick={() => { window.location.href = SCHWAB_LOGIN_PATH; }}>重新授权</Button>}>
