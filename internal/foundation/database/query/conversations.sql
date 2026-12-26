@@ -41,10 +41,10 @@ WHERE c.id = sqlc.arg(conversation_id) AND c.user_id = sqlc.arg(user_id) AND c.a
 
 -- name: SaveAssistantMessage :execrows
 INSERT INTO ai_messages(id, conversation_id, role, content_json, provider, model, created_at)
-SELECT sqlc.arg(id), c.id, 'assistant', sqlc.arg(content_json), 'openai', sqlc.narg(model), sqlc.arg(created_at)
+SELECT sqlc.arg(id), c.id, 'assistant', sqlc.arg(content_json), sqlc.narg(provider), sqlc.narg(model), sqlc.arg(created_at)
 FROM ai_conversations c
 WHERE c.id = sqlc.arg(conversation_id) AND c.user_id = sqlc.arg(user_id) AND c.archived_at IS NULL
-ON CONFLICT(id) DO UPDATE SET content_json = excluded.content_json
+ON CONFLICT(id) DO UPDATE SET content_json = excluded.content_json, provider = excluded.provider
 WHERE ai_messages.conversation_id = excluded.conversation_id AND ai_messages.role = 'assistant';
 
 -- name: ListRecentConversationMessages :many

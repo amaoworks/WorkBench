@@ -17,3 +17,7 @@ coverage.out
 !/.env.example
 web/node_modules/.tmp/
 /secrets/
+
+ai-runtime/dist/
+ai-runtime/node_modules/
+ai-runtime/runtime.mjs

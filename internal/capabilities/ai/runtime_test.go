@@ -18,7 +18,7 @@ func aiUserContext(id string) context.Context {
 	return contracts.WithPrincipal(context.Background(), contracts.Principal{UserID: id, Role: contracts.RoleUser})
 }
 
-func openAIDatabase(t *testing.T) *workbenchdb.Database {
+func openAIDatabase(t testing.TB) *workbenchdb.Database {
 	t.Helper()
 	database, err := workbenchdb.Open(context.Background(), workbenchdb.Config{Path: filepath.Join(t.TempDir(), "data.db")})
 	if err != nil {

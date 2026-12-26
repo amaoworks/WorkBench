@@ -29,6 +29,7 @@ name="workbench_${VERSION}_linux_${ARCH}"
 mkdir -p "$staging/$name"
 container=$(docker create "$IMAGE")
 docker cp "$container:/workbench" "$staging/$name/workbench"
+docker cp "$container:/ai-runtime" "$staging/$name/ai-runtime"
 chmod 0755 "$staging/$name/workbench"
 cp README.md LICENSE.md "$staging/$name/"
 mkdir -p "$staging/$name/web/public"

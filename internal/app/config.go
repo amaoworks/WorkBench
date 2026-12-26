@@ -28,6 +28,7 @@ type Config struct {
 	OpenAIAPIKey        string
 	OpenAIBaseURL       string
 	OpenAIModel         string
+	AIRuntime           string
 	ShutdownGrace       time.Duration
 	LogLevel            string
 	FutuPrivateKeyFile  string

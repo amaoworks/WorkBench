@@ -29,9 +29,13 @@ else
     npm run build
     cd "$repo_root"
 
+    npm ci --prefix ai-runtime
+    npm run check --prefix ai-runtime
+    npm run build --prefix ai-runtime
     for arch in amd64 arm64; do
         name="workbench_${VERSION}_linux_${arch}"
-        mkdir -p "$staging/$name"
+        mkdir -p "$staging/$name/ai-runtime"
+        cp ai-runtime/dist/runtime.mjs "$staging/$name/ai-runtime/"
         GOOS=linux GOARCH="$arch" OUTPUT="$staging/$name/workbench" ./scripts/compile.sh
         cp README.md LICENSE.md "$staging/$name/"
         mkdir -p "$staging/$name/web/public"

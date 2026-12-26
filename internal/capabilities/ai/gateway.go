@@ -20,12 +20,19 @@ func NewGateway(provider contracts.AIProvider, runtime *ToolRuntime) (*Gateway, 
 	if runtime == nil {
 		return nil, errors.New("tool runtime is required")
 	}
-	return &Gateway{provider: provider, runtime: runtime}, nil
+	g := &Gateway{runtime: runtime}
+	g.SetProvider(provider)
+	return g, nil
 }
 
 func (g *Gateway) SetProvider(provider contracts.AIProvider) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if pi, ok := provider.(*PiProvider); ok {
+		bound := *pi
+		bound.tools = g.runtime
+		provider = &bound
+	}
 	g.provider = provider
 }
 
@@ -64,6 +71,9 @@ func (g *Gateway) Generate(ctx context.Context, request contracts.GenerateReques
 	if provider == nil {
 		return contracts.GenerateResult{}, ErrUnavailable
 	}
+	if pi, ok := provider.(*PiProvider); ok {
+		return pi.Generate(ctx, request)
+	}
 	var executions []contracts.ToolExecution
 	var usage contracts.AIUsage
 	for round := 0; round <= 4; round++ {
@@ -75,8 +85,7 @@ func (g *Gateway) Generate(ctx context.Context, request contracts.GenerateReques
 		if err != nil {
 			return contracts.GenerateResult{}, err
 		}
-		usage.InputTokens += result.Usage.InputTokens
-		usage.OutputTokens += result.Usage.OutputTokens
+		addUsage(&usage, result.Usage)
 		if len(result.ToolCalls) == 0 {
 			result.ToolExecutions = executions
 			result.Usage = usage
@@ -101,6 +110,9 @@ func (g *Gateway) Stream(ctx context.Context, request contracts.GenerateRequest)
 	provider := g.snapshot()
 	if provider == nil {
 		return nil, ErrUnavailable
+	}
+	if pi, ok := provider.(*PiProvider); ok {
+		return pi.Stream(ctx, request)
 	}
 	streamCtx, cancel := context.WithCancel(ctx)
 	stream := &gatewayStream{events: make(chan contracts.AIStreamEvent, 32), cancel: cancel}
@@ -153,8 +165,7 @@ func (g *Gateway) runStream(ctx context.Context, provider contracts.AIProvider, 
 		}
 		if len(completed.ToolCalls) == 0 {
 			completed.ToolExecutions = executions
-			usage.InputTokens += completed.Usage.InputTokens
-			usage.OutputTokens += completed.Usage.OutputTokens
+			addUsage(&usage, completed.Usage)
 			completed.Usage = usage
 			select {
 			case events <- contracts.AIStreamEvent{Type: "response.completed", Result: completed, Done: true}:
@@ -163,8 +174,7 @@ func (g *Gateway) runStream(ctx context.Context, provider contracts.AIProvider, 
 			return
 		}
 
-		usage.InputTokens += completed.Usage.InputTokens
-		usage.OutputTokens += completed.Usage.OutputTokens
+		addUsage(&usage, completed.Usage)
 		if round == 4 {
 			break
 		}

@@ -2,7 +2,7 @@
 
 | 目录 | 当前职责 |
 |---|---|
-| `ai/` | Provider、文本生成、Gateway、AI Tool runtime 与审计 |
+| `ai/` | Pi AI 运行时进程管理（stdio NDJSON）、多协议推理、文本生成、Gateway、AI Tool runtime、审计与每日用量统计 |
 | `conversation/` | 对话持久化、普通与流式 HTTP 对话；组合 AI Gateway |
 | `dashboard/` | Widget 聚合、完整目录、布局保存与恢复 |
 | `notifications/` | 通知持久化、已读/归档、未读数、SSE、第三方统一推送网关、Telegram/飞书/微信 ClawBot 双向渠道与投递记录 |

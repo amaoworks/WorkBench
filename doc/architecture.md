@@ -28,7 +28,7 @@ internal/
     identity/                  实体 ID
     logging/                   JSON 日志、等级校验与动态过滤
   capabilities/
-    ai/                        Provider、文本生成、工具执行与审计
+    ai/                        Pi AI 运行时进程管理、NDJSON IPC、文本生成、工具执行与用量统计
     conversation/              对话持久化、普通响应与流式响应
     dashboard/                 Widget 目录和总览布局
     notifications/             通知持久化、状态操作、SSE、第三方统一推送网关
@@ -57,6 +57,7 @@ web/src/
   styles.css                   主题变量与共享样式
   assets/fonts/                本地打包的 Outfit 标题字体（woff2 与 SIL OFL 许可证）
 deploy/                        systemd、反向代理与 Compose 网络配置
+ai-runtime/                    轻量 Node.js Pi AI Runtime（`@earendil-works/pi-ai` + `@earendil-works/pi-agent-core`）
 .github/workflows/             CI 验证与版本标签发布
 Dockerfile / compose.yaml       镜像构建与单实例容器部署
 examples/external-module/      独立进程的外部模块协议示例（不编入核心）
@@ -104,6 +105,6 @@ contracts → 标准库
 - 开放接入通过可选契约 `ModuleOpenAPIProvider` 装配版本化路由 `/api/v1/<module>/*`，并与 `/api/v1/notifications`、`/mcp` 及 OAuth 2.1 端点共用外部 Bearer 鉴权与作用域校验，详见[开放 API 与 MCP](open-api.md)。
 - Job 的定义来自代码，数据库保存调度状态和运行记录。支持 cron、interval、once，运行前检查模块状态；恢复时依据 misfire 配置跳过或补跑一次，启动补跑与正常调度共享单实例执行门控，并在 `Shutdown` 时统一取消和等待。
 - 通知服务统一保存通知及变更事件。SSE 将变更告知浏览器，浏览器再查询通知数据；它不提供完整事件历史回放。
-- 对话使用 AI Gateway，可调用启用模块注册的 Tool；业务主动生成文本使用 `contracts.TextGenerator`，该接口不执行业务工具。两者共享设置中的 Provider，保存设置后新请求使用新配置。
+- 对话、翻译、摘要与简报统一经 `ai.PiProvider` 与按需启动的 Node.js Pi AI Runtime（stdio NDJSON 多路复用）执行；未启用 AI 时不启动子进程，空闲 5 分钟自动停止。工具循环由 `pi-agent-core` 驱动，但所有业务工具校验、权限身份（`contracts.Principal`）、幂等与审计全部在 Go `ai.ToolRuntime` 内执行，Node 进程不接触数据库或业务实现。
 - Dashboard 合并模块 Widget 声明和持久化布局，业务 Widget 自己读取数据。平台设置和业务设置分别由 `features/settings` 与模块的设置组件负责。个人设置位于 `/settings`，管理员也在此管理本人配置；后台设置位于受管理员路由保护的 `/admin/settings`，负责用户、全局启停及共享服务。模块两类设置通过 Registry 装配，不在外壳绑定具体业务组件。外部模块使用宿主通用 iframe 容器加载远端页面和后台业务设置，不注册总览 Widget、Job、事件或 AI Tool。
 

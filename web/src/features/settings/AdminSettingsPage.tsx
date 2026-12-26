@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Blocks, Bot, Database, Radio, Save, Users } from "lucide-react";
+import { Blocks, Bot, ChevronDown, ChevronRight, Database, Radio, Save, Users } from "lucide-react";
 import { toast } from "sonner";
 import { apiValidated } from "../../shared/api";
 import { useIsAdmin } from "../../shared/auth";
@@ -11,7 +11,7 @@ import { Notice } from "../../components/ui/Notice";
 import { Skeleton } from "../../components/ui/States";
 import { Switch } from "../../components/ui/Switch";
 import { Select } from "../../components/ui/Select";
-import { fetchAIModels, saveAISettings, testAISettings, useSettings, type AISettings, type Settings } from "./queries";
+import { fetchAIModels, saveAISettings, testAISettings, useAIUsage, useSettings, type AIAPI, type AISettings, type Settings } from "./queries";
 import { backupSchema } from "./schema";
 import { LoggingPanel } from "./LoggingPanel";
 import { ModulesPanel } from "./ModulesPanel";
@@ -65,9 +65,21 @@ function AdminSettings() {
   );
 }
 
+const AI_API_OPTIONS: readonly { value: AIAPI; label: string; defaultUrl: string }[] = [
+  { value: "openai-responses", label: "OpenAI Responses", defaultUrl: "https://api.openai.com/v1" },
+  { value: "openai-completions", label: "OpenAI Chat Completions", defaultUrl: "https://api.openai.com/v1" },
+  { value: "anthropic-messages", label: "Anthropic Messages", defaultUrl: "https://api.anthropic.com" },
+  { value: "google-generative-ai", label: "Google Gemini", defaultUrl: "https://generativelanguage.googleapis.com/v1beta" },
+];
+
+function defaultAIBaseUrl(api: AIAPI): string {
+  return AI_API_OPTIONS.find((item) => item.value === api)?.defaultUrl ?? "https://api.openai.com/v1";
+}
+
 function AIForm({ value }: { value: AISettings }) {
   const client = useQueryClient();
   const [enabled, setEnabled] = useState(value.enabled);
+  const [api, setApi] = useState<AIAPI>(value.api);
   const [baseUrl, setBaseUrl] = useState(value.baseUrl);
   const [model, setModel] = useState(value.model);
   const [models, setModels] = useState(value.models);
@@ -75,6 +87,8 @@ function AIForm({ value }: { value: AISettings }) {
   const [candidates, setCandidates] = useState<string[]>([]);
   const [candidate, setCandidate] = useState("");
   const [discoveryComplete, setDiscoveryComplete] = useState(false);
+  const [showUsage, setShowUsage] = useState(false);
+  const usage = useAIUsage(30, showUsage);
   const connectionRevision = useRef(0);
   function connectionChanged() {
     connectionRevision.current += 1;
@@ -93,12 +107,12 @@ function AIForm({ value }: { value: AISettings }) {
   const [apiKey, setApiKey] = useState("");
   const [clearApiKey, setClearApiKey] = useState(false);
   const [testResult, setTestResult] = useState("");
-  const payload = () => ({ enabled, baseUrl, model, models, apiKey, clearApiKey });
+  const payload = () => ({ enabled, api, baseUrl, model, models, apiKey, clearApiKey });
   const discovery = useMutation({
     mutationFn: async () => {
       const revision = connectionRevision.current;
       try {
-        const result = await fetchAIModels({ baseUrl, apiKey, clearApiKey });
+        const result = await fetchAIModels({ api, baseUrl, apiKey, clearApiKey });
         return { ...result, revision };
       } catch (error) {
         if (revision !== connectionRevision.current) return { models: [], revision };
@@ -129,7 +143,7 @@ function AIForm({ value }: { value: AISettings }) {
     onError: (err) => setTestResult(err.message),
   });
   const busy = save.isPending || test.isPending;
-  const dirty = enabled !== value.enabled || baseUrl !== value.baseUrl || model !== value.model
+  const dirty = enabled !== value.enabled || api !== value.api || baseUrl !== value.baseUrl || model !== value.model
     || JSON.stringify(models) !== JSON.stringify(value.models) || apiKey !== "" || clearApiKey;
   const modelReady = models.length > 0 && models.includes(model);
   const needsModel = enabled && !clearApiKey;
@@ -143,10 +157,24 @@ function AIForm({ value }: { value: AISettings }) {
         <Switch label="启用 AI 服务" checked={enabled} disabled={busy} onChange={setEnabled} />
       </div>
       <fieldset disabled={busy} className="form-fields" onChange={() => setTestResult("")}>
+        <Field label="接口协议">
+          <Select
+            value={api}
+            onValueChange={(next) => {
+              const target = next as AIAPI;
+              if (baseUrl.trim() === "" || baseUrl.trim() === defaultAIBaseUrl(api)) {
+                setBaseUrl(defaultAIBaseUrl(target));
+              }
+              setApi(target);
+              connectionChanged();
+            }}
+            options={AI_API_OPTIONS.map(({ value: optValue, label }) => ({ value: optValue, label }))}
+          />
+        </Field>
         <Field label="接口地址">
           <input
             type="url" value={baseUrl} onChange={(e) => { setBaseUrl(e.target.value); connectionChanged(); }}
-            placeholder="https://api.openai.com/v1" required maxLength={2048}
+            placeholder={defaultAIBaseUrl(api)} required maxLength={2048}
           />
         </Field>
         <Field label="访问密钥" meta={<Badge tone="info">{value.hasApiKey && !clearApiKey ? "已保存" : "未设置"}</Badge>}>
@@ -221,6 +249,50 @@ function AIForm({ value }: { value: AISettings }) {
       {testResult && (
         <Notice tone={test.isError ? "danger" : "info"} title={test.isError ? "连接失败" : "连接成功"} className="mt-4">{testResult}</Notice>
       )}
+      <div className="mt-4 border-t border-[var(--hair)] pt-3">
+        <button
+          type="button"
+          className="focus-ring inline-flex items-center gap-1.5 text-sm font-medium text-[var(--heading)]"
+          aria-expanded={showUsage}
+          onClick={() => setShowUsage((cur) => !cur)}
+        >
+          {showUsage ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          近 30 天用量
+        </button>
+        {showUsage && (
+          <div className="mt-3 text-xs">
+            {usage.isPending ? (
+              <Skeleton className="h-16" />
+            ) : usage.isError ? (
+              <Notice tone="danger" title="用量加载失败">{usage.error.message}</Notice>
+            ) : (
+              <div className="space-y-3">
+                <dl className="studio-deployment-details">
+                  <div><dt>请求</dt><dd>{usage.data.totals.requests}{usage.data.totals.failures > 0 ? `（失败 ${usage.data.totals.failures}）` : ""}</dd></div>
+                  <div><dt>输入 Token</dt><dd>{usage.data.totals.inputTokens.toLocaleString()}</dd></div>
+                  <div><dt>输出 Token</dt><dd>{usage.data.totals.outputTokens.toLocaleString()}</dd></div>
+                  {usage.data.totals.costUsd !== undefined && (
+                    <div><dt>估算费用</dt><dd>${usage.data.totals.costUsd.toFixed(4)}</dd></div>
+                  )}
+                </dl>
+                {usage.data.byModel.length > 0 && (
+                  <ul className="divide-y divide-[var(--hair)]">
+                    {usage.data.byModel.map((item) => (
+                      <li key={`${item.api}:${item.model}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                        <span className="font-mono text-[var(--heading)]">{item.model}</span>
+                        <span className="text-[var(--muted)]">
+                          {item.requests} 次 · {item.inputTokens.toLocaleString()}/{item.outputTokens.toLocaleString()}
+                          {item.costUsd !== undefined ? ` · $${item.costUsd.toFixed(4)}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </form>
   );
 }

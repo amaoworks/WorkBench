@@ -23,7 +23,7 @@ const schemas = {
   wechatQRStatus: settings.wechatQRStatusSchema, notificationDeliveries: settings.notificationDeliveriesSchema,
   module: shared.moduleSchema, dashboard: shared.dashboardSchema, widgets: shared.widgetCatalogSchema,
   notifications: shared.notificationsPageSchema, unreadCount: shared.unreadCountSchema,
-  aiStatus: shared.aiStatusSchema, aiModels: settings.aiModelsSchema, error: shared.apiErrorSchema, saved: shared.savedSchema,
+  aiStatus: shared.aiStatusSchema, aiModels: settings.aiModelsSchema, aiUsage: settings.aiUsageSchema, error: shared.apiErrorSchema, saved: shared.savedSchema,
   settings: settings.settingsSchema, appearance: settings.appearanceSchema, logging: settings.loggingSettingsSchema,
   deviceSessions: settings.deviceSessionsSchema,
   tokens: settings.tokensSchema, tokenCreated: settings.tokenCreatedSchema,

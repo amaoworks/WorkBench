@@ -2,7 +2,7 @@
 
 ## 开发模式
 
-需要项目要求的 Go、Node.js 和 npm。首次执行 `npm ci --prefix web` 安装依赖，之后从仓库根目录运行：
+需要项目要求的 Go、Node.js 和 npm。首次执行 `npm ci --prefix web && npm ci --prefix ai-runtime` 安装依赖，之后从仓库根目录运行：
 
 ```bash
 ./scripts/dev.sh -auth password \
@@ -113,9 +113,13 @@ Ctrl+C、SIGTERM、关闭终端产生的 SIGHUP、启动失败或任一服务退
 ./scripts/test.sh
 ```
 
-脚本按顺序检查 sqlc 重新生成前后的平台/全部业务生成目录、运行 Go 测试、开发资源与进程清理及发布产物/版本测试、前端及终端 JS lint、前后端契约测试、投资适配器 Node 测试和生产构建。它不要求工作区无未提交改动，也不自动运行浏览器测试。
+脚本按顺序检查 sqlc 重新生成前后的平台/全部业务生成目录、校验并打包 `ai-runtime/`、运行 Go 测试、开发资源与进程清理及发布产物/版本测试、前端及终端 JS lint、前后端契约测试、投资适配器 Node 测试和生产构建。它不要求工作区无未提交改动，也不自动运行浏览器测试。
 
-`SQLC_BIN` 可指定 sqlc 1.31.x 路径；未设置时查找 `.tools/bin/sqlc`，再使用 PATH。`GO_BIN` 可指定 Go 可执行文件。首次运行前先在 `web/` 执行 `npm ci`。部分 Go 测试使用本机临时 HTTP 服务，测试环境须允许监听 loopback 端口。
+`SQLC_BIN` 可指定 sqlc 1.31.x 路径；未设置时查找 `.tools/bin/sqlc`，再使用 PATH。`GO_BIN` 可指定 Go 可执行文件。首次运行前先执行 `npm ci --prefix web && npm ci --prefix ai-runtime`。部分 Go 测试使用本机临时 HTTP 服务，测试环境须允许监听 loopback 端口。
+
+### AI 运行时性能基准
+
+`./scripts/bench-ai.sh` 使用本机模拟 LLM 上游与真实打包产物 `ai-runtime/dist/runtime.mjs` 实测冷启动耗时、IPC Ping、文本生成、流式 TTFT/中继延迟、工具调用往返延迟，以及 Go 与 Node 进程的 RSS 内存与 CPU 占用。
 
 ```bash
 SQLC_BIN=/path/to/sqlc ./scripts/test.sh
@@ -133,7 +137,7 @@ SQLC_BIN=/path/to/sqlc ./scripts/test.sh
 
 ## 构建
 
-`./scripts/build.sh` 从锁文件安装前端依赖，构建前端，再通过 `compile.sh` 输出根目录 `workbench` 静态可执行文件。`compile.sh` 支持 `OUTPUT`、`GOOS`、`GOARCH`、`VERSION`、`COMMIT`、`BUILD_DATE`，并强制禁用 CGO；时区数据由程序内嵌。仅重新编译已有产物时可使用 `go build -o workbench ./cmd/workbench`。部署、工作空间和备份操作见[配置与运行](../doc/configuration.md)。
+`./scripts/build.sh` 从锁文件安装前端与 `ai-runtime` 依赖、构建前端与 `ai-runtime/dist/runtime.mjs`，再通过 `compile.sh` 输出根目录 `workbench` 静态可执行文件。`compile.sh` 支持 `OUTPUT`、`GOOS`、`GOARCH`、`VERSION`、`COMMIT`、`BUILD_DATE`，并强制禁用 CGO；时区数据由程序内嵌。仅重新编译已有产物时可使用 `go build -o workbench ./cmd/workbench`。部署、工作空间和备份操作见[配置与运行](../doc/configuration.md)。
 
 ## 工作流检查
 

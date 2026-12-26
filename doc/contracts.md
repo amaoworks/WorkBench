@@ -44,9 +44,9 @@ Telegram、飞书、微信 ClawBot、移动推送与 Webhook 各自使用独立 
 
 ## AI 和对话
 
-- [TextGenerator](../internal/contracts/text.go) 参数为 profile、instruction、input。它不向 Provider 提供业务工具，不可用时返回 `ErrAIUnavailable`。不启用 AI 也能构造依赖该接口的业务。
-- [AIProvider 与 AITool](../internal/contracts/ai.go) 服务于平台 Gateway。Provider 提供普通与流式生成。Gateway 暴露当前启用模块的工具，最多执行四轮工具调用，再进行一次无工具的结果收尾。
-- Responses 请求使用 `store: false`。每轮按顺序重传原始消息、模型输出（含加密推理项）和工具结果，不使用 `previous_response_id`。工具参数在服务端校验，执行审计持久化。
+- [TextGenerator](../internal/contracts/text.go) 参数为 profile、instruction、input 与可选 feature（如 `news.analyze`、`news.digest`）。它不向 Provider 提供业务工具，不可用时返回 `ErrAIUnavailable`。不启用 AI 也能构造依赖该接口的业务。
+- [AIProvider 与 AITool](../internal/contracts/ai.go) 由 `ai.PiProvider` 经本地 stdio NDJSON 桥接轻量 Node.js Pi AI Runtime（`@earendil-works/pi-ai` + `@earendil-works/pi-agent-core`）实现，支持 `openai-responses`、`openai-completions`、`anthropic-messages` 与 `google-generative-ai`。最多执行 4 轮工具调用与 1 轮无工具收尾（单轮对话最多 16 次工具执行），按上下文窗口自动裁剪较早完整对话轮次。
+- 工具调用时由 Node 回调 Go `ai.ToolRuntime`：原始未强制转换参数经 Go 严格 Schema 校验，在调用方 `RoleUser` 身份下执行并写入 `ai_tool_calls` 审计；每日按 `(user_id, day, api, model, feature)` 汇总用量到 `ai_usage_daily`。
 - 会话与工具审计归调用用户。工具继承可信身份，模型参数不能指定执行用户，幂等记录按用户隔离。
 - Tool 风险分为 `read_only`、`low_write`、`high_write`。写工具需要幂等键；`high_write` 还需要 `ConfirmedBy`。当前注册工具只含查询和低风险写入，没有券商交易或删除工具。
 - 已注册待办创建、查询、更新、完成、暂停/恢复、完成记录查询，提醒创建、查询与推迟，通知查询与标记已读，投资持仓、订单、监控查询与监控创建，以及资讯查询、详情和简报生成。资讯简报工具不提交外部推送。Gateway 不提供通用高风险确认交互。
@@ -113,6 +113,7 @@ JSON 错误使用 `code`、`message`，并可含 `details`、`requestId`，定�
 | PUT | `/api/notifications/read-all` | 标记本人未过期的通知为已读，可用 `source` 限定来源。未读列表和计数排除过期项，全部列表保留历史 |
 | POST / PUT / DELETE | `/api/mobile/push-token` | 注册、更新、删除当前设备的 APNs/FCM token；成功返回 204 |
 | GET | `/api/ai/status` | AI 是否可用、可选 `models` 与 `defaultModel`，不含端点或密钥 |
+| GET | `/api/ai/usage` | 查询本人近 `days`（1–90，默认 30）天 AI 请求、Token 与估算费用汇总及分模型/功能明细 |
 | POST | `/api/chat`、`/api/chat/stream` | 对话、流式对话 |
 | GET | `/api/conversations` | 分页列出未归档对话 |
 | GET | `/api/conversations/{id}/messages` | 分页读取当前对话消息，不存在时返回 404 |
@@ -121,7 +122,7 @@ JSON 错误使用 `code`、`message`，并可含 `details`、`requestId`，定�
 | PUT | `/api/settings/ai`、`/api/settings/appearance` | 保存 AI 或外观 |
 | PUT | `/api/settings/logging` | 保存 `{ "level": "info" }` 并立即生效；支持 debug/info/warn/error，返回规范化等级 |
 | POST | `/api/settings/ai/test` | 使用候选默认模型测试 AI 配置，不保存 |
-| POST | `/api/settings/ai/models` | 管理员以 `{ baseUrl, apiKey, clearApiKey? }` 获取端点模型列表，返回 `{ models }`，不保存 |
+| POST | `/api/settings/ai/models` | 管理员以 `{ api?, baseUrl, apiKey, clearApiKey? }` 获取端点模型列表，返回 `{ models }`，不保存 |
 | GET / PUT | `/api/settings/telegram` | 读取脱敏配置和状态 / 保存 Telegram 配置 |
 | POST | `/api/settings/telegram/test` | 发送一条测试消息，不保存候选配置 |
 | GET | `/api/settings/telegram/recipient` | 读取本人接收目标与开关 |

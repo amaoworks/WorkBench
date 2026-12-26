@@ -33,8 +33,12 @@ func TestSettingsPersistAndSwitchAIWithoutRestart(t *testing.T) {
 		if body.Model != "test-model" {
 			t.Errorf("model = %q", body.Model)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"id":"resp_test","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"OK"}]}]}`)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_test","content":[{"type":"output_text","text":"OK"}]}}
+
+data: {"type":"response.completed","response":{"id":"resp_test","status":"completed"}}
+
+`)
 	}))
 	defer upstream.Close()
 	raw, _ := json.Marshal(map[string]any{"enabled": true, "baseUrl": upstream.URL + "/v1", "model": "test-model", "apiKey": "test-secret"})

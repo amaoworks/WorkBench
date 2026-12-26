@@ -55,6 +55,7 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 | `-allowed-host` | `WORKBENCH_ALLOWED_HOSTS` | 参数可重复，环境变量用逗号分隔；存在参数时替代环境列表 |
 | `-allow-insecure-http` | `WORKBENCH_ALLOW_INSECURE_HTTP` | `false`；设为 `true` 时允许 password 模式通过非 loopback 的纯 HTTP 监听 |
 | `-webhook-allow-private` | `WORKBENCH_WEBHOOK_ALLOW_PRIVATE` | `false`；设为 `true` 时允许 Webhook 投递到 RFC 1918 / IPv6 ULA 私有地址（仍拦截回环与云元数据） |
+| `-ai-runtime` | `WORKBENCH_AI_RUNTIME` | 可选；Pi AI Runtime 打包文件 `runtime.mjs` 路径，默认依次查找可执行文件同级 `ai-runtime/runtime.mjs` 与仓库 `ai-runtime/dist/runtime.mjs` |
 | — | `WORKBENCH_CORS_ALLOW_ORIGIN` | 空，同源访问；逗号分隔完整 HTTP/HTTPS origin，不接受 `*` |
 | — | `WORKBENCH_PASSWORD` | 兼容配置；仅在密码模式尚无凭据时显式提供初始密码，留空则自动生成 |
 | — | `OPENAI_API_KEY` | 尚未保存 AI 页面配置时的初始密钥；非空时初始启用 AI |
@@ -129,13 +130,13 @@ export WORKBENCH_DATA='./data/data.db'
 |---|---|---|
 | 用户管理 | `users` | 创建用户、角色、禁用、重置密码及分配通知目标 |
 | 业务管理 | `modules` | 业务启停、运行重试、历史外部业务管理；投资的 Schwab 应用凭据与回调、富途 AppKey、夜盘总开关 |
-| AI 服务 | `ai` | 开关、端点、密钥、模型获取与添加、默认模型、测试连接；端点须兼容 Responses API，保存后新请求使用新 Provider |
+| AI 服务 | `ai` | 开关、接口协议（OpenAI Responses / Chat Completions / Anthropic / Google Gemini）、端点、密钥、模型获取与添加、默认模型、测试连接与近 30 天用量 |
 | 通知服务 | `notifications` | Telegram Bot 与飞书企业自建应用共享服务配置；接收目标可在用户管理分配或由用户自助绑定 |
 | 数据与运行 | `data` | 日志等级、数据库类型和部署参数；SQLite 全库在线备份，PostgreSQL 外部备份提示 |
 
-AI 服务共用一个接口地址和 API Key。点击「获取模型」读取该端点的 `/models`，将所需模型添加到可用列表；也可手动输入模型 ID，最多添加 50 个。获取列表不保存配置，也不验证模型是否支持 Responses API；「测试连接」使用所选默认模型。默认模型用于新对话与资讯等自动任务，对话中可逐轮切换模型并沿用历史。旧的单模型配置自动作为默认模型和首个可用模型。
+AI 服务共用一个接口协议、地址和 API Key（未启用 AI 时不启动 Node.js 运行时进程；空闲 5 分钟后自动回收）。点击「获取模型」读取该端点的模型列表，将所需模型添加到可用列表；也可手动输入模型 ID，最多添加 50 个。获取列表不保存配置；「测试连接」使用所选默认模型发起最小文本生成测试。默认模型用于新对话与资讯等自动任务，对话中可逐轮切换模型并沿用历史。旧配置缺省 `api` 时自动兼容为 `openai-responses`。
 
-更换接口地址后，获取模型、测试连接和保存均须重新填写该服务的 API Key；服务商返回的模型列表与已添加模型分开管理，获取失败不改动已保存配置。
+更换接口协议或接口地址后，获取模型、测试连接和保存均须重新填写该服务的 API Key；服务商返回的模型列表与已添加模型分开管理，获取失败不改动已保存配置。
 
 旧 `/settings?tab=ai|users|data` 对管理员以 `replace` 跳转到后台相应分区，普通用户留在个人设置；原 `/settings?module=investment` 仍打开本人授权。共享投资配置使用 `/admin/settings?tab=modules&module=investment`，本人 OAuth 使用 `/settings?tab=modules&module=investment`。富途和 Schwab App 在后台配置；个人投资设置只读显示「主行情源」和共享夜盘状态。
 

@@ -2,9 +2,7 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -12,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"workbench/internal/capabilities/ai"
 	"workbench/internal/foundation/httpapi"
 )
 
@@ -46,11 +45,36 @@ func normalizeAIModels(defaultModel string, models []string) ([]string, error) {
 	return result, nil
 }
 
-func resolveAIEndpoint(baseURL, apiKey string, clearKey bool, stored AISettings) (string, string, error) {
+func apiName(api string) string {
+	if api == "" {
+		return "openai-responses"
+	}
+	return api
+}
+
+func validAPI(api string) bool {
+	switch api {
+	case "openai-responses", "openai-completions", "anthropic-messages", "google-generative-ai":
+		return true
+	}
+	return false
+}
+
+func resolveAIEndpoint(api, baseURL, apiKey string, clearKey bool, stored AISettings) (string, string, error) {
+	if !validAPI(api) {
+		return "", "", errors.New("请选择有效的接口类型")
+	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	apiKey = strings.TrimSpace(apiKey)
 	if baseURL == "" {
-		baseURL = "https://api.openai.com/v1"
+		switch api {
+		case "anthropic-messages":
+			baseURL = "https://api.anthropic.com"
+		case "google-generative-ai":
+			baseURL = "https://generativelanguage.googleapis.com/v1beta"
+		default:
+			baseURL = "https://api.openai.com/v1"
+		}
 	}
 	u, err := url.Parse(baseURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -63,8 +87,8 @@ func resolveAIEndpoint(baseURL, apiKey string, clearKey bool, stored AISettings)
 		return "", "", errors.New("不能同时清除和替换 API Key")
 	}
 	if apiKey == "" && !clearKey {
-		if baseURL != stored.BaseURL && stored.APIKey != "" {
-			return "", "", errors.New("更换接口地址时，请重新填写该服务的 API Key")
+		if (api != stored.API || baseURL != stored.BaseURL) && stored.APIKey != "" {
+			return "", "", errors.New("更换接口地址或类型时，请重新填写该服务的 API Key")
 		}
 		apiKey = stored.APIKey
 	}
@@ -74,6 +98,7 @@ func resolveAIEndpoint(baseURL, apiKey string, clearKey bool, stored AISettings)
 func (a *App) listAIModels(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var input struct {
+		API         string `json:"api"`
 		BaseURL     string `json:"baseUrl"`
 		APIKey      string `json:"apiKey"`
 		ClearAPIKey bool   `json:"clearApiKey"`
@@ -85,7 +110,7 @@ func (a *App) listAIModels(w http.ResponseWriter, r *http.Request) {
 	a.settingsMu.Lock()
 	stored := a.aiSettings
 	a.settingsMu.Unlock()
-	baseURL, apiKey, err := resolveAIEndpoint(input.BaseURL, input.APIKey, input.ClearAPIKey, stored)
+	baseURL, apiKey, err := resolveAIEndpoint(apiName(input.API), input.BaseURL, input.APIKey, input.ClearAPIKey, stored)
 	if err != nil {
 		httpapi.Error(w, 400, "invalid_settings", err.Error())
 		return
@@ -96,57 +121,11 @@ func (a *App) listAIModels(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	models, err := fetchAIModels(ctx, baseURL, apiKey)
+	models, err := a.aiRuntime.ListModels(ctx, ai.Endpoint{API: apiName(input.API), BaseURL: baseURL, APIKey: apiKey})
 	if err != nil {
 		// Upstream bodies and errors may contain secrets; expose only a fixed message.
 		httpapi.Error(w, 502, "models_failed", "获取模型失败，请检查接口地址、密钥及模型列表接口")
 		return
 	}
 	httpapi.Write(w, 200, map[string]any{"models": models})
-}
-
-func fetchAIModels(ctx context.Context, baseURL, apiKey string) ([]string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/models", nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Authorization", "Bearer "+apiKey)
-	request.Header.Set("Accept", "application/json")
-	client := &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, errors.New("model listing returned an unsuccessful status")
-	}
-	const limit = 2 * 1024 * 1024
-	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > limit {
-		return nil, errors.New("model listing exceeds response limit")
-	}
-	var result struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return nil, err
-	}
-	if result.Data == nil {
-		return nil, errors.New("invalid model listing")
-	}
-	models := make([]string, 0, len(result.Data))
-	for _, item := range result.Data {
-		id := strings.TrimSpace(item.ID)
-		if validAIModelID(id) {
-			models = append(models, id)
-		}
-	}
-	slices.Sort(models)
-	return slices.Compact(models), nil
 }

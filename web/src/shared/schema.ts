@@ -99,8 +99,15 @@ export const chatToolSchema = z.object({
   status: z.enum(["succeeded", "failed"]), error: z.string().optional()
 });
 export const chatErrorSchema = z.object({ message: z.string() });
+export const chatUsageSchema = z.object({
+  inputTokens: z.number().int().nonnegative().optional(),
+  outputTokens: z.number().int().nonnegative().optional(),
+  cacheReadTokens: z.number().int().nonnegative().optional(),
+  cacheWriteTokens: z.number().int().nonnegative().optional(),
+  cost: z.number().nonnegative().optional(),
+});
 export const chatCompletedSchema = z.object({
-  conversationId: z.string(), messageId: z.string(), text: z.string(), usage: z.object({})
+  conversationId: z.string(), messageId: z.string(), text: z.string(), usage: chatUsageSchema
 });
 export type ChatTool = z.infer<typeof chatToolSchema>;
 export type ChatResponse = z.infer<typeof chatCompletedSchema>;

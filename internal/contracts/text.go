@@ -8,6 +8,7 @@ import (
 var ErrAIUnavailable = errors.New("AI service unavailable")
 
 type TextRequest struct {
+	Feature     string
 	Profile     string
 	Instruction string
 	Input       string

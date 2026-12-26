@@ -5,11 +5,33 @@ export const appearanceSchema = z.object({
   motion: z.enum(["full", "reduced"]),
   palette: z.enum(["default", "claude"]).default("default"),
 });
+export const aiApiSchema = z.enum(["openai-responses", "openai-completions", "anthropic-messages", "google-generative-ai"]);
+export type AIAPI = z.infer<typeof aiApiSchema>;
 export const aiModelIdSchema = z.string().trim().min(1).max(200);
 export const aiModelsSchema = z.object({ models: z.array(aiModelIdSchema) });
 export const aiSettingsSchema = z.object({
+  api: aiApiSchema.default("openai-responses"),
   enabled: z.boolean(), model: z.string(), models: z.array(aiModelIdSchema).max(50), baseUrl: z.string(), hasApiKey: z.boolean(),
 });
+const aiUsageTotalsShape = {
+  requests: z.number().int().nonnegative(),
+  failures: z.number().int().nonnegative(),
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  cacheReadTokens: z.number().int().nonnegative(),
+  cacheWriteTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative().optional(),
+};
+export const aiUsageTotalsSchema = z.object(aiUsageTotalsShape);
+export const aiUsageModelSchema = z.object({ api: aiApiSchema, model: z.string(), ...aiUsageTotalsShape });
+export const aiUsageFeatureSchema = z.object({ feature: z.string(), ...aiUsageTotalsShape });
+export const aiUsageSchema = z.object({
+  days: z.number().int().positive(),
+  totals: aiUsageTotalsSchema,
+  byModel: z.array(aiUsageModelSchema),
+  byFeature: z.array(aiUsageFeatureSchema),
+});
+export type AIUsageSummary = z.infer<typeof aiUsageSchema>;
 export const loggingSettingsSchema = z.object({ level: z.enum(["debug", "info", "warn", "error"]) });
 export const settingsSchema = z.object({
   ai: aiSettingsSchema.optional(), appearance: appearanceSchema, logging: loggingSettingsSchema.optional(),

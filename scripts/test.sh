@@ -29,6 +29,10 @@ if ! diff -ru "$generated_check/before" "$generated_check/after"; then
     echo "sqlc generated files were stale; review regenerated files and run tests again" >&2
     exit 1
 fi
+[ -d ai-runtime/node_modules ] || npm ci --prefix ai-runtime
+npm run check --prefix ai-runtime
+npm run build --prefix ai-runtime
+export WORKBENCH_AI_RUNTIME="$repo_root/ai-runtime/dist/runtime.mjs"
 "$go_bin" test ./...
 "$go_bin" test -tags dev ./internal/webui
 node --test scripts/dev.test.mjs scripts/release.test.mjs

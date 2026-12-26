@@ -488,7 +488,7 @@ func TestScrapedMetadataAndAIInputAreBoundedBeforeQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := m.Stats(ctx)
-	if _, err := m.generate(ctx, "test", strings.Repeat("x", 64001)); err == nil {
+	if _, err := m.generate(ctx, "news.analyze", "test", strings.Repeat("x", 64001)); err == nil {
 		t.Fatal("accepted oversized request")
 	}
 	after, _ := m.Stats(ctx)

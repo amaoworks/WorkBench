@@ -177,7 +177,7 @@ func (h *HTTPHandler) Stream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		}
 		if event.Err != nil {
-			writeSSE(w, "chat.error", map[string]string{"message": event.Err.Error()})
+			writeSSE(w, "chat.error", map[string]string{"message": "AI 请求失败"})
 			flusher.Flush()
 			return
 		}
@@ -188,7 +188,7 @@ func (h *HTTPHandler) Stream(w http.ResponseWriter, r *http.Request) {
 		if event.Done && event.Result != nil {
 			response, err := h.service.complete(r.Context(), turn, *event.Result)
 			if err != nil {
-				writeSSE(w, "chat.error", map[string]string{"message": err.Error()})
+				writeSSE(w, "chat.error", map[string]string{"message": "AI 请求失败"})
 				flusher.Flush()
 				return
 			}

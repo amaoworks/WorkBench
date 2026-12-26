@@ -56,6 +56,8 @@ func TestAIModelListingUsesDraftAndRetainedCredentialsWithoutSaving(t *testing.T
 	}
 	for _, input := range []map[string]any{
 		{"baseUrl": upstream.URL + "/other", "apiKey": ""},
+		{"baseUrl": upstream.URL + "/v1", "api": "openai-completions"},
+		{"baseUrl": upstream.URL + "/v1", "api": "unsupported", "apiKey": "secret"},
 		{"baseUrl": upstream.URL + "/v1", "clearApiKey": true},
 	} {
 		body, _ := json.Marshal(input)
@@ -119,7 +121,7 @@ func TestAIModelsValidationAndPersistence(t *testing.T) {
 			t.Fatalf("invalid model list %q: %d %s", models, w.Code, w.Body.String())
 		}
 	}
-	body := []byte(`{"enabled":true,"baseUrl":"https://example.com/v1","model":"model-a","models":["model-a"," model-b ","model-a"],"apiKey":"test-secret"}`)
+	body := []byte(`{"enabled":true,"api":"openai-completions","baseUrl":"https://example.com/v1","model":"model-a","models":["model-a"," model-b ","model-a"],"apiKey":"test-secret"}`)
 	if w := request(t, a.Handler(), "PUT", "/api/settings/ai", body, token, cookies); w.Code != 200 {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
@@ -136,7 +138,7 @@ func TestAIModelsValidationAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	if !slices.Equal(restarted.aiSettings.Models, []string{"model-a", "model-b"}) || restarted.aiSettings.Model != "model-a" {
+	if !slices.Equal(restarted.aiSettings.Models, []string{"model-a", "model-b"}) || restarted.aiSettings.Model != "model-a" || restarted.aiSettings.API != "openai-completions" {
 		t.Fatalf("models did not survive restart: %+v", restarted.aiSettings.Models)
 	}
 }
@@ -155,7 +157,7 @@ func TestLegacySingleAIModelRestoresAsModelList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.Close()
-	if !slices.Equal(restarted.aiSettings.Models, []string{"legacy-model"}) || restarted.aiSettings.Model != "legacy-model" {
+	if !slices.Equal(restarted.aiSettings.Models, []string{"legacy-model"}) || restarted.aiSettings.Model != "legacy-model" || restarted.aiSettings.API != "openai-responses" {
 		t.Fatalf("legacy model was lost: %+v", restarted.aiSettings.Models)
 	}
 }

@@ -1,6 +1,6 @@
 # 部署与发布
 
-Workbench 发布 Linux amd64、arm64 二进制包，以及相同架构的 Docker 镜像。两种方式运行同一个 Go 程序：前端、两种数据库方言的迁移和时区数据嵌入程序。二进制默认使用 SQLite，源码仓库和发布镜像的 Compose 默认启动 PostgreSQL 17 Alpine。运行机器无需安装 Go 或 Node.js；Linux 主机需有 CA 根证书，镜像已包含根证书。
+Workbench 发布 Linux amd64、arm64 二进制包（随附 `ai-runtime/runtime.mjs`），以及相同架构的 Docker 镜像。两种方式运行同一个 Go 程序：前端、两种数据库方言的迁移和时区数据嵌入程序。二进制默认使用 SQLite，源码仓库和发布镜像的 Compose 默认启动 PostgreSQL 17 Alpine。未启用 AI 时原生运行无需 Node.js；启用 AI 时需主机具备 Node.js 24+。默认 Docker 镜像内置精简 Node.js 24 运行时与打包后的 `runtime.mjs`（不含 npm / `node_modules`），也保留不启用 AI 的 `runtime-core`（scratch）构建目标。Linux 主机需有 CA 根证书，镜像已包含根证书。
 
 应用始终提供 HTTP 服务，HTTPS 由已有 Nginx、Caddy 等反向代理负责。浏览器和原生客户端访问工作台的同一 HTTPS 域名，代理转发到本机 HTTP 端口。应用使用 `WORKBENCH_PUBLIC_URL` 确定外部来源和安全 Cookie 属性；该地址不是监听地址，也不会让应用加载证书。
 

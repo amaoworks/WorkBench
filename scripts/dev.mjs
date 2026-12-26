@@ -714,6 +714,18 @@ async function main(argv = process.argv.slice(2), shellEnv = process.env) {
       console.log("[dev] Go source files are not watched; rerun this script after Go changes.");
     }
 
+    const aiDir = join(repoRoot, "ai-runtime");
+    const aiSteps = [];
+    if (!plan.oneShot) {
+      plan.env.WORKBENCH_AI_RUNTIME ||= join(aiDir, "dist/runtime.mjs");
+      const npm = { command: env.NPM_BIN || "npm", cwd: aiDir, env: plan.env };
+      try {
+        await access(join(aiDir, "node_modules/esbuild"));
+      } catch {
+        aiSteps.push({ ...npm, name: "AI dependencies", args: ["ci"] });
+      }
+      aiSteps.push({ ...npm, name: "AI runtime", args: ["run", "build"] });
+    }
     const goBuild = {
       name: prod ? "Go build" : undefined,
       command: env.GO_BIN || "go",
@@ -730,7 +742,7 @@ async function main(argv = process.argv.slice(2), shellEnv = process.env) {
       env: plan.env,
     };
     return await supervise({
-      build: prod && !plan.oneShot ? [webBuild, goBuild] : goBuild,
+      build: [...aiSteps, ...(prod && !plan.oneShot ? [webBuild] : []), goBuild],
       services: [
         {
           name: "Go backend",

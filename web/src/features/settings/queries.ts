@@ -3,16 +3,23 @@ import { apiValidated } from "../../shared/api";
 import { savedSchema } from "../../shared/schema";
 
 import {
-  aiModelsSchema, aiTestSchema, appearanceSchema, createdUserSchema, managedUsersSchema, resetUserPasswordSchema, settingsSchema,
+  aiModelsSchema, aiTestSchema, aiUsageSchema, appearanceSchema, createdUserSchema, managedUsersSchema, resetUserPasswordSchema, settingsSchema,
   telegramRecipientSchema, telegramSettingsSchema, telegramTestSchema, updatedUserSchema,
-  type Appearance, type ManagedUser, type Settings,
+  type AIAPI, type Appearance, type ManagedUser, type Settings,
 } from "./schema";
-export type { Appearance, AISettings, LoggingSettings, Settings } from "./schema";
+export type { AIAPI, Appearance, AISettings, LoggingSettings, Settings } from "./schema";
 
 export function useSettings() {
   return useQuery({ queryKey: ["settings"], queryFn: () => apiValidated("/api/settings", settingsSchema) });
 }
-export type AIConnectionInput = { baseUrl: string; apiKey: string; clearApiKey?: boolean };
+export function useAIUsage(days = 30, enabled = true) {
+  return useQuery({
+    queryKey: ["ai", "usage", days],
+    enabled,
+    queryFn: () => apiValidated(`/api/ai/usage?days=${days}`, aiUsageSchema),
+  });
+}
+export type AIConnectionInput = { api: AIAPI; baseUrl: string; apiKey: string; clearApiKey?: boolean };
 export type AISettingsInput = AIConnectionInput & { enabled: boolean; model: string; models: string[] };
 export function fetchAIModels(input: AIConnectionInput) {
   return apiValidated("/api/settings/ai/models", aiModelsSchema, { method: "POST", body: JSON.stringify(input) });

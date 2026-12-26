@@ -18,6 +18,7 @@ import (
 
 // APIKey is stored in the private workspace database, never returned by settings APIs.
 type AISettings struct {
+	API     string   `json:"api,omitempty"`
 	Enabled bool     `json:"enabled"`
 	BaseURL string   `json:"baseUrl"`
 	Model   string   `json:"model"`
@@ -53,6 +54,7 @@ func (a *App) loadSettings(ctx context.Context) error {
 			return err
 		}
 	}
+	a.aiSettings.API = apiName(a.aiSettings.API)
 	models, err := normalizeAIModels(a.aiSettings.Model, a.aiSettings.Models)
 	if err != nil {
 		return err
@@ -64,12 +66,10 @@ func (a *App) loadSettings(ctx context.Context) error {
 	}
 	a.logging.Level = strings.ToLower(level.String())
 	a.logLevel.Set(level)
-	provider, err := settingsProvider(a.aiSettings)
-	if err != nil {
-		return err
+	if !validAPI(a.aiSettings.API) || a.aiSettings.Enabled && a.aiSettings.APIKey == "" {
+		return errors.New("invalid AI settings")
 	}
-	a.gateway.SetProvider(provider)
-	a.textAI.SetProvider(provider)
+	a.applyAI(a.aiSettings)
 	return nil
 }
 
@@ -93,7 +93,7 @@ func (a *App) getSettings(w http.ResponseWriter, r *http.Request) {
 	if contracts.IsAdmin(r.Context()) {
 		a.settingsMu.Lock()
 		result["ai"] = map[string]any{
-			"enabled": a.aiSettings.Enabled, "baseUrl": a.aiSettings.BaseURL, "model": a.aiSettings.Model,
+			"api": a.aiSettings.API, "enabled": a.aiSettings.Enabled, "baseUrl": a.aiSettings.BaseURL, "model": a.aiSettings.Model,
 			"models": a.aiSettings.Models, "hasApiKey": a.aiSettings.APIKey != "",
 		}
 		result["logging"] = a.logging
@@ -125,6 +125,7 @@ func (a *App) userAppearance(ctx context.Context) (Appearance, error) {
 func (a *App) readAIInput(w http.ResponseWriter, r *http.Request) (AISettings, error) {
 	var input struct {
 		Enabled     *bool    `json:"enabled"`
+		API         string   `json:"api"`
 		BaseURL     string   `json:"baseUrl"`
 		Model       string   `json:"model"`
 		Models      []string `json:"models"`
@@ -137,9 +138,9 @@ func (a *App) readAIInput(w http.ResponseWriter, r *http.Request) (AISettings, e
 	if input.Enabled == nil {
 		return AISettings{}, errors.New("请选择是否启用 AI")
 	}
-	value := AISettings{Enabled: *input.Enabled, Model: strings.TrimSpace(input.Model)}
+	value := AISettings{API: apiName(input.API), Enabled: *input.Enabled, Model: strings.TrimSpace(input.Model)}
 	var err error
-	value.BaseURL, value.APIKey, err = resolveAIEndpoint(input.BaseURL, input.APIKey, input.ClearAPIKey, a.aiSettings)
+	value.BaseURL, value.APIKey, err = resolveAIEndpoint(value.API, input.BaseURL, input.APIKey, input.ClearAPIKey, a.aiSettings)
 	if err != nil {
 		return value, err
 	}
@@ -153,23 +154,22 @@ func (a *App) readAIInput(w http.ResponseWriter, r *http.Request) (AISettings, e
 	return value, nil
 }
 
-func settingsProvider(value AISettings) (contracts.AIProvider, error) {
-	if !value.Enabled {
-		return nil, nil
+func (a *App) provider(value AISettings) *ai.PiProvider {
+	profiles := map[string]string{"default": value.Model}
+	for _, model := range value.Models {
+		profiles["model:"+model] = model
 	}
-	models, err := normalizeAIModels(value.Model, value.Models)
-	if err != nil {
-		return nil, err
+	return &ai.PiProvider{Runtime: a.aiRuntime, Endpoint: ai.Endpoint{API: value.API, APIKey: value.APIKey, BaseURL: value.BaseURL}, Profiles: profiles}
+}
+
+func (a *App) applyAI(value AISettings) {
+	var provider contracts.AIProvider
+	a.aiRuntime.SetEnabled(value.Enabled)
+	if value.Enabled {
+		provider = a.provider(value)
 	}
-	profiles := map[string]ai.Profile{"default": {Model: value.Model, MaxOutputTokens: 2048}}
-	for _, model := range models {
-		profiles["model:"+model] = ai.Profile{Model: model, MaxOutputTokens: 2048}
-	}
-	return ai.NewOpenAIProvider(ai.OpenAIConfig{
-		APIKey: value.APIKey, BaseURL: value.BaseURL,
-		HTTPClient: &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
-		Profiles:   profiles,
-	})
+	a.gateway.SetProvider(provider)
+	a.textAI.SetProvider(provider)
 }
 
 func (a *App) saveAISettings(w http.ResponseWriter, r *http.Request) {
@@ -180,18 +180,12 @@ func (a *App) saveAISettings(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 400, "invalid_settings", err.Error())
 		return
 	}
-	provider, err := settingsProvider(value)
-	if err != nil {
-		httpapi.Error(w, 400, "invalid_settings", "无法初始化 AI 配置")
-		return
-	}
 	if err := a.persistSettings(r.Context(), "ai", value); err != nil {
 		httpapi.Error(w, 500, "settings_failed", "无法保存设置")
 		return
 	}
 	a.aiSettings = value
-	a.gateway.SetProvider(provider)
-	a.textAI.SetProvider(provider)
+	a.applyAI(value)
 	a.logger.Info("AI settings saved", "component", "settings", "enabled", value.Enabled)
 	httpapi.Write(w, 200, map[string]bool{"saved": true})
 }
@@ -208,19 +202,13 @@ func (a *App) testAISettings(w http.ResponseWriter, r *http.Request) {
 		httpapi.Error(w, 400, "missing_key", "请填写 API Key 后再测试")
 		return
 	}
-	value.Enabled = true
-	provider, err := settingsProvider(value)
-	if err != nil {
-		httpapi.Error(w, 400, "invalid_settings", "无法初始化 AI 配置")
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	started := time.Now()
-	_, err = provider.Generate(ctx, contracts.GenerateRequest{Profile: "default", Messages: []contracts.AIMessage{ai.TextMessage("user", "Reply with OK.")}})
+	err = a.provider(value).Test(ctx)
 	if err != nil {
 		// Upstream errors can contain request credentials or sensitive response bodies.
-		httpapi.Error(w, 502, "connection_failed", "连接测试失败，请检查接口地址、密钥、模型及服务是否支持 Responses API")
+		httpapi.Error(w, 502, "connection_failed", "连接测试失败，请检查接口地址、密钥、模型及接口类型")
 		return
 	}
 	httpapi.Write(w, 200, map[string]any{"ok": true, "latencyMs": time.Since(started).Milliseconds()})

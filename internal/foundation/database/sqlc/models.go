@@ -45,6 +45,22 @@ type AiToolCall struct {
 	UserID         string         `json:"user_id"`
 }
 
+type AiUsageDaily struct {
+	UserID           string `json:"user_id"`
+	Day              string `json:"day"`
+	Api              string `json:"api"`
+	Model            string `json:"model"`
+	Feature          string `json:"feature"`
+	Requests         int64  `json:"requests"`
+	Failures         int64  `json:"failures"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	CostMicrousd     int64  `json:"cost_microusd"`
+	PricedRequests   int64  `json:"priced_requests"`
+}
+
 type ApiAccessLog struct {
 	ID            string         `json:"id"`
 	UserID        sql.NullString `json:"user_id"`

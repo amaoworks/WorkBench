@@ -313,16 +313,17 @@ func (q *Queries) RenameConversation(ctx context.Context, arg RenameConversation
 
 const saveAssistantMessage = `-- name: SaveAssistantMessage :execrows
 INSERT INTO ai_messages(id, conversation_id, role, content_json, provider, model, created_at)
-SELECT ?1, c.id, 'assistant', ?2, 'openai', ?3, ?4
+SELECT ?1, c.id, 'assistant', ?2, ?3, ?4, ?5
 FROM ai_conversations c
-WHERE c.id = ?5 AND c.user_id = ?6 AND c.archived_at IS NULL
-ON CONFLICT(id) DO UPDATE SET content_json = excluded.content_json
+WHERE c.id = ?6 AND c.user_id = ?7 AND c.archived_at IS NULL
+ON CONFLICT(id) DO UPDATE SET content_json = excluded.content_json, provider = excluded.provider
 WHERE ai_messages.conversation_id = excluded.conversation_id AND ai_messages.role = 'assistant'
 `
 
 type SaveAssistantMessageParams struct {
 	ID             string         `json:"id"`
 	ContentJson    string         `json:"content_json"`
+	Provider       sql.NullString `json:"provider"`
 	Model          sql.NullString `json:"model"`
 	CreatedAt      int64          `json:"created_at"`
 	ConversationID string         `json:"conversation_id"`
@@ -333,6 +334,7 @@ func (q *Queries) SaveAssistantMessage(ctx context.Context, arg SaveAssistantMes
 	result, err := q.db.ExecContext(ctx, saveAssistantMessage,
 		arg.ID,
 		arg.ContentJson,
+		arg.Provider,
 		arg.Model,
 		arg.CreatedAt,
 		arg.ConversationID,

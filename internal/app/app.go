@@ -75,6 +75,7 @@ type App struct {
 	logging            LoggingSettings
 	gateway            *ai.Gateway
 	textAI             *ai.TextService
+	aiRuntime          *ai.Runtime
 	builtins           []builtinBinding
 }
 
@@ -263,6 +264,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	}
 	application.gateway = gateway
 	application.textAI = textAI
+	application.aiRuntime = ai.NewRuntime(application.config.AIRuntime, database.SQL())
 	if err := application.loadSettings(ctx); err != nil {
 		_ = scheduled.Shutdown(context.Background())
 		return nil, err
@@ -389,6 +391,7 @@ func (a *App) routes(
 		protected.Put("/api/mobile/push-token", a.mobilePush.RegisterToken)
 		protected.Delete("/api/mobile/push-token", a.mobilePush.DeleteToken)
 		protected.Get("/api/ai/status", conversationHTTP.Status)
+		protected.Get("/api/ai/usage", a.aiRuntime.Usage)
 		protected.Post("/api/chat", conversationHTTP.Chat)
 		protected.Post("/api/chat/stream", conversationHTTP.Stream)
 		protected.Get("/api/conversations/{id}/messages", conversationHTTP.Messages)
@@ -683,6 +686,7 @@ func (a *App) backup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) Run(ctx context.Context) error {
+	defer a.aiRuntime.Close()
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 	listener, err := net.Listen("tcp", a.config.ListenAddress)
@@ -725,6 +729,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	cancelRun()
 	a.logger.Info("workbench stopping", "component", "app")
+	a.aiRuntime.Close()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), a.config.ShutdownGrace)
 	defer cancel()
@@ -766,6 +771,7 @@ func (a *App) shutdownScheduler(ctx context.Context) error {
 func (a *App) Close() error {
 	var result error
 	a.closeOnce.Do(func() {
+		a.aiRuntime.Close()
 		if a.channels != nil {
 			a.channels.Stop()
 		}

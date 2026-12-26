@@ -216,7 +216,7 @@ func TestPrivateNewsSourcesRulesArticlesAndSettings(t *testing.T) {
 	if br.AIStatus != "none" || br.Summary != "" {
 		t.Fatal("AI summary shared", br)
 	}
-	if _, err := m.generate(a, "test", "test"); !errors.Is(err, ErrAILimit) {
+	if _, err := m.generate(a, "news.analyze", "test", "test"); !errors.Is(err, ErrAILimit) {
 		t.Fatal("alice quota", err)
 	}
 	if _, err := m.Analyze(b, ab.ID); err != nil {

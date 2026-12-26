@@ -97,6 +97,7 @@ func TestFrontendContracts(t *testing.T) {
 	capture("appearance.saved", "appearance", "PUT", "/api/settings/appearance", `{"theme":"dark","motion":"reduced"}`, 200)
 	capture("logging.saved", "logging", "PUT", "/api/settings/logging", `{"level":"warn"}`, 200)
 	capture("ai.status", "aiStatus", "GET", "/api/ai/status", "", 200)
+	capture("ai.usage", "aiUsage", "GET", "/api/ai/usage?days=30", "", 200)
 	modelServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"model-a"},{"id":"model-b"}]}`))
 	}))

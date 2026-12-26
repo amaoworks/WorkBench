@@ -70,7 +70,7 @@ docker compose -f compose.image.yaml logs workbench
 | **投资终端** | 集成 Lightweight Charts 图表及只读持仓、订单与资产净值快照；未绑定 Schwab 时可通过共享富途服务只读看盘，个人 Schwab 授权有效时以 Schwab 为主、富途补充夜盘，下单/改单/撤单使用本人 Schwab 授权 |
 | **监控规则** | 使用本人 Schwab 授权执行美股/ETF 分钟级价格监控，触发后生成站内通知并可推送至 Telegram 或移动设备 |
 | **资讯与简报** | 支持 OPML 导入导出、RSS/Atom、Google News 和 Yahoo Finance 订阅源、关注规则、AI 翻译摘要、定时简报生成及外部推送 |
-| **AI 助手** | 内置多模型对话面板（`Ctrl+J` / `⌘J`），可调用已注册业务工具查询或创建待办、监控规则与资讯简报，刷新后保留会话上下文 |
+| **AI 助手与运行时** | 内置轻量 Pi AI Runtime（`@earendil-works/pi-ai` + `@earendil-works/pi-agent-core`），支持 OpenAI Responses / Chat Completions、Anthropic 与 Google Gemini，统一翻译、摘要、简报、流式对话（`Ctrl+J` / `⌘J`）与用量统计；未启用 AI 时不启动 Node.js 运行时 |
 | **开放接入与自动化** | 版本化 REST API（`/api/v1/*`）、个人访问令牌与审计、第三方统一通知推送中继、HMAC 签名 Webhook、Streamable HTTP MCP（`/mcp`）及 OAuth 2.1 授权服务 |
 | **多渠道通知与中继** | 支持 Telegram 内联按钮、飞书长连接卡片与微信 ClawBot（iLink）扫码绑定，支持直接完成待办、推迟提醒、自然语言对话与统一第三方推送中继 |
 | **多用户与移动端** | 管理员在「后台设置」管理用户、业务开关及共享凭据；每位用户在「个人设置」管理外观（宝蓝/陶橙、浅色/深色/跟随系统）、个人授权、开放接入与多渠道通知接收。提供设备认证和移动推送 API |
@@ -81,7 +81,7 @@ docker compose -f compose.image.yaml logs workbench
 
 ## 本地开发与验证
 
-构建与开发需 Go 1.27.1（以 [`go.mod`](go.mod) 为准）、Node.js 24+、npm 11+；修改 SQL 查询需 sqlc 1.31.x。首次运行前先执行 `npm ci --prefix web`。
+构建与开发需 Go 1.27.1（以 [`go.mod`](go.mod) 为准）、Node.js 24+、npm 11+；修改 SQL 查询需 sqlc 1.31.x。首次运行前先执行 `npm ci --prefix web && npm ci --prefix ai-runtime`。
 
 | 命令 | 用途 |
 |---|---|
@@ -107,6 +107,7 @@ internal/modules/       业务后端实现：todo、investment、news
 internal/webui/         内嵌前端静态产物与 HTTP Handler
 web/src/modules/        业务前端页面、Widget、设置、查询与 Schema
 web/src/                应用外壳、平台页面、共享组件与工具
+ai-runtime/             轻量 Node.js Pi AI 运行时源码与构建脚本（产物 `dist/runtime.mjs`）
 client/                 Android 工程骨架与 iOS 接入方案
 deploy/                 systemd、Nginx/Caddy 反代与容器网络覆盖示例
 scripts/                开发联调、构建发布、契约检查与浏览器回归脚本

@@ -37,10 +37,20 @@ func (s *TextService) GenerateText(ctx context.Context, input contracts.TextRequ
 	if len(input.Input) > 64000 || len(input.Instruction) > 8000 {
 		return "", errors.New("AI input exceeds limit")
 	}
-	result, err := provider.Generate(ctx, contracts.GenerateRequest{
+	request := contracts.GenerateRequest{
 		Profile:  input.Profile,
 		Messages: []contracts.AIMessage{TextMessage("system", input.Instruction), TextMessage("user", input.Input)},
-	})
+	}
+	var result contracts.GenerateResult
+	var err error
+	if pi, ok := provider.(*PiProvider); ok {
+		if input.Feature == "" {
+			input.Feature = "text"
+		}
+		result, err = pi.generate(ctx, "text", input.Feature, request, nil)
+	} else {
+		result, err = provider.Generate(ctx, request)
+	}
 	if err != nil {
 		return "", errors.New("AI generation failed")
 	}

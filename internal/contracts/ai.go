@@ -31,6 +31,7 @@ type AIMessage struct {
 }
 
 type GenerateResult struct {
+	Provider       string
 	ResponseID     string
 	Text           string
 	ToolCalls      []ToolCall
@@ -49,8 +50,11 @@ type ToolExecution struct {
 }
 
 type AIUsage struct {
-	InputTokens  int64
-	OutputTokens int64
+	InputTokens      int64    `json:"inputTokens"`
+	OutputTokens     int64    `json:"outputTokens"`
+	CacheReadTokens  int64    `json:"cacheReadTokens"`
+	CacheWriteTokens int64    `json:"cacheWriteTokens"`
+	Cost             *float64 `json:"cost,omitempty"`
 }
 
 type AIStreamEvent struct {

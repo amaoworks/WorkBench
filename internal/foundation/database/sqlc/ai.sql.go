@@ -128,3 +128,98 @@ func (q *Queries) InsertAIToolCall(ctx context.Context, arg InsertAIToolCallPara
 	}
 	return result.RowsAffected()
 }
+
+const listAIUsageDaily = `-- name: ListAIUsageDaily :many
+SELECT user_id, day, api, model, feature, requests, failures, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_microusd, priced_requests FROM ai_usage_daily WHERE user_id = ? AND day >= ? ORDER BY api, model, feature, day
+`
+
+type ListAIUsageDailyParams struct {
+	UserID string `json:"user_id"`
+	Day    string `json:"day"`
+}
+
+func (q *Queries) ListAIUsageDaily(ctx context.Context, arg ListAIUsageDailyParams) ([]AiUsageDaily, error) {
+	rows, err := q.db.QueryContext(ctx, listAIUsageDaily, arg.UserID, arg.Day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AiUsageDaily{}
+	for rows.Next() {
+		var i AiUsageDaily
+		if err := rows.Scan(
+			&i.UserID,
+			&i.Day,
+			&i.Api,
+			&i.Model,
+			&i.Feature,
+			&i.Requests,
+			&i.Failures,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheWriteTokens,
+			&i.CostMicrousd,
+			&i.PricedRequests,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordAIUsageDaily = `-- name: RecordAIUsageDaily :exec
+INSERT INTO ai_usage_daily (user_id, day, api, model, feature, requests, failures, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_microusd, priced_requests)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (user_id, day, api, model, feature) DO UPDATE SET
+    requests = ai_usage_daily.requests + excluded.requests,
+    failures = ai_usage_daily.failures + excluded.failures,
+    input_tokens = ai_usage_daily.input_tokens + excluded.input_tokens,
+    output_tokens = ai_usage_daily.output_tokens + excluded.output_tokens,
+    cache_read_tokens = ai_usage_daily.cache_read_tokens + excluded.cache_read_tokens,
+    cache_write_tokens = ai_usage_daily.cache_write_tokens + excluded.cache_write_tokens,
+    cost_microusd = ai_usage_daily.cost_microusd + excluded.cost_microusd,
+    priced_requests = ai_usage_daily.priced_requests + excluded.priced_requests
+`
+
+type RecordAIUsageDailyParams struct {
+	UserID           string `json:"user_id"`
+	Day              string `json:"day"`
+	Api              string `json:"api"`
+	Model            string `json:"model"`
+	Feature          string `json:"feature"`
+	Requests         int64  `json:"requests"`
+	Failures         int64  `json:"failures"`
+	InputTokens      int64  `json:"input_tokens"`
+	OutputTokens     int64  `json:"output_tokens"`
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	CostMicrousd     int64  `json:"cost_microusd"`
+	PricedRequests   int64  `json:"priced_requests"`
+}
+
+func (q *Queries) RecordAIUsageDaily(ctx context.Context, arg RecordAIUsageDailyParams) error {
+	_, err := q.db.ExecContext(ctx, recordAIUsageDaily,
+		arg.UserID,
+		arg.Day,
+		arg.Api,
+		arg.Model,
+		arg.Feature,
+		arg.Requests,
+		arg.Failures,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.CacheReadTokens,
+		arg.CacheWriteTokens,
+		arg.CostMicrousd,
+		arg.PricedRequests,
+	)
+	return err
+}

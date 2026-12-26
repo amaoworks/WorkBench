@@ -43,8 +43,8 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 | Webhook | `webhooks`、`webhook_topics`、`webhook_results` | 用户 Webhook 地址、签名密钥、订阅主题、最近状态及按事件防重结果 |
 | 通知渠道 | `telegram_recipients`、`channel_bindings`、`wechat_state`、`channel_bind_codes`、`channel_receipts` | Telegram 接收目标；多渠道身份验证绑定与对话映射；微信 iLink 凭据与长轮询状态；一次性绑定码哈希与入站防重记录 |
 | 通知 | `mobile_push_tokens` | 绑定设备会话的 APNs/FCM token |
-| 对话 | `ai_conversations`、`ai_messages` | 对话元数据和消息 |
-| 工具运行时 | `ai_tool_calls` | 工具执行、参数审计、幂等键和结果 |
+| 对话 | `ai_conversations`、`ai_messages` | 对话元数据和消息（记录实际接口协议与模型） |
+| 工具运行时与用量 | `ai_tool_calls`、`ai_usage_daily` | 工具执行、参数审计、幂等键和结果；按用户/日期/协议/模型/功能汇总的 Token 与估算费用 |
 | 工作空间设置 | `workspace_settings` | AI、日志、Telegram 服务等平台共享配置；日志内容写入 stderr |
 | 个人设置 | `user_settings` | `(user_id, section)` 范围内的外观、总览布局和接收偏好 |
 | Todo | `todo_tasks` | 标题、说明、截止时间、优先级、分类、金额、重复规则、暂停状态和版本 |

@@ -302,7 +302,8 @@ func (s *Service) complete(ctx context.Context, turn chatTurn, result contracts.
 	}
 	assistantContent, _ := json.Marshal(result.Text)
 	inserted, err := s.queries.SaveAssistantMessage(ctx, dbsqlc.SaveAssistantMessageParams{
-		ID: turn.assistantID, ConversationID: turn.conversationID, UserID: userID, ContentJson: string(assistantContent),
+		Provider: sql.NullString{String: result.Provider, Valid: result.Provider != ""},
+		ID:       turn.assistantID, ConversationID: turn.conversationID, UserID: userID, ContentJson: string(assistantContent),
 		Model: sql.NullString{String: turn.model, Valid: turn.model != ""}, CreatedAt: max(s.now().UTC().UnixMilli(), turn.createdAt+1),
 	})
 	if err != nil {

@@ -18,37 +18,25 @@ import (
 func TestConfiguredModelsStatusSwitchingAndInvalidRequests(t *testing.T) {
 	service, database := openConversationService(t)
 	var requests []struct {
-		Model  string          `json:"model"`
-		Input  json.RawMessage `json:"input"`
-		Stream bool            `json:"stream"`
+		Model string          `json:"model"`
+		Input json.RawMessage `json:"input"`
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Model  string          `json:"model"`
-			Input  json.RawMessage `json:"input"`
-			Stream bool            `json:"stream"`
+			Model string          `json:"model"`
+			Input json.RawMessage `json:"input"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 			return
 		}
 		requests = append(requests, request)
-		response := fmt.Sprintf(`{"id":"resp_test","object":"response","created_at":1,"status":"completed","model":%q,"output":[{"id":"msg_test","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"answer","annotations":[]}]}]}`, request.Model)
-		if request.Stream {
-			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":%s}\n\ndata: [DONE]\n\n", response)
-		} else {
-			w.Header().Set("Content-Type", "application/json")
-			fmt.Fprint(w, response)
-		}
+		writeModelResponse(w)
 	}))
 	defer upstream.Close()
-	provider, err := ai.NewOpenAIProvider(ai.OpenAIConfig{APIKey: "secret-key", BaseURL: upstream.URL, Profiles: map[string]ai.Profile{
-		"default": {Model: "model-b"}, "model:model-a": {Model: "model-a"}, "model:model-b": {Model: "model-b"}, "internal": {Model: "private-model"},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	provider := modelProvider(t, ai.Endpoint{APIKey: "secret-key", BaseURL: upstream.URL}, map[string]string{
+		"default": "model-b", "model:model-a": "model-a", "model:model-b": "model-b", "internal": "private-model",
+	})
 	service.gateway.SetProvider(provider)
 	handler := NewHTTPHandler(service)
 	status := httptest.NewRecorder()
@@ -89,13 +77,13 @@ func TestConfiguredModelsStatusSwitchingAndInvalidRequests(t *testing.T) {
 	if len(requests) != 2 || requests[0].Model != "model-a" || requests[1].Model != "model-b" || !strings.Contains(string(requests[1].Input), "first question") || !strings.Contains(string(requests[1].Input), "answer") || !strings.Contains(string(requests[1].Input), "second question") {
 		t.Fatalf("switch lost context: %+v", requests)
 	}
-	var model string
-	if err := database.SQL().QueryRow("SELECT model FROM ai_messages WHERE id = ?", first.MessageID).Scan(&model); err != nil || model != "model-a" {
+	var model, api string
+	if err := database.SQL().QueryRow("SELECT model,provider FROM ai_messages WHERE id = ?", first.MessageID).Scan(&model, &api); err != nil || model != "model-a" || api != "openai-responses" {
 		t.Fatalf("stored model=%q err=%v", model, err)
 	}
 	// Removing a model takes effect before another turn can persist a user message.
 	service.gateway.SetProvider(nil)
-	service.gateway.SetProvider(mustDefaultModelProvider(t))
+	service.gateway.SetProvider(modelProvider(t, ai.Endpoint{APIKey: "key"}, map[string]string{"default": "model-b"}))
 	if _, err := service.Chat(ctx, ChatRequest{ConversationID: first.ConversationID, Message: "removed model", Model: "model-a"}); err == nil {
 		t.Fatal("removed model accepted")
 	}
@@ -112,8 +100,7 @@ func TestTurnProviderSnapshotSurvivesSettingsChange(t *testing.T) {
 				requestedModels := make(chan string, 4)
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var request struct {
-						Model  string `json:"model"`
-						Stream bool   `json:"stream"`
+						Model string `json:"model"`
 					}
 					if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 						t.Error(err)
@@ -121,27 +108,15 @@ func TestTurnProviderSnapshotSurvivesSettingsChange(t *testing.T) {
 						return
 					}
 					requestedModels <- request.Model
-					response := fmt.Sprintf(`{"id":"resp_snapshot","object":"response","created_at":1,"status":"completed","model":%q,"output":[{"id":"msg_snapshot","type":"message","status":"completed","role":"assistant","content":[{"type":"output_text","text":"answer","annotations":[]}]}]}`, request.Model)
-					if request.Stream {
-						w.Header().Set("Content-Type", "text/event-stream")
-						fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":%s}\n\ndata: [DONE]\n\n", response)
-					} else {
-						w.Header().Set("Content-Type", "application/json")
-						fmt.Fprint(w, response)
-					}
+					writeModelResponse(w)
 				}))
 				defer upstream.Close()
-				provider := func(model string) *ai.OpenAIProvider {
-					p, err := ai.NewOpenAIProvider(ai.OpenAIConfig{
+				provider := func(model string) *ai.PiProvider {
+					return modelProvider(t, ai.Endpoint{
 						APIKey: "key", BaseURL: upstream.URL,
-						Profiles: map[string]ai.Profile{
-							"default": {Model: model}, "model:" + model: {Model: model}, "legacy": {Model: model},
-						},
+					}, map[string]string{
+						"default": model, "model:" + model: model, "legacy": model,
 					})
-					if err != nil {
-						t.Fatal(err)
-					}
-					return p
 				}
 				service.gateway.SetProvider(provider("model-a"))
 				replacement := provider("model-b")
@@ -219,11 +194,20 @@ func TestTurnProviderSnapshotSurvivesSettingsChange(t *testing.T) {
 	}
 }
 
-func mustDefaultModelProvider(t *testing.T) *ai.OpenAIProvider {
+func modelProvider(t *testing.T, e ai.Endpoint, profiles map[string]string) *ai.PiProvider {
 	t.Helper()
-	provider, err := ai.NewOpenAIProvider(ai.OpenAIConfig{APIKey: "key", Profiles: map[string]ai.Profile{"default": {Model: "model-b"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return provider
+	r := ai.NewRuntime("", nil)
+	t.Cleanup(r.Close)
+	r.SetEnabled(true)
+	e.API = "openai-responses"
+	return &ai.PiProvider{Runtime: r, Endpoint: e, Profiles: profiles}
+}
+
+func writeModelResponse(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	fmt.Fprint(w, `data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_test","content":[{"type":"output_text","text":"answer"}]}}
+
+data: {"type":"response.completed","response":{"id":"resp_test","status":"completed"}}
+
+`)
 }

@@ -163,3 +163,14 @@ func TestCanceledGenerationDoesNotStartProvider(t *testing.T) {
 		t.Fatalf("canceled request called provider %d times", provider.calls.Load())
 	}
 }
+
+func continuationWriteTool(calls *atomic.Int32) contracts.AITool {
+	return contracts.AITool{
+		Name: "test.write", Module: "test", SchemaVersion: 1, Description: "Test write", Risk: contracts.ToolRiskLowWrite,
+		ParametersSchema: json.RawMessage(`{"type":"object","properties":{"step":{"type":"integer"}},"required":["step"],"additionalProperties":false}`),
+		Handler: func(_ context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+			calls.Add(1)
+			return contracts.ToolResult{Content: json.RawMessage(`{"written":true,"arguments":` + string(call.Arguments) + `}`)}, nil
+		},
+	}
+}

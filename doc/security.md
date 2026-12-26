@@ -44,6 +44,8 @@ AI 配置测试及业务文本生成使用简化错误；HTTP 请求日志记录
 
 AI Tool 只从已注册且启用的模块中选择，服务端校验 JSON schema、风险、幂等键和确认信息，并保存执行审计。敏感字段脱敏递归覆盖嵌套对象与数组；经 `/mcp` 调用的工具使用 `ExecuteMetadataOnly` 仅记录元数据与状态，不落盘原始输入参数与正文。文本生成接口不提供工具。当前没有通用高风险工具确认界面。
 
+Pi AI Runtime 以受限子进程运行（`node --permission --allow-fs-read=<runtime.mjs> --max-old-space-size=128`），仅接收最小环境变量（`NODE_ENV=production`、`TZ=UTC`），不继承数据库凭据或 API 密钥；API Key 仅随单次请求经 stdin 管道传入且不落日志，出站 `fetch` 校验请求目标源并禁止重定向。Node 进程不接触数据库或业务实现，所有工具执行均回调 Go `ai.ToolRuntime` 在调用方 `RoleUser` 身份下完成。
+
 Webhook 投递默认在拨号层拒绝非公网单播地址（拦截回环、链路本地、云元数据、CGNAT、NAT64/6to4 与私有网段），且不跟随重定向；配置 `-webhook-allow-private` / `WORKBENCH_WEBHOOK_ALLOW_PRIVATE=true` 仅额外允许 RFC 1918 / IPv6 ULA 私有地址，回环与云元数据地址始终阻断。每条投递附带基于密钥与时间戳、投递 ID、原始请求体计算的 HMAC-SHA256 签名。
 
 Telegram、飞书与微信 ClawBot 渠道客户端同样使用受限拨号层并限定官方域白名单（`api.telegram.org`、`open.feishu.cn` / `open.larksuite.com` 及对应 WSS Frontier、`ilinkai.weixin.qq.com`），禁止重定向。双向操作与自然语言对话仅对本人自助验证的私聊身份开放；一次性绑定码仅存 SHA-256 哈希，交互操作经原子认领后通过平台 `ai.ToolRuntime` 在 `RoleUser` 下执行，管理员分配的单向推送目标不自动获得交互权限。

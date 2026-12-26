@@ -26,3 +26,6 @@ internal/webui/dist
 *.key
 coverage.out
 secrets
+ai-runtime/node_modules
+ai-runtime/dist
+ai-runtime/runtime.mjs
