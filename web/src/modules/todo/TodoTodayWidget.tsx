@@ -1,17 +1,24 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Repeat } from "lucide-react";
+import { Bell, Repeat } from "lucide-react";
+import { toast } from "sonner";
 import type { Widget } from "../../shared/schema";
 import { Badge } from "../../components/ui/Badge";
-import { ButtonLink } from "../../components/ui/Button";
+import { Button, ButtonLink } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
 import { Skeleton } from "../../components/ui/States";
 import { cn } from "../../shared/cn";
 import { formatClock } from "../../shared/format";
 import { useOverviewSummary } from "../../shared/dashboard";
 import { moduleQueryKey } from "../../shared/queryKeys";
-import { updateTask, useTodoToday } from "./queries";
-import { applyWidgetCompletion } from "./taskActions";
+import { completeTask, snoozeReminder, undoTaskCompletion, updateTask, useTodoToday } from "./queries";
+import {
+  applyWidgetCompletion,
+  formatRecurrence,
+  reminderLabel,
+  snoozeTargetISO,
+  type WidgetCompletedEntry,
+} from "./taskActions";
 import { TaskCheck } from "./TaskCheck";
 import type { TodoToday } from "./schema";
 import { APIError } from "../../shared/api";
@@ -27,35 +34,73 @@ function dueLabel(item: Item): { text: string; tone: "info" | "warning" } | null
   return { text: days >= 1 ? `逾期 ${days} 天` : `已逾期 · ${formatClock(due)}`, tone: "warning" };
 }
 
-function renewalDays(paymentDate: string) {
-  const [year = 1970, month = 1, day = 1] = paymentDate.split("-").map(Number);
-  const target = new Date(year, month - 1, day).getTime();
+function upcomingDays(iso: string) {
+  const target = new Date(iso);
   const today = new Date();
-  return Math.round((target - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / DAY);
+  const targetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  return Math.round((targetDay - todayDay) / DAY);
 }
 
 export default function TodoTodayWidget({ widget }: { widget: Widget }) {
   const today = useTodoToday(widget);
   const client = useQueryClient();
-  // Tasks completed from this card stay visible (struck through) until the page is left, so a misclick can be undone.
-  const [recent, setDone] = useState<Item[]>([]);
-  const done = recent.filter(item => !today.data?.items.some(open => open.id === item.id && open.revision >= item.revision));
+  // Completed occurrences stay visible (struck through) until leaving the page so a misclick can be undone.
+  const [recent, setDone] = useState<WidgetCompletedEntry[]>([]);
+  const done = recent.filter((entry) => {
+    if (entry.completionRevision) return true;
+    return !today.data?.items.some((open) => open.id === entry.item.id && open.revision >= entry.task.revision);
+  });
   if (done.length !== recent.length) setDone(done);
+
   const toggle = useMutation({
-    mutationFn: ({ item, completed }: { item: Item; completed: boolean }) => updateTask({
-      id: item.id, completed, revision: item.revision,
-    }),
+    mutationFn: async ({
+      item,
+      completed,
+      entry,
+    }: {
+      item: Item;
+      completed: boolean;
+      entry?: WidgetCompletedEntry;
+    }) => {
+      if (completed) {
+        const result = await completeTask({ id: item.id, revision: item.revision });
+        return {
+          task: result.task,
+          completionRevision: item.recurrence ? result.completion.taskRevision : undefined,
+        };
+      }
+      if (entry?.completionRevision) {
+        const restored = await undoTaskCompletion({
+          id: item.id,
+          revision: entry.task.revision,
+          completionRevision: entry.completionRevision,
+        });
+        return { task: restored, completionRevision: entry.completionRevision };
+      }
+      const reopened = await updateTask({ id: item.id, completed: false, revision: entry?.task.revision ?? item.revision });
+      return { task: reopened, completionRevision: undefined };
+    },
     retry: false,
-    onSuccess: (task, { item, completed }) => {
-      setDone((current) => applyWidgetCompletion(current, item, task, completed));
+    onSuccess: (result, { item, completed }) => {
+      setDone((current) => applyWidgetCompletion(current, item, result.task, completed, result.completionRevision));
       return client.invalidateQueries({ queryKey: moduleQueryKey("todo") });
     },
-    onError: (error, { item }) => {
+    onError: (error, { item, entry }) => {
       if (error instanceof APIError && (error.status === 409 || error.status === 404)) {
-        setDone(current => current.filter(entry => entry.id !== item.id));
+        setDone((current) => current.filter((row) => row.key !== (entry?.key ?? item.id)));
         void client.invalidateQueries({ queryKey: moduleQueryKey("todo") });
       }
     },
+  });
+
+  const snooze = useMutation({
+    mutationFn: snoozeReminder,
+    onSuccess: () => {
+      toast.success("提醒已推迟 1 小时");
+      return client.invalidateQueries({ queryKey: moduleQueryKey("todo") });
+    },
+    onError: (error) => toast.error(error.message),
   });
 
   const summaryData = today.data;
@@ -82,62 +127,118 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
         {today.error.message}
       </Notice>
     );
+
   const data = today.data;
-  const doneIds = new Set(done.map((item) => item.id));
-  const open = data.items.filter((item) => !doneIds.has(item.id));
-  const renewals = data.renewals ?? [];
-  const completedToday = data.completedToday ?? 0;
-  if (open.length === 0 && done.length === 0 && renewals.length === 0 && completedToday === 0) return null;
-  const visibleCompleted = data.items.filter((item) => doneIds.has(item.id)).length;
+  const closedOrdinaryIds = new Set(done.filter((entry) => !entry.completionRevision).map((entry) => entry.item.id));
+  const open = data.items.filter((item) => !closedOrdinaryIds.has(item.id));
+  const reminders = data.reminders;
+  const upcoming = data.upcomingRecurring;
+  const completedToday = data.completedToday;
+  if (open.length === 0 && done.length === 0 && reminders.length === 0 && upcoming.length === 0 && completedToday === 0) {
+    return null;
+  }
+  const visibleCompleted = data.items.filter((item) => closedOrdinaryIds.has(item.id)).length;
   const more = Math.max(0, data.total - open.length - visibleCompleted);
+
   return (
     <>
-      {/* Completion and overdue counts live in the 今日待办 tile above; the card lists the items. */}
       {(open.length > 0 || done.length > 0) && (
         <>
           <p className="ov-section">任务</p>
           <ul className="ov-list" aria-label="今天要处理的任务">
-            {[...open.map((item) => ({ item, completed: false })), ...done.map((item) => ({ item, completed: true }))].map(({ item, completed }) => {
+            {open.map((item) => {
               const due = dueLabel(item);
               return (
                 <li key={item.id} className="ov-item">
                   <TaskCheck
-                    checked={completed}
-                    label={`${completed ? "恢复" : "完成"}：${item.title}`}
+                    checked={false}
+                    label={`完成：${item.title}`}
                     disabled={toggle.isPending && toggle.variables?.item.id === item.id}
-                    onChange={() => toggle.mutate({ item, completed: !completed })}
+                    onChange={() => toggle.mutate({ item, completed: true })}
                   />
                   <div className="ov-item-text">
-                    <p className={cn("ov-item-title", completed && "is-done")}>{item.title}</p>
-                    {(completed || due) && (
+                    <p className="ov-item-title">{item.title}</p>
+                    {(due || item.recurrence) && (
                       <p className="ov-note">
-                        {completed ? "已完成" : due && <Badge tone={due.tone}>{due.text}</Badge>}
+                        {due && <Badge tone={due.tone}>{due.text}</Badge>}
+                        {item.recurrence && <Badge tone="neutral">{formatRecurrence(item.recurrence)}</Badge>}
                       </p>
                     )}
                   </div>
                 </li>
               );
             })}
+            {done.map((entry) => (
+              <li key={entry.key} className="ov-item">
+                <TaskCheck
+                  checked
+                  label={`撤销完成：${entry.item.title}`}
+                  disabled={toggle.isPending && toggle.variables?.entry?.key === entry.key}
+                  onChange={() => toggle.mutate({ item: entry.item, completed: false, entry })}
+                />
+                <div className="ov-item-text">
+                  <p className={cn("ov-item-title", "is-done")}>{entry.item.title}</p>
+                  <p className="ov-note">{entry.completionRevision ? "已完成本次 · 点击撤销" : "已完成"}</p>
+                </div>
+              </li>
+            ))}
           </ul>
-          {toggle.isError && <p className="ov-note field-error" role="alert">操作失败：{toggle.error.message}</p>}
+          {toggle.isError && (
+            <p className="ov-note field-error" role="alert">
+              操作失败：{toggle.error.message}
+            </p>
+          )}
         </>
       )}
-      {renewals.length > 0 && (
+
+      {reminders.length > 0 && (
+        <>
+          <p className="ov-section">
+            <Bell size={13} />
+            今日提醒
+          </p>
+          <ul className="ov-list" aria-label="今日提醒">
+            {reminders.slice(0, 5).map((reminder) => (
+              <li key={reminder.id} className="ov-item">
+                <div className="ov-item-text">
+                  <p className="ov-item-title">{reminderLabel(reminder)}</p>
+                  {reminder.nextFireAt && (
+                    <p className="ov-note">{formatClock(reminder.nextFireAt)}</p>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={snooze.isPending}
+                  onClick={() => snooze.mutate({ id: reminder.id, revision: reminder.revision, until: snoozeTargetISO("1h") })}
+                >
+                  +1时
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {upcoming.length > 0 && (
         <>
           <p className="ov-section">
             <Repeat size={13} />
-            即将续费 · Wallos
+            即将到期
           </p>
-          <ul className="ov-list" aria-label="即将续费">
-            {renewals.map((renewal) => {
-              const days = renewalDays(renewal.paymentDate);
+          <ul className="ov-list" aria-label="即将到期的周期任务">
+            {upcoming.map((task) => {
+              const days = task.dueAt ? upcomingDays(task.dueAt) : 0;
+              const dateLabel = task.dueAt ? new Date(task.dueAt).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }) : "";
               return (
-                <li key={renewal.taskId} className="ov-item">
+                <li key={task.id} className="ov-item">
                   <div className="ov-item-text">
-                    <p className="ov-item-title">{renewal.name}</p>
+                    <p className="ov-item-title">{task.title}</p>
                     <p className="ov-note">
-                      {renewal.paymentDate.slice(5).replace("-", "/")}
-                      {renewal.amount ? ` · ${renewal.amount}` : ""}
+                      {[dateLabel, task.recurrence ? formatRecurrence(task.recurrence) : "", task.amount ?? ""]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
                   </div>
                   <Badge tone={days <= 2 ? "warning" : "neutral"}>{days <= 0 ? "今天" : `${days} 天`}</Badge>
@@ -147,6 +248,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
           </ul>
         </>
       )}
+
       {more > 0 && (
         <div className="ov-card-foot">
           <span>还有 {more} 项未显示</span>

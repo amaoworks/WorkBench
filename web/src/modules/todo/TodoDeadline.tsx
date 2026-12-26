@@ -13,6 +13,7 @@ const dateKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1
 type DeadlineProps = {
   value: string;
   onChange: (value: string) => void;
+  label?: string;
   id?: string;
   "aria-labelledby"?: string;
   "aria-describedby"?: string;
@@ -22,6 +23,7 @@ type DeadlineProps = {
 export function TodoDeadline({
   value,
   onChange,
+  label: emptyLabel = "截止时间",
   id,
   "aria-labelledby": labelledBy,
   "aria-describedby": describedBy,
@@ -45,7 +47,7 @@ export function TodoDeadline({
         minute: "2-digit",
         hour12: false,
       })
-    : "截止时间";
+    : emptyLabel;
 
   function changeOpen(next: boolean) {
     if (next) {
@@ -81,7 +83,7 @@ export function TodoDeadline({
           type="button"
           variant="secondary"
           className="task-date"
-          aria-label={labelledBy ? undefined : "截止时间"}
+          aria-label={labelledBy ? undefined : emptyLabel}
           aria-labelledby={labelledBy}
           aria-describedby={[describedBy, value ? valueId : undefined].filter(Boolean).join(" ") || undefined}
           aria-invalid={invalid}
@@ -103,7 +105,7 @@ export function TodoDeadline({
             document.getElementById(`${gridId}-${selected}`)?.focus();
           }}
         >
-          <Dialog.Title className="font-semibold">截止时间</Dialog.Title>
+          <Dialog.Title className="font-semibold">{emptyLabel}</Dialog.Title>
           <Dialog.Description className="sr-only">选择日期与时间</Dialog.Description>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(0)}>今天</Button>

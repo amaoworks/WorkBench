@@ -18,37 +18,51 @@ import (
 )
 
 type Task struct {
-	ID          string     `json:"id"`
-	Title       string     `json:"title"`
-	Description string     `json:"description"`
-	DueAt       *time.Time `json:"dueAt,omitempty"`
-	CompletedAt *time.Time `json:"completedAt,omitempty"`
-	Priority    string     `json:"priority"`
-	Category    string     `json:"category,omitempty"`
-	CreatedAt   time.Time  `json:"createdAt"`
-	UpdatedAt   time.Time  `json:"updatedAt"`
-	Revision    int64      `json:"revision"`
+	ID          string      `json:"id"`
+	Title       string      `json:"title"`
+	Description string      `json:"description"`
+	DueAt       *time.Time  `json:"dueAt,omitempty"`
+	CompletedAt *time.Time  `json:"completedAt,omitempty"`
+	Priority    string      `json:"priority"`
+	Category    string      `json:"category,omitempty"`
+	CreatedAt   time.Time   `json:"createdAt"`
+	UpdatedAt   time.Time   `json:"updatedAt"`
+	Revision    int64       `json:"revision"`
+	Amount      string      `json:"amount,omitempty"`
+	Recurrence  *Recurrence `json:"recurrence,omitempty"`
+	PausedAt    *time.Time  `json:"pausedAt,omitempty"`
+	anchorAt    *time.Time
 }
 
 type CreateTask struct {
-	Title          string     `json:"title"`
-	Description    string     `json:"description"`
-	DueAt          *time.Time `json:"dueAt"`
-	Priority       string     `json:"priority"`
-	Category       string     `json:"category"`
-	IdempotencyKey string     `json:"-"`
+	Title          string                `json:"title"`
+	Description    string                `json:"description"`
+	DueAt          *time.Time            `json:"dueAt"`
+	Priority       string                `json:"priority"`
+	Category       string                `json:"category"`
+	IdempotencyKey string                `json:"-"`
+	Amount         string                `json:"amount,omitempty"`
+	Recurrence     *Recurrence           `json:"recurrence,omitempty"`
+	Reminders      []CreateReminderInput `json:"reminders,omitempty"`
 }
 
 type UpdateTask struct {
-	Title         *string    `json:"title"`
-	Description   *string    `json:"description"`
-	DueAt         *time.Time `json:"dueAt"`
-	ClearDueAt    bool       `json:"clearDueAt"`
-	Completed     *bool      `json:"completed"`
-	Priority      *string    `json:"priority"`
-	Category      *string    `json:"category"`
-	ClearCategory bool       `json:"clearCategory"`
-	Revision      *int64     `json:"revision"`
+	Title           *string     `json:"title"`
+	Description     *string     `json:"description"`
+	DueAt           *time.Time  `json:"dueAt"`
+	ClearDueAt      bool        `json:"clearDueAt"`
+	Completed       *bool       `json:"completed"`
+	Priority        *string     `json:"priority"`
+	Category        *string     `json:"category"`
+	ClearCategory   bool        `json:"clearCategory"`
+	Revision        *int64      `json:"revision"`
+	Amount          *string     `json:"amount"`
+	ClearAmount     bool        `json:"clearAmount"`
+	Recurrence      *Recurrence `json:"recurrence"`
+	ClearRecurrence bool        `json:"clearRecurrence"`
+	pause           *bool
+	undo            *int64
+	completion      *Completion
 }
 
 var (
@@ -161,7 +175,27 @@ func (m *Module) createTaskTx(ctx context.Context, tx *sql.Tx, id string, input 
 	if err != nil {
 		return Task{}, err
 	}
-	err = m.queries.WithTx(tx).CreateTask(ctx, todosqlc.CreateTaskParams{
+	var dueAt *time.Time
+	if input.DueAt != nil {
+		due := input.DueAt.UTC()
+		dueAt = &due
+	}
+	task := Task{
+		ID: id, Title: title, Description: input.Description, DueAt: dueAt, Priority: priority, Category: category,
+		CreatedAt: now, UpdatedAt: now, Revision: 1, Amount: strings.TrimSpace(input.Amount),
+	}
+	if err := task.schedule(input.Recurrence); err != nil {
+		return Task{}, err
+	}
+	cols, err := task.scheduleColumns()
+	if err != nil {
+		return Task{}, err
+	}
+	q := m.queries.WithTx(tx)
+	err = q.CreateTask(ctx, todosqlc.CreateTaskParams{
+		RepeatMode: cols.RepeatMode, RepeatUnit: cols.RepeatUnit, RepeatEvery: cols.RepeatEvery,
+		TimeZone: cols.TimeZone, AnchorAt: cols.AnchorAt, AnchorDay: cols.AnchorDay,
+		PausedAt: cols.PausedAt, Amount: cols.Amount,
 		ID: id, Title: title, Description: input.Description,
 		DueAt: toNullTime(input.DueAt), Priority: priority, Category: toNullString(category),
 		CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli(), UserID: userID,
@@ -169,9 +203,15 @@ func (m *Module) createTaskTx(ctx context.Context, tx *sql.Tx, id string, input 
 	if err != nil {
 		return Task{}, fmt.Errorf("insert task: %w", err)
 	}
-	task := Task{
-		ID: id, Title: title, Description: input.Description, DueAt: input.DueAt, Priority: priority, Category: category,
-		CreatedAt: now, UpdatedAt: now, Revision: 1,
+
+	for _, r := range input.Reminders {
+		if r.TaskID != "" && r.TaskID != id {
+			return Task{}, errors.New("invalid embedded taskId")
+		}
+		r.TaskID = id
+		if _, err := insertReminder(ctx, q, userID, r, task); err != nil {
+			return Task{}, err
+		}
 	}
 	if err := m.publishTaskTx(ctx, tx, task, "todo.task.created"); err != nil {
 		return Task{}, err
@@ -189,7 +229,8 @@ func (m *Module) update(ctx context.Context, id string, input UpdateTask) (Task,
 		return Task{}, err
 	}
 	defer tx.Rollback()
-	row, err := m.queries.WithTx(tx).GetTask(ctx, todosqlc.GetTaskParams{ID: id, UserID: userID})
+	q := m.queries.WithTx(tx)
+	row, err := q.GetTask(ctx, todosqlc.GetTaskParams{ID: id, UserID: userID})
 	if err != nil {
 		return Task{}, err
 	}
@@ -197,6 +238,71 @@ func (m *Module) update(ctx context.Context, id string, input UpdateTask) (Task,
 	if input.Revision != nil && *input.Revision != task.Revision {
 		return Task{}, ErrTaskConflict
 	}
+	if input.completion != nil && task.CompletedAt != nil {
+		latest, err := latestCompletion(ctx, q, userID, id)
+		if err != nil {
+			return Task{}, err
+		}
+		*input.completion = completionFromRow(latest)
+		return task, nil
+	}
+	if err := task.applyUpdate(input); err != nil {
+		return Task{}, err
+	}
+	task.UpdatedAt = m.now().UTC().Truncate(time.Millisecond)
+	topic := "todo.task.updated"
+	if input.pause != nil {
+		if task.Recurrence == nil {
+			return Task{}, errors.New("task does not recur")
+		}
+		task.PausedAt = nil
+		if *input.pause {
+			task.PausedAt = &task.UpdatedAt
+		}
+	}
+	if row.DueAt != toNullTime(task.DueAt) {
+		if _, err := resetRelative(ctx, q, userID, task); err != nil {
+			return Task{}, err
+		}
+	}
+	if input.undo != nil {
+		if task.Recurrence == nil || *input.undo != task.Revision {
+			return Task{}, ErrTaskConflict
+		}
+		if err := removeLatest(ctx, q, userID, &task, true); err != nil {
+			return Task{}, err
+		}
+	}
+	switch {
+	case input.Completed != nil && *input.Completed && task.CompletedAt == nil:
+		if row.PausedAt.Valid {
+			return Task{}, errPaused
+		}
+		if (row.RepeatMode.Valid || task.Recurrence != nil) && input.Revision == nil {
+			return Task{}, errors.New("revision required")
+		}
+		if err := recordCompletion(ctx, q, userID, &task, input.completion); err != nil {
+			return Task{}, err
+		}
+		topic = "todo.task.completed"
+	case input.Completed != nil && !*input.Completed && task.CompletedAt != nil:
+		if err := removeLatest(ctx, q, userID, &task, false); err != nil {
+			return Task{}, err
+		}
+		task.CompletedAt = nil
+	}
+	task, err = m.updateTaskTx(ctx, tx, task, topic)
+	if err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Task{}, err
+	}
+	return task, nil
+}
+
+func (task *Task) applyUpdate(input UpdateTask) error {
+	originalDue := toNullTime(task.DueAt)
 	if input.Title != nil {
 		task.Title = *input.Title
 	}
@@ -217,25 +323,27 @@ func (m *Module) update(ctx context.Context, id string, input UpdateTask) (Task,
 	} else if input.Category != nil {
 		task.Category = *input.Category
 	}
-	topic := "todo.task.updated"
-	if input.Completed != nil {
-		if *input.Completed && task.CompletedAt == nil {
-			now := m.now().UTC()
-			task.CompletedAt = &now
-			topic = "todo.task.completed"
-		} else if !*input.Completed {
-			task.CompletedAt = nil
+	if input.ClearDueAt && input.DueAt != nil || input.ClearRecurrence && input.Recurrence != nil || input.ClearAmount && input.Amount != nil {
+		return errors.New("conflicting update fields")
+	}
+	if input.ClearAmount {
+		task.Amount = ""
+	} else if input.Amount != nil {
+		task.Amount = strings.TrimSpace(*input.Amount)
+	}
+	changed := originalDue != toNullTime(task.DueAt)
+	if input.ClearRecurrence || input.Recurrence != nil {
+		if err := task.schedule(input.Recurrence); err != nil {
+			return err
+		}
+	} else if changed && task.Recurrence != nil {
+		rule := *task.Recurrence
+		rule.AnchorDay = nil
+		if err := task.schedule(&rule); err != nil {
+			return err
 		}
 	}
-	task.UpdatedAt = m.now().UTC()
-	task, err = m.updateTaskTx(ctx, tx, task, topic)
-	if err != nil {
-		return Task{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return Task{}, err
-	}
-	return task, nil
+	return nil
 }
 
 func (m *Module) updateTaskTx(ctx context.Context, tx *sql.Tx, task Task, topic string) (Task, error) {
@@ -252,8 +360,15 @@ func (m *Module) updateTaskTx(ctx context.Context, tx *sql.Tx, task Task, topic 
 	if err != nil {
 		return Task{}, err
 	}
+	cols, err := task.scheduleColumns()
+	if err != nil {
+		return Task{}, err
+	}
 	expectedRevision := task.Revision
 	rows, err := m.queries.WithTx(tx).UpdateTask(ctx, todosqlc.UpdateTaskParams{
+		RepeatMode: cols.RepeatMode, RepeatUnit: cols.RepeatUnit, RepeatEvery: cols.RepeatEvery,
+		TimeZone: cols.TimeZone, AnchorAt: cols.AnchorAt, AnchorDay: cols.AnchorDay,
+		PausedAt: cols.PausedAt, Amount: cols.Amount,
 		Title: task.Title, Description: task.Description, DueAt: toNullTime(task.DueAt),
 		CompletedAt: toNullTime(task.CompletedAt), Priority: task.Priority, Category: toNullString(task.Category),
 		UpdatedAt: task.UpdatedAt.UnixMilli(), ID: task.ID, Revision: expectedRevision, UserID: userID,
@@ -288,7 +403,15 @@ func (m *Module) publishTaskTx(ctx context.Context, tx *sql.Tx, task Task, topic
 }
 
 func taskFromRow(row todosqlc.TodoTask) Task {
+	var rule *Recurrence
+	if row.RepeatMode.Valid {
+		rule = &Recurrence{Mode: row.RepeatMode.String, Unit: row.RepeatUnit.String, Every: int(row.RepeatEvery.Int64), TimeZone: row.TimeZone.String}
+		if row.AnchorDay.Valid {
+			rule.AnchorDay = new(int(row.AnchorDay.Int64))
+		}
+	}
 	return Task{
+		Recurrence: rule, anchorAt: nullableTime(row.AnchorAt), PausedAt: nullableTime(row.PausedAt), Amount: row.Amount.String,
 		ID: row.ID, Title: row.Title, Description: row.Description,
 		DueAt: nullableTime(row.DueAt), CompletedAt: nullableTime(row.CompletedAt),
 		Priority: row.Priority, Category: nullableString(row.Category),

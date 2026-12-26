@@ -1098,6 +1098,16 @@ components:
     TaskPriority:
       type: string
       enum: [none, low, medium, high]
+    TaskRecurrence:
+      type: object
+      additionalProperties: false
+      required: [mode, unit, every, timeZone]
+      properties:
+        mode: { type: string, enum: [fixed, after_completion] }
+        unit: { type: string, enum: [day, week, month, year] }
+        every: { type: integer, minimum: 1, maximum: 10000 }
+        timeZone: { type: string }
+        anchorDay: { type: integer, minimum: 1, maximum: 31 }
     Task:
       type: object
       additionalProperties: false
@@ -1110,6 +1120,9 @@ components:
         completedAt: { type: string, format: date-time }
         priority: { $ref: '#/components/schemas/TaskPriority' }
         category: { type: string, maxLength: 40 }
+        amount: { type: string, maxLength: 40 }
+        recurrence: { $ref: '#/components/schemas/TaskRecurrence' }
+        pausedAt: { type: string, format: date-time }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
         revision: { type: integer, format: int64, minimum: 1 }

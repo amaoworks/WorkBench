@@ -105,6 +105,12 @@ func TestFrontendContracts(t *testing.T) {
 	if err := json.Unmarshal(created, &task); err != nil {
 		t.Fatal(err)
 	}
+	taskPath := "/api/modules/todo/tasks/" + task.ID
+	capture("reminder.created", "reminder", "POST", "/api/modules/todo/reminders", `{"taskId":"`+task.ID+`","kind":"relative","offsetMinutes":0}`, 201)
+	capture("reminders.list", "reminders", "GET", "/api/modules/todo/reminders", "", 200)
+	capture("task.complete", "taskComplete", "POST", taskPath+"/complete", `{"revision":1,"note":"Paid","amount":"10 USD"}`, 200)
+	capture("task.completions", "completions", "GET", taskPath+"/completions", "", 200)
+	capture("task.reopened", "task", "PATCH", taskPath, `{"completed":false}`, 200)
 	capture("task.completed", "task", "PATCH", "/api/modules/todo/tasks/"+task.ID, `{"completed":true}`, 200)
 	capture("task.second", "task", "POST", "/api/modules/todo/tasks", `{"title":"Second task","dueAt":null}`, 201)
 	capture("tasks.paginated", "tasks", "GET", "/api/modules/todo/tasks?limit=1", "", 200)
@@ -112,13 +118,9 @@ func TestFrontendContracts(t *testing.T) {
 	capture("task.priority", "task", "POST", "/api/modules/todo/tasks", `{"title":"Priority task","priority":"high","category":"work"}`, 201)
 	capture("tasks.filtered", "tasks", "GET", "/api/modules/todo/tasks?view=later&priority=high&category=work&tz=UTC", "", 200)
 	capture("todo.summary", "summary", "GET", "/api/modules/todo/widget/summary", "", 200)
-	if _, err := a.DB().Exec(`UPDATE todo_tasks SET due_at=?, completed_at=NULL WHERE id=?`, time.Now().Add(-time.Hour).UnixMilli(), task.ID); err != nil {
-		t.Fatal(err)
-	}
+	capture("wallos.import", "wallosImport", "POST", "/api/modules/todo/wallos/import", `{"timeZone":"UTC","dueHour":9,"offsetMinutes":0,"subscriptions":[{"id":1,"name":"Renewal","next_payment":"2030-01-01","cycle":3,"frequency":1,"price":"10","currency_code":"USD"}]}`, 200)
+	capture("task.overdue", "task", "PATCH", taskPath, `{"completed":false,"dueAt":"2020-01-01T00:00:00Z"}`, 200)
 	capture("todo.today", "todoToday", "GET", "/api/modules/todo/widget/today?tz=Asia/Shanghai", "", 200)
-	capture("wallos", "wallos", "GET", "/api/modules/todo/wallos", "", 200)
-	capture("wallos.saved", "saved", "PUT", "/api/modules/todo/wallos", `{"enabled":false,"baseUrl":"","apiKey":"","daysBefore":3,"reminderHour":9,"timeZone":"UTC"}`, 200)
-	capture("wallos.sync", "wallosSync", "POST", "/api/modules/todo/wallos/sync", `{}`, 200)
 	capture("schwab", "schwab", "GET", "/api/modules/investment/schwab", "", 200)
 	capture("market-data.none", "marketDataStatus", "GET", "/api/modules/investment/market-data", "", 200)
 	if _, err := a.DB().Exec(`UPDATE investment_futu SET enabled=1, overnight_enabled=0 WHERE id=1`); err != nil {

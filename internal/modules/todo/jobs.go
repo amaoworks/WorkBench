@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 
 	"workbench/internal/contracts"
 	"workbench/internal/modules/todo/sqlc"
@@ -49,29 +50,29 @@ func (m *Module) scanDueUser(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	page := todosqlc.ListDueTasksParams{
-		UserID:     userID,
-		ScanBefore: sql.NullInt64{Int64: m.now().UTC().UnixMilli(), Valid: true},
+	page := todosqlc.ListDueRemindersParams{
+		UserID: userID,
+		Cutoff: m.now().UnixMilli(), CursorMs: math.MinInt64,
 	}
 	for {
-		rows, err := m.queries.ListDueTasks(ctx, page)
+		rows, err := m.queries.ListDueReminders(ctx, page)
 		if err != nil {
 			return err
 		}
 		if len(rows) == 0 {
 			return nil
 		}
-		for _, task := range rows {
-			if err := m.notifyDue(ctx, userID, task); err != nil {
+		for _, candidate := range rows {
+			if err := m.notifyDue(ctx, userID, candidate, page.Cutoff); err != nil {
 				return err
 			}
 		}
 		last := rows[len(rows)-1]
-		page.HasCursor, page.CursorDue, page.CursorID = 1, last.DueAt.Int64, last.ID
+		page.CursorMs, page.CursorID = last.NextFireAt.Int64, last.ID
 	}
 }
 
-func (m *Module) notifyDue(ctx context.Context, userID string, task todosqlc.ListDueTasksRow) error {
+func (m *Module) notifyDue(ctx context.Context, userID string, candidate todosqlc.ListDueRemindersRow, now int64) error {
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -81,16 +82,61 @@ func (m *Module) notifyDue(ctx context.Context, userID string, task todosqlc.Lis
 	if err != nil || !active {
 		return err
 	}
-	recorded, err := m.queries.WithTx(tx).RecordDueReminder(ctx, todosqlc.RecordDueReminderParams{
-		UserID: userID, ID: task.ID, Revision: task.Revision, DueAt: task.DueAt,
-	})
-	if err != nil || recorded == 0 {
+	q := m.queries.WithTx(tx)
+	row, err := q.GetReminder(ctx, todosqlc.GetReminderParams{UserID: userID, ID: candidate.ID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
 		return err
+	}
+	r := row.TodoReminder
+	if row.CompletedAt.Valid || row.PausedAt.Valid || r.Revision != candidate.Revision || r.NextFireAt != candidate.NextFireAt {
+		return nil
+	}
+	firedAt := r.NextFireAt.Int64
+	var next sql.NullInt64
+	if r.RepeatMinutes.Valid {
+		minutes := r.RepeatMinutes.Int64
+		if minutes <= 0 || minutes > math.MaxInt64/60000 {
+			return errors.New("invalid reminder period")
+		}
+		cadenceBase := firedAt
+		if r.AbsoluteAt.Valid {
+			cadenceBase = r.AbsoluteAt.Int64
+		} else if r.OffsetMinutes.Valid && row.TaskDueAt.Valid {
+			rel, err := relativeFire(nullableTime(row.TaskDueAt), r.OffsetMinutes.Int64)
+			if err != nil {
+				return err
+			}
+			if rel.Valid {
+				cadenceBase = rel.Int64
+			}
+		}
+		if now < cadenceBase {
+			next = sql.NullInt64{Int64: cadenceBase, Valid: true}
+		} else {
+			period := minutes * 60000
+			// Use the remainder to avoid multiplying the number of missed periods.
+			delta := period - int64((uint64(now)-uint64(cadenceBase))%uint64(period))
+			if now > math.MaxInt64-delta {
+				return errors.New("reminder time overflow")
+			}
+			next = sql.NullInt64{Int64: now + delta, Valid: true}
+		}
+	}
+	n, err := q.FireReminder(ctx, todosqlc.FireReminderParams{UserID: userID, ID: r.ID, Revision: r.Revision, NextFireAt_2: r.NextFireAt, NextFireAt: next, LastFiredAt: sql.NullInt64{Int64: now, Valid: true}})
+	if err != nil || n != 1 {
+		return err
+	}
+	content := r.Title.String
+	if content == "" {
+		content = row.TaskTitle.String
 	}
 	_, err = m.notifications.CreateTx(ctx, tx, contracts.NewNotification{
 		RecipientID: userID, SourceModule: "todo", Severity: contracts.NotificationWarning,
-		Title: "待办已到期", Content: task.Title, ActionLabel: "查看待办", ActionRoute: "/todo",
-		External: true, IdempotencyKey: fmt.Sprintf("todo:due:%s:%d", task.ID, task.DueAt.Int64),
+		Title: "待办提醒", Content: content, ActionLabel: "查看待办", ActionRoute: "/todo",
+		External: true, IdempotencyKey: fmt.Sprintf("todo:reminder:%s:%d:%d", r.ID, r.Revision, firedAt),
 	})
 	if err != nil {
 		return err

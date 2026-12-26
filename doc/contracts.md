@@ -48,7 +48,7 @@ Telegram 使用独立 dispatcher 和已有 `event_deliveries` 持久化投递。
 - Responses 请求使用 `store: false`。每轮按顺序重传原始消息、模型输出（含加密推理项）和工具结果，不使用 `previous_response_id`。工具参数在服务端校验，执行审计持久化。
 - 会话与工具审计归调用用户。工具继承可信身份，模型参数不能指定执行用户，幂等记录按用户隔离。
 - Tool 风险分为 `read_only`、`low_write`、`high_write`。写工具需要幂等键；`high_write` 还需要 `ConfirmedBy`。当前注册工具只含查询和低风险写入，没有券商交易或删除工具。
-- 已注册待办创建、查询、更新和完成，通知查询与标记已读，投资持仓、订单、监控查询与监控创建，以及资讯查询、详情和简报生成。资讯简报工具不提交外部推送。Gateway 不提供通用高风险确认交互。
+- 已注册待办创建、查询、更新、完成、暂停/恢复、完成记录查询，提醒创建、查询与推迟，通知查询与标记已读，投资持仓、订单、监控查询与监控创建，以及资讯查询、详情和简报生成。资讯简报工具不提交外部推送。Gateway 不提供通用高风险确认交互。
 - 聊天请求可附带 `context: { route, label }`，后端校验后仅用于本轮导航上下文。`timeZone` 用于提供当前时间和解析相对日期，默认 UTC。原始用户消息独立保存。
 - 后台 AI 设置的 `models` 是同一端点允许使用的模型 ID 列表，`model` 为其中的默认模型。自动文本生成使用默认模型。对话请求可通过 `model` 逐轮选择已添加模型，未指定时沿用 `profile` 的默认行为。显式指定未添加或已移除的模型返回 HTTP 400，且不写入本轮用户消息。
 
@@ -138,4 +138,4 @@ JSON 错误使用 `code`、`message`，并可含 `details`、`requestId`，定�
 
 WebView 换票创建接口只接受设备 Bearer，响应 `{ urlPath, expiresAt }`，目标固定为投资终端且不接受客户端 target。ticket 是 43 字符 base64url 短时登录凭据，数据库仅保存哈希，60 秒内单次消费。消费入口拒绝 Authorization，可携带 WebView 已有 Cookie；成功响应使用 `no-store`、`no-referrer`，写入网页 Session 后 303 到 `/investment/terminal`。Cookie Session 保留父设备关联，后续鉴权、状态查询和长连接检查同时验证父设备。
 
-业务 HTTP、资源标识和字段说明见 [Todo](modules/todo.md)、[Wallos](modules/todo-wallos.md)、[Investment](modules/investment.md) 和 [资讯](modules/news.md)。
+业务 HTTP、资源标识和字段说明见 [Todo](modules/todo.md)、[Investment](modules/investment.md) 和 [资讯](modules/news.md)。

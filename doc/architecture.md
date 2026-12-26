@@ -35,7 +35,7 @@ internal/
     mobilepush/                APNs/FCM 设备令牌与投递
     scheduler/                 调度、执行记录、重试与恢复
   modules/
-    todo/                      待办及 Wallos 联动
+    todo/                      待办、独立与关联提醒、原生周期与完成历史
     investment/                Schwab 个人券商代理、Futu 行情、Lightweight Charts 投资终端
     news/                      RSS/Atom、关注规则、翻译摘要、简报
   webui/dist/                  已检入的前端生产资源

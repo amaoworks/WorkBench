@@ -7,7 +7,7 @@ import (
 )
 
 func TestAgendaListsOverdueAndTodayOnly(t *testing.T) {
-	module, database := openTodoModule(t)
+	module, _ := openTodoModule(t)
 	ctx := todoContext()
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
@@ -41,26 +41,8 @@ func TestAgendaListsOverdueAndTodayOnly(t *testing.T) {
 	if agenda.Total != 2 || agenda.Overdue != 1 || len(agenda.Items) != 2 || agenda.Items[0].Title != "overdue" || !agenda.Items[0].Overdue || agenda.Items[1].Overdue {
 		t.Fatalf("agenda %+v", agenda)
 	}
-	if agenda.Wallos || agenda.Renewals != nil {
-		t.Fatalf("renewals must be hidden without Wallos: %+v", agenda)
-	}
-	// Enable Wallos and record one upcoming renewal occurrence.
-	if _, err := database.SQL().Exec(`INSERT INTO todo_wallos_settings(user_id, config) VALUES ('owner', '{"enabled":true,"baseUrl":"https://wallos.example","timeZone":"Asia/Shanghai"}')`); err != nil {
-		t.Fatal(err)
-	}
-	renewal, err := module.Create(ctx, CreateTask{Title: wallosTitlePrefix + "Netflix", Description: "分类: 娱乐\n金额: ¥68.00\n请及时付款！", DueAt: at(48 * time.Hour)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := database.SQL().Exec(`INSERT INTO todo_wallos_occurrences(user_id, source, subscription_id, payment_date, task_id) VALUES ('owner', 'wallos', '7', '2026-10-29', ?)`, renewal.ID); err != nil {
-		t.Fatal(err)
-	}
-	agenda, err = module.agenda(ctx, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !agenda.Wallos || len(agenda.Renewals) != 1 || agenda.Renewals[0].Name != "Netflix" || agenda.Renewals[0].Amount != "¥68.00" || agenda.Renewals[0].PaymentDate != "2026-10-29" {
-		t.Fatalf("renewals %+v", agenda.Renewals)
+	if len(agenda.Reminders) != 0 {
+		t.Fatal("bare tasks created reminders")
 	}
 }
 

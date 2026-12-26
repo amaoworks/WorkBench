@@ -3,13 +3,10 @@ package todo
 import (
 	"context"
 	"database/sql"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
 	"workbench/internal/contracts"
-	todosqlc "workbench/internal/modules/todo/sqlc"
 )
 
 type disablingDirectory struct{ checks int }
@@ -32,7 +29,7 @@ func TestDueScanRechecksDisabledUserBeforeDelivery(t *testing.T) {
 	now := time.Date(2026, 9, 7, 12, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { return now }
 	due := now.Add(-time.Minute)
-	if _, err := m.Create(userContext("alice"), CreateTask{Title: "private", DueAt: &due}); err != nil {
+	if _, err := m.Create(userContext("alice"), CreateTask{Title: "private", DueAt: &due, Reminders: dueReminder()}); err != nil {
 		t.Fatal(err)
 	}
 	m.users = &disablingDirectory{}
@@ -43,33 +40,6 @@ func TestDueScanRechecksDisabledUserBeforeDelivery(t *testing.T) {
 	}
 	if len(recorder.items) != 0 {
 		t.Fatalf("sent notification after disable: %+v", recorder.items)
-	}
-}
-
-func TestWallosJobRechecksDisabledOwnerAfterNetworkFetch(t *testing.T) {
-	m, db := openTodoModule(t)
-	m.now = func() time.Time { return time.Date(2026, 9, 7, 1, 0, 0, 0, time.UTC) }
-	m.users = &disablingDirectory{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"success":true,"subscriptions":[{"id":1,"name":"Private","next_payment":"2026-09-10"}]}`))
-	}))
-	defer server.Close()
-	if err := m.queries.SaveWallosSettings(userContext("alice"), todosqlc.SaveWallosSettingsParams{
-		UserID: "alice", Config: `{"enabled":true,"baseUrl":"` + server.URL + `","apiKey":"secret","daysBefore":3,"reminderHour":9,"timeZone":"Asia/Shanghai"}`,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.forActiveUsers(context.Background(), func(ctx context.Context) error {
-		_, err := m.syncWallos(ctx)
-		return err
-	}); err == nil {
-		t.Fatal("expected disabled-user error")
-	}
-	for _, table := range []string{"todo_tasks", "todo_wallos_occurrences", "events_log"} {
-		var count int
-		if err := db.SQL().QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil || count != 0 {
-			t.Fatalf("%s wrote data after disable: %d %v", table, count, err)
-		}
 	}
 }
 

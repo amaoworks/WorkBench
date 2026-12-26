@@ -15,7 +15,7 @@ SELECT
     CAST(COUNT(*) AS BIGINT) AS total,
     CAST(COALESCE(SUM(CASE WHEN due_at < CAST(?1 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS overdue
 FROM todo_tasks
-WHERE user_id = ?2 AND completed_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?3 AS BIGINT)
+WHERE user_id = ?2 AND completed_at IS NULL AND paused_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?3 AS BIGINT)
 `
 
 type CountAgendaTasksParams struct {
@@ -38,14 +38,14 @@ func (q *Queries) CountAgendaTasks(ctx context.Context, arg CountAgendaTasksPara
 
 const countCompletedBetween = `-- name: CountCompletedBetween :one
 SELECT CAST(COUNT(*) AS BIGINT)
-FROM todo_tasks
+FROM todo_task_completions
 WHERE completed_at >= ? AND completed_at < ? AND user_id = ?
 `
 
 type CountCompletedBetweenParams struct {
-	CompletedAt   sql.NullInt64 `json:"completed_at"`
-	CompletedAt_2 sql.NullInt64 `json:"completed_at_2"`
-	UserID        string        `json:"user_id"`
+	CompletedAt   int64  `json:"completed_at"`
+	CompletedAt_2 int64  `json:"completed_at_2"`
+	UserID        string `json:"user_id"`
 }
 
 func (q *Queries) CountCompletedBetween(ctx context.Context, arg CountCompletedBetweenParams) (int64, error) {
@@ -57,12 +57,14 @@ func (q *Queries) CountCompletedBetween(ctx context.Context, arg CountCompletedB
 
 const countTaskGroups = `-- name: CountTaskGroups :one
 SELECT
-  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?1 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS overdue,
-  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND due_at >= CAST(?1 AS BIGINT) AND due_at < CAST(?2 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS today,
-  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND due_at >= CAST(?2 AS BIGINT) AND due_at < CAST(?3 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS week,
-  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND due_at >= CAST(?3 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS later,
-  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND due_at IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS none,
-  CAST(COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS done
+  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?1 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS overdue,
+  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL AND due_at >= CAST(?1 AS BIGINT) AND due_at < CAST(?2 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS today,
+  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL AND due_at >= CAST(?2 AS BIGINT) AND due_at < CAST(?3 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS week,
+  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL AND due_at >= CAST(?3 AS BIGINT) THEN 1 ELSE 0 END), 0) AS BIGINT) AS later,
+  CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL AND due_at IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS none,
+  CAST(COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS done,
+  CAST(COUNT(repeat_mode) AS BIGINT) AS recurring,
+  CAST(COUNT(paused_at) AS BIGINT) AS paused
 FROM todo_tasks
 WHERE user_id = ?4 AND (CAST(?5 AS TEXT) = '' OR priority = CAST(?5 AS TEXT))
   AND (CAST(?6 AS TEXT) = '' OR category = CAST(?6 AS TEXT))
@@ -78,12 +80,14 @@ type CountTaskGroupsParams struct {
 }
 
 type CountTaskGroupsRow struct {
-	Overdue int64 `json:"overdue"`
-	Today   int64 `json:"today"`
-	Week    int64 `json:"week"`
-	Later   int64 `json:"later"`
-	None    int64 `json:"none"`
-	Done    int64 `json:"done"`
+	Overdue   int64 `json:"overdue"`
+	Today     int64 `json:"today"`
+	Week      int64 `json:"week"`
+	Later     int64 `json:"later"`
+	None      int64 `json:"none"`
+	Done      int64 `json:"done"`
+	Recurring int64 `json:"recurring"`
+	Paused    int64 `json:"paused"`
 }
 
 func (q *Queries) CountTaskGroups(ctx context.Context, arg CountTaskGroupsParams) (CountTaskGroupsRow, error) {
@@ -103,13 +107,15 @@ func (q *Queries) CountTaskGroups(ctx context.Context, arg CountTaskGroupsParams
 		&i.Later,
 		&i.None,
 		&i.Done,
+		&i.Recurring,
+		&i.Paused,
 	)
 	return i, err
 }
 
 const createTask = `-- name: CreateTask :exec
-INSERT INTO todo_tasks(id, title, description, due_at, priority, category, created_at, updated_at, user_id)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO todo_tasks(id, title, description, due_at, priority, category, created_at, updated_at, user_id, repeat_unit, repeat_every, time_zone, anchor_at, anchor_day, paused_at, amount, repeat_mode)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateTaskParams struct {
@@ -122,6 +128,14 @@ type CreateTaskParams struct {
 	CreatedAt   int64          `json:"created_at"`
 	UpdatedAt   int64          `json:"updated_at"`
 	UserID      string         `json:"user_id"`
+	RepeatUnit  sql.NullString `json:"repeat_unit"`
+	RepeatEvery sql.NullInt64  `json:"repeat_every"`
+	TimeZone    sql.NullString `json:"time_zone"`
+	AnchorAt    sql.NullInt64  `json:"anchor_at"`
+	AnchorDay   sql.NullInt64  `json:"anchor_day"`
+	PausedAt    sql.NullInt64  `json:"paused_at"`
+	Amount      sql.NullString `json:"amount"`
+	RepeatMode  sql.NullString `json:"repeat_mode"`
 }
 
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) error {
@@ -135,6 +149,14 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) error {
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.UserID,
+		arg.RepeatUnit,
+		arg.RepeatEvery,
+		arg.TimeZone,
+		arg.AnchorAt,
+		arg.AnchorDay,
+		arg.PausedAt,
+		arg.Amount,
+		arg.RepeatMode,
 	)
 	return err
 }
@@ -179,7 +201,7 @@ func (q *Queries) GetCreateRequest(ctx context.Context, arg GetCreateRequestPara
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id
+SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id, repeat_unit, repeat_every, time_zone, anchor_at, anchor_day, paused_at, amount, repeat_mode
 FROM todo_tasks WHERE id = ? AND user_id = ?
 `
 
@@ -203,6 +225,14 @@ func (q *Queries) GetTask(ctx context.Context, arg GetTaskParams) (TodoTask, err
 		&i.Category,
 		&i.Revision,
 		&i.UserID,
+		&i.RepeatUnit,
+		&i.RepeatEvery,
+		&i.TimeZone,
+		&i.AnchorAt,
+		&i.AnchorDay,
+		&i.PausedAt,
+		&i.Amount,
+		&i.RepeatMode,
 	)
 	return i, err
 }
@@ -229,9 +259,9 @@ func (q *Queries) InsertCreateRequest(ctx context.Context, arg InsertCreateReque
 }
 
 const listAgendaTasks = `-- name: ListAgendaTasks :many
-SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id
+SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id, repeat_unit, repeat_every, time_zone, anchor_at, anchor_day, paused_at, amount, repeat_mode
 FROM todo_tasks
-WHERE user_id = ?1 AND completed_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?2 AS BIGINT)
+WHERE user_id = ?1 AND completed_at IS NULL AND paused_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?2 AS BIGINT)
 ORDER BY due_at, id
 LIMIT ?3
 `
@@ -263,67 +293,14 @@ func (q *Queries) ListAgendaTasks(ctx context.Context, arg ListAgendaTasksParams
 			&i.Category,
 			&i.Revision,
 			&i.UserID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDueTasks = `-- name: ListDueTasks :many
-SELECT id, title, due_at, revision FROM todo_tasks
-WHERE todo_tasks.user_id = ?1 AND completed_at IS NULL AND todo_tasks.due_at IS NOT NULL AND todo_tasks.due_at <= ?2
-  AND NOT EXISTS (
-    SELECT 1 FROM todo_due_reminders r WHERE r.user_id = todo_tasks.user_id
-      AND r.task_id = todo_tasks.id AND r.due_at = todo_tasks.due_at
-  )
-  AND (CAST(?3 AS BIGINT) = 0 OR
-    (due_at, id) > (CAST(?4 AS BIGINT), CAST(?5 AS TEXT)))
-ORDER BY due_at, id LIMIT 100
-`
-
-type ListDueTasksParams struct {
-	UserID     string        `json:"user_id"`
-	ScanBefore sql.NullInt64 `json:"scan_before"`
-	HasCursor  int64         `json:"has_cursor"`
-	CursorDue  int64         `json:"cursor_due"`
-	CursorID   string        `json:"cursor_id"`
-}
-
-type ListDueTasksRow struct {
-	ID       string        `json:"id"`
-	Title    string        `json:"title"`
-	DueAt    sql.NullInt64 `json:"due_at"`
-	Revision int64         `json:"revision"`
-}
-
-func (q *Queries) ListDueTasks(ctx context.Context, arg ListDueTasksParams) ([]ListDueTasksRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDueTasks,
-		arg.UserID,
-		arg.ScanBefore,
-		arg.HasCursor,
-		arg.CursorDue,
-		arg.CursorID,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListDueTasksRow{}
-	for rows.Next() {
-		var i ListDueTasksRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Title,
-			&i.DueAt,
-			&i.Revision,
+			&i.RepeatUnit,
+			&i.RepeatEvery,
+			&i.TimeZone,
+			&i.AnchorAt,
+			&i.AnchorDay,
+			&i.PausedAt,
+			&i.Amount,
+			&i.RepeatMode,
 		); err != nil {
 			return nil, err
 		}
@@ -339,15 +316,17 @@ func (q *Queries) ListDueTasks(ctx context.Context, arg ListDueTasksParams) ([]L
 }
 
 const listTasksPage = `-- name: ListTasksPage :many
-SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id
+SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id, repeat_unit, repeat_every, time_zone, anchor_at, anchor_day, paused_at, amount, repeat_mode
 FROM todo_tasks
 WHERE user_id = ?1 AND
   (CAST(?2 AS BIGINT) = 0
-    OR (CAST(?2 AS BIGINT) = 1 AND completed_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?3 AS BIGINT))
-    OR (CAST(?2 AS BIGINT) = 2 AND completed_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?4 AS BIGINT))
-    OR (CAST(?2 AS BIGINT) = 3 AND completed_at IS NULL AND (due_at IS NULL OR due_at >= CAST(?4 AS BIGINT)))
+    OR (CAST(?2 AS BIGINT) = 6 AND repeat_mode IS NOT NULL)
+    OR (CAST(?2 AS BIGINT) = 7 AND paused_at IS NOT NULL)
+    OR (CAST(?2 AS BIGINT) = 1 AND completed_at IS NULL AND paused_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?3 AS BIGINT))
+    OR (CAST(?2 AS BIGINT) = 2 AND completed_at IS NULL AND paused_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?4 AS BIGINT))
+    OR (CAST(?2 AS BIGINT) = 3 AND completed_at IS NULL AND paused_at IS NULL AND (due_at IS NULL OR due_at >= CAST(?4 AS BIGINT)))
     OR (CAST(?2 AS BIGINT) = 4 AND completed_at IS NOT NULL)
-    OR (CAST(?2 AS BIGINT) = 5 AND completed_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?5 AS BIGINT)))
+    OR (CAST(?2 AS BIGINT) = 5 AND completed_at IS NULL AND paused_at IS NULL AND due_at IS NOT NULL AND due_at < CAST(?5 AS BIGINT)))
   AND (CAST(?6 AS TEXT) = '' OR priority = CAST(?6 AS TEXT))
   AND (CAST(?7 AS TEXT) = '' OR category = CAST(?7 AS TEXT))
   AND (CAST(?8 AS BIGINT) = 0 OR
@@ -415,6 +394,14 @@ func (q *Queries) ListTasksPage(ctx context.Context, arg ListTasksPageParams) ([
 			&i.Category,
 			&i.Revision,
 			&i.UserID,
+			&i.RepeatUnit,
+			&i.RepeatEvery,
+			&i.TimeZone,
+			&i.AnchorAt,
+			&i.AnchorDay,
+			&i.PausedAt,
+			&i.Amount,
+			&i.RepeatMode,
 		); err != nil {
 			return nil, err
 		}
@@ -429,37 +416,10 @@ func (q *Queries) ListTasksPage(ctx context.Context, arg ListTasksPageParams) ([
 	return items, nil
 }
 
-const recordDueReminder = `-- name: RecordDueReminder :execrows
-INSERT INTO todo_due_reminders(user_id, task_id, due_at)
-SELECT todo_tasks.user_id, id, todo_tasks.due_at FROM todo_tasks
-WHERE todo_tasks.user_id = ? AND id = ? AND revision = ? AND completed_at IS NULL AND todo_tasks.due_at = ?
-ON CONFLICT(user_id, task_id, due_at) DO NOTHING
-`
-
-type RecordDueReminderParams struct {
-	UserID   string        `json:"user_id"`
-	ID       string        `json:"id"`
-	Revision int64         `json:"revision"`
-	DueAt    sql.NullInt64 `json:"due_at"`
-}
-
-func (q *Queries) RecordDueReminder(ctx context.Context, arg RecordDueReminderParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, recordDueReminder,
-		arg.UserID,
-		arg.ID,
-		arg.Revision,
-		arg.DueAt,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const todoSummary = `-- name: TodoSummary :one
 SELECT
-    CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS open,
-    CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND due_at < ? THEN 1 ELSE 0 END), 0) AS BIGINT) AS overdue,
+    CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS open,
+    CAST(COALESCE(SUM(CASE WHEN completed_at IS NULL AND paused_at IS NULL AND due_at < ? THEN 1 ELSE 0 END), 0) AS BIGINT) AS overdue,
     CAST(COALESCE(SUM(CASE WHEN completed_at IS NOT NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS completed
 FROM todo_tasks WHERE user_id = ?2
 `
@@ -482,9 +442,64 @@ func (q *Queries) TodoSummary(ctx context.Context, arg TodoSummaryParams) (TodoS
 	return i, err
 }
 
+const upcomingRecurring = `-- name: UpcomingRecurring :many
+SELECT id, title, description, due_at, completed_at, created_at, updated_at, priority, category, revision, user_id, repeat_unit, repeat_every, time_zone, anchor_at, anchor_day, paused_at, amount, repeat_mode
+FROM todo_tasks
+WHERE user_id = ?1 AND completed_at IS NULL AND paused_at IS NULL AND repeat_mode IS NOT NULL AND due_at >= CAST(?2 AS BIGINT)
+ORDER BY due_at, id LIMIT 5
+`
+
+type UpcomingRecurringParams struct {
+	UserID  string `json:"user_id"`
+	StartMs int64  `json:"start_ms"`
+}
+
+func (q *Queries) UpcomingRecurring(ctx context.Context, arg UpcomingRecurringParams) ([]TodoTask, error) {
+	rows, err := q.db.QueryContext(ctx, upcomingRecurring, arg.UserID, arg.StartMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TodoTask{}
+	for rows.Next() {
+		var i TodoTask
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.DueAt,
+			&i.CompletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Priority,
+			&i.Category,
+			&i.Revision,
+			&i.UserID,
+			&i.RepeatUnit,
+			&i.RepeatEvery,
+			&i.TimeZone,
+			&i.AnchorAt,
+			&i.AnchorDay,
+			&i.PausedAt,
+			&i.Amount,
+			&i.RepeatMode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateTask = `-- name: UpdateTask :execrows
 UPDATE todo_tasks
-SET title = ?, description = ?, due_at = ?, completed_at = ?, priority = ?, category = ?, updated_at = ?, revision = revision + 1
+SET title = ?, description = ?, due_at = ?, completed_at = ?, priority = ?, category = ?, updated_at = ?, repeat_unit = ?, repeat_every = ?, time_zone = ?, anchor_at = ?, anchor_day = ?, paused_at = ?, amount = ?, repeat_mode = ?, revision = revision + 1
 WHERE id = ? AND revision = ? AND user_id = ?
 `
 
@@ -496,6 +511,14 @@ type UpdateTaskParams struct {
 	Priority    string         `json:"priority"`
 	Category    sql.NullString `json:"category"`
 	UpdatedAt   int64          `json:"updated_at"`
+	RepeatUnit  sql.NullString `json:"repeat_unit"`
+	RepeatEvery sql.NullInt64  `json:"repeat_every"`
+	TimeZone    sql.NullString `json:"time_zone"`
+	AnchorAt    sql.NullInt64  `json:"anchor_at"`
+	AnchorDay   sql.NullInt64  `json:"anchor_day"`
+	PausedAt    sql.NullInt64  `json:"paused_at"`
+	Amount      sql.NullString `json:"amount"`
+	RepeatMode  sql.NullString `json:"repeat_mode"`
 	ID          string         `json:"id"`
 	Revision    int64          `json:"revision"`
 	UserID      string         `json:"user_id"`
@@ -510,6 +533,14 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (int64, 
 		arg.Priority,
 		arg.Category,
 		arg.UpdatedAt,
+		arg.RepeatUnit,
+		arg.RepeatEvery,
+		arg.TimeZone,
+		arg.AnchorAt,
+		arg.AnchorDay,
+		arg.PausedAt,
+		arg.Amount,
+		arg.RepeatMode,
 		arg.ID,
 		arg.Revision,
 		arg.UserID,

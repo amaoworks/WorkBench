@@ -43,24 +43,41 @@ func TestOwnershipMigrationBackfillsLegacyData(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, name := range []string{"00005_user_ownership.sql", "00006_due_reminders.sql"} {
+		path := "migrations/" + name
+		data, err := migrations.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		legacy[path] = &fstest.MapFile{Data: data}
+	}
+	if err := db.MigrateModule(ctx, "todo", contracts.MigrationSet{FS: legacy, Dir: "migrations"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SQL().Exec(`INSERT INTO todo_tasks(id,title,created_at,updated_at,due_at,completed_at) VALUES ('pending','pending',1,1,2000,NULL),('done','done',1,1,3000,4000)`); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.MigrateModule(ctx, "todo", contracts.MigrationSet{FS: migrations, Dir: "migrations"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"todo_tasks", "todo_due_reminders", "todo_create_requests", "todo_wallos_settings", "todo_wallos_occurrences"} {
+	for _, table := range []string{"todo_tasks", "todo_reminders", "todo_task_completions", "todo_create_requests", "todo_wallos_occurrences"} {
 		var owner string
 		if err := db.SQL().QueryRowContext(ctx, "SELECT user_id FROM "+table).Scan(&owner); err != nil || owner != contracts.LegacyUserID {
 			t.Fatalf("%s owner = %q, %v", table, owner, err)
 		}
 	}
-	var config, lastError string
-	var lastSync int64
-	if err := db.SQL().QueryRowContext(ctx, "SELECT config, last_sync, last_error FROM todo_wallos_settings WHERE user_id = 'owner'").Scan(&config, &lastSync, &lastError); err != nil || config != `{"apiKey":"legacy-secret"}` || lastSync != 123 || lastError != "old status" {
-		t.Fatalf("legacy configuration lost: %q %d %q %v", config, lastSync, lastError, err)
+	var id string
+	var count int
+	if err := db.SQL().QueryRow("SELECT COUNT(*),MIN(id) FROM todo_reminders").Scan(&count, &id); err != nil || count != 1 || id != "pending" {
+		t.Fatalf("backfill %d %s %v", count, id, err)
+	}
+	if err := db.SQL().QueryRow("SELECT task_id FROM todo_task_completions WHERE completed_at=4000 AND scheduled_due_at=3000").Scan(&id); err != nil || id != "done" {
+		t.Fatalf("completion %s %v", id, err)
 	}
 	// Natural keys are unique within an owner, not across owners.
 	for _, statement := range []string{
 		`INSERT INTO todo_create_requests(user_id, request_key, request_hash, response_json) VALUES ('bob', 'same', 'new-hash', '{}')`,
-		`INSERT INTO todo_wallos_settings(user_id, config) VALUES ('bob', '{}')`,
+
 		`INSERT INTO todo_wallos_occurrences(user_id, source, subscription_id, payment_date, task_id) VALUES ('bob', 'source', '1', '2026-09-10', 'bob-task')`,
 	} {
 		if _, err := db.SQL().ExecContext(ctx, statement); err != nil {

@@ -23,7 +23,7 @@ Compose 的 `postgres_data` 卷保存默认数据库，`workbench_data` 卷保�
 
 同一数据库只运行一个 Workbench 实例。SQLite 使用文件锁和 WAL，应放在本地持久化磁盘；容器挂载整个 `/data`，包含主数据库、WAL、SHM、锁文件和 `backups/`。PostgreSQL 使用独立会话的 advisory lock 限制同一数据库和 schema 的第二个实例启动；锁连接丢失后，当前实例停止数据库读写并变为未就绪，需重启。连接须保持会话绑定，不能通过事务池模式的代理连接。
 
-投资终端的 Lightweight Charts 库随应用打包。行情、券商、AI 和 Wallos 联动需要访问各自服务。
+投资终端的 Lightweight Charts 库随应用打包。行情、券商和 AI 联动需要访问各自服务。
 
 ## 二进制部署
 

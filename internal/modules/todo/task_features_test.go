@@ -2,6 +2,7 @@ package todo
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -79,7 +80,22 @@ func TestTaskViewsCountsAndDSTWeekBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for view, want := range map[string]int{"today": 2, "week": 3, "later": 2, "done": 1, "overdue": 1} {
+	recurring, err := m.Create(ctx, CreateTask{Title: "paused", DueAt: at(2026, time.March, 6, 8), Recurrence: &Recurrence{Mode: "fixed", Unit: "day", Every: 1, TimeZone: loc.String()}, Reminders: dueReminder()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paused, err := m.update(ctx, recurring.ID, UpdateTask{Revision: &recurring.Revision, pause: new(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.complete(ctx, paused.ID, completeInput{Revision: &paused.Revision}); !errors.Is(err, errPaused) {
+		t.Fatalf("paused completion: %v", err)
+	}
+	if agenda, err := m.agenda(ctx, loc.String()); err != nil || agenda.Total != 2 || len(agenda.Reminders) != 0 {
+		t.Fatalf("paused agenda: %+v %v", agenda, err)
+	}
+
+	for view, want := range map[string]int{"today": 2, "week": 3, "later": 2, "done": 1, "overdue": 1, "recurring": 1, "paused": 1, "all": 7} {
 		rec := httptest.NewRecorder()
 		m.listTasks(rec, todoRequest("GET", "/?view="+view+"&tz=America%2FNew_York", nil))
 		if rec.Code != 200 {
@@ -98,7 +114,7 @@ func TestTaskViewsCountsAndDSTWeekBoundary(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &counts); err != nil {
 		t.Fatal(err)
 	}
-	if counts != (TaskCounts{Overdue: 1, Today: 1, Week: 1, Later: 1, None: 1, Done: 1}) {
+	if counts != (TaskCounts{Overdue: 1, Today: 1, Week: 1, Later: 1, None: 1, Done: 1, Recurring: 1, Paused: 1}) {
 		t.Fatalf("counts = %+v", counts)
 	}
 }

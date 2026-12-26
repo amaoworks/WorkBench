@@ -2,7 +2,7 @@ package todo
 
 import (
 	"context"
-	"database/sql"
+
 	"encoding/json"
 	"errors"
 	"math"
@@ -13,36 +13,19 @@ import (
 )
 
 func (m *Module) createTaskTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
-	var input struct {
-		Title       string  `json:"title"`
-		Description string  `json:"description"`
-		DueAt       string  `json:"dueAt"`
-		Priority    *string `json:"priority"`
-		Category    *string `json:"category"`
-	}
-	if err := json.Unmarshal(call.Arguments, &input); err != nil {
+	var in CreateTask
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
 		return contracts.ToolResult{}, err
 	}
-	request := CreateTask{Title: input.Title, Description: input.Description}
-	if input.Priority != nil {
-		request.Priority = *input.Priority
-	}
-	if input.Category != nil {
-		request.Category = *input.Category
-	}
-	if input.DueAt != "" {
-		due, err := time.Parse(time.RFC3339, input.DueAt)
-		if err != nil {
-			return contracts.ToolResult{}, errors.New("dueAt must be RFC3339")
-		}
-		request.DueAt = &due
-	}
-	task, err := m.Create(ctx, request)
+	return toolResult(m.Create(ctx, in))
+}
+
+func toolResult(value any, err error) (contracts.ToolResult, error) {
 	if err != nil {
 		return contracts.ToolResult{}, err
 	}
-	result, _ := json.Marshal(task)
-	return contracts.ToolResult{Content: result}, nil
+	data, err := json.Marshal(value)
+	return contracts.ToolResult{Content: data}, err
 }
 
 func (m *Module) listTasksTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
@@ -79,82 +62,87 @@ func (m *Module) listTasksTool(ctx context.Context, call contracts.ToolCall) (co
 	for _, row := range rows {
 		items = append(items, taskFromRow(row))
 	}
-	result, _ := json.Marshal(struct {
-		Items []Task `json:"items"`
-	}{Items: items})
-	return contracts.ToolResult{Content: result}, nil
+	return toolResult(Page[Task]{Items: items}, nil)
 }
 
 func (m *Module) updateTaskTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
-	var input struct {
-		TaskID      string  `json:"taskId"`
-		Title       *string `json:"title"`
-		Description *string `json:"description"`
-		DueAt       *string `json:"dueAt"`
-		ClearDueAt  bool    `json:"clearDueAt"`
-		Priority    *string `json:"priority"`
-		Category    *string `json:"category"`
+	var in struct {
+		TaskID string `json:"taskId"`
+		UpdateTask
 	}
-	if err := json.Unmarshal(call.Arguments, &input); err != nil {
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
 		return contracts.ToolResult{}, err
 	}
-	if !cursorID.MatchString(input.TaskID) {
-		return contracts.ToolResult{}, errors.New("invalid taskId")
+	if !cursorID.MatchString(in.TaskID) || in.Completed != nil {
+		return contracts.ToolResult{}, errors.New("invalid task update")
 	}
-	if input.ClearDueAt && input.DueAt != nil {
-		return contracts.ToolResult{}, errors.New("dueAt and clearDueAt cannot be used together")
-	}
-	request := UpdateTask{
-		Title: input.Title, Description: input.Description, ClearDueAt: input.ClearDueAt,
-		Priority: input.Priority, Category: input.Category,
-	}
-	if input.DueAt != nil {
-		due, err := time.Parse(time.RFC3339, *input.DueAt)
-		if err != nil {
-			return contracts.ToolResult{}, errors.New("dueAt must be RFC3339")
-		}
-		request.DueAt = &due
-	}
-	task, err := m.update(ctx, input.TaskID, request)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return contracts.ToolResult{}, errors.New("task not found")
-		}
-		return contracts.ToolResult{}, err
-	}
-	result, _ := json.Marshal(task)
-	return contracts.ToolResult{Content: result}, nil
+	return toolResult(m.update(ctx, in.TaskID, in.UpdateTask))
 }
 
 func (m *Module) completeTaskTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
-	userID, err := contracts.RequireUserID(ctx)
-	if err != nil {
-		return contracts.ToolResult{}, err
-	}
-	var input struct {
+	var in struct {
 		TaskID string `json:"taskId"`
+		completeInput
 	}
-	if err := json.Unmarshal(call.Arguments, &input); err != nil {
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
 		return contracts.ToolResult{}, err
 	}
-	if !cursorID.MatchString(input.TaskID) {
-		return contracts.ToolResult{}, errors.New("invalid taskId")
-	}
-	row, err := m.queries.GetTask(ctx, todosqlc.GetTaskParams{ID: input.TaskID, UserID: userID})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return contracts.ToolResult{}, errors.New("task not found")
-		}
+	return toolResult(m.complete(ctx, in.TaskID, in.completeInput))
+}
+
+func (m *Module) createReminderTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	var in CreateReminderInput
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
 		return contracts.ToolResult{}, err
 	}
-	task := taskFromRow(row)
-	if task.CompletedAt == nil {
-		completed := true
-		task, err = m.update(ctx, input.TaskID, UpdateTask{Completed: &completed})
-		if err != nil {
-			return contracts.ToolResult{}, err
-		}
+	return toolResult(m.changeReminder(ctx, "", 0, &in, nil))
+}
+
+func (m *Module) listRemindersTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	var in struct {
+		TaskID string `json:"taskId"`
+		Scope  string `json:"scope"`
+		Cursor string `json:"cursor"`
+		Limit  int64  `json:"limit"`
 	}
-	result, _ := json.Marshal(task)
-	return contracts.ToolResult{Content: result}, nil
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
+		return contracts.ToolResult{}, err
+	}
+	return toolResult(m.reminders(ctx, in.TaskID, in.Scope, in.Cursor, in.Limit))
+}
+
+func (m *Module) snoozeReminderTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	var in struct {
+		ReminderID string    `json:"reminderId"`
+		Revision   int64     `json:"revision"`
+		Until      time.Time `json:"until"`
+	}
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
+		return contracts.ToolResult{}, err
+	}
+	return toolResult(m.changeReminder(ctx, in.ReminderID, in.Revision, nil, &in.Until))
+}
+
+func (m *Module) setTaskPausedTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	var in struct {
+		TaskID   string `json:"taskId"`
+		Revision int64  `json:"revision"`
+		Paused   bool   `json:"paused"`
+	}
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
+		return contracts.ToolResult{}, err
+	}
+	return toolResult(m.update(ctx, in.TaskID, UpdateTask{Revision: &in.Revision, pause: &in.Paused}))
+}
+
+func (m *Module) listCompletionsTool(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	var in struct {
+		TaskID string `json:"taskId"`
+		Cursor string `json:"cursor"`
+		Limit  int64  `json:"limit"`
+	}
+	if err := json.Unmarshal(call.Arguments, &in); err != nil {
+		return contracts.ToolResult{}, err
+	}
+	return toolResult(m.completions(ctx, in.TaskID, in.Cursor, in.Limit))
 }

@@ -4,7 +4,7 @@ import type { ModuleUI } from "../registry";
 
 export default {
   id: "todo",
-  settings: lazy(() => import("./WallosSettings")),
+  settings: lazy(() => import("./TodoSettings")),
   pages: { "todo.list": lazy(() => import("./TodoPage")) },
   widgets: { "todo.today": lazy(() => import("./TodoTodayWidget")) },
   widgetMeta: { "todo.today": { icon: CheckSquare2, summaryOrder: 0, emptyAction: { label: "添加待办", to: "/todo?new=1" } } },

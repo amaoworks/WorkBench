@@ -123,19 +123,10 @@ func TestTodoRejectsMissingIdentity(t *testing.T) {
 	if _, err := m.agenda(ctx, "UTC"); !errors.Is(err, contracts.ErrUnauthenticated) {
 		t.Fatalf("agenda: %v", err)
 	}
-	if _, err := m.loadWallos(ctx); !errors.Is(err, contracts.ErrUnauthenticated) {
-		t.Fatalf("settings: %v", err)
-	}
-	if _, err := m.syncWallos(ctx); !errors.Is(err, contracts.ErrUnauthenticated) {
-		t.Fatalf("sync: %v", err)
-	}
-	if _, err := m.importWallos(ctx, wallosTestConfig(), nil); !errors.Is(err, contracts.ErrUnauthenticated) {
-		t.Fatalf("import: %v", err)
-	}
 	for name, handler := range map[string]http.HandlerFunc{
 		"create": m.createTask, "update": m.updateTask, "delete": m.deleteTask,
 		"list": m.listTasks, "counts": m.taskCounts, "summary": m.summary, "agenda": m.agendaHTTP,
-		"wallos read": m.getWallos, "wallos write": m.saveWallos, "wallos sync": m.syncWallosHTTP,
+		"import": m.importHTTP, "reminders": m.remindersHTTP, "history": m.completionsHTTP,
 	} {
 		w := httptest.NewRecorder()
 		handler(w, httptest.NewRequest("GET", "/", nil))
@@ -181,77 +172,6 @@ func TestTodoToolsCannotAccessAnotherUser(t *testing.T) {
 	}
 }
 
-func TestWallosSettingsOccurrencesAndStatusArePrivate(t *testing.T) {
-	m, db := openTodoModule(t)
-	m.users = todoUsers{"alice", "bob"}
-	m.now = func() time.Time { return time.Date(2026, 9, 7, 1, 0, 0, 0, time.UTC) }
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_ = r.ParseForm()
-		if r.Form.Get("api_key") == "alice-secret" {
-			w.WriteHeader(503)
-			return
-		}
-		_, _ = w.Write([]byte(`{"success":true,"subscriptions":[]}`))
-	}))
-	defer server.Close()
-	for _, id := range []string{"alice", "bob"} {
-		c := wallosTestConfig()
-		c.BaseURL, c.APIKey = server.URL, id+"-secret"
-		data, _ := json.Marshal(c)
-		w := httptest.NewRecorder()
-		m.saveWallos(w, userRequest(id, "PUT", "/", string(data)))
-		if w.Code != 200 {
-			t.Fatalf("%s settings: %s", id, w.Body.String())
-		}
-		stored, err := m.loadWallos(userContext(id))
-		if err != nil || stored.APIKey != id+"-secret" {
-			t.Fatalf("%s stored: %+v %v", id, stored, err)
-		}
-		subs := []wallosSubscription{{ID: "1", Name: id + " subscription", NextPayment: "2026-09-10"}}
-		if n, err := m.importWallos(userContext(id), c, subs); err != nil || n != 1 {
-			t.Fatalf("%s import: %d %v", id, n, err)
-		}
-		if n, err := m.importWallos(userContext(id), c, subs); err != nil || n != 0 {
-			t.Fatalf("%s dedup: %d %v", id, n, err)
-		}
-	}
-	if err := m.forActiveUsers(context.Background(), func(ctx context.Context) error {
-		_, err := m.syncWallos(ctx)
-		return err
-	}); err == nil {
-		t.Fatal("Alice sync should fail without preventing Bob's sync")
-	}
-	a, _ := m.loadWallos(userContext("alice"))
-	b, _ := m.loadWallos(userContext("bob"))
-	if a.LastError == "" || a.LastSync != nil || b.LastError != "" || b.LastSync == nil {
-		t.Fatalf("sync status crossed: alice=%+v bob=%+v", a, b)
-	}
-	for _, id := range []string{"alice", "bob"} {
-		w := httptest.NewRecorder()
-		m.getWallos(w, userRequest(id, "GET", "/", ""))
-		if strings.Contains(w.Body.String(), "secret") {
-			t.Fatalf("secret in HTTP response: %s", w.Body.String())
-		}
-		var count int
-		if err := db.SQL().QueryRow("SELECT COUNT(*) FROM todo_wallos_occurrences WHERE user_id=?", id).Scan(&count); err != nil || count != 1 {
-			t.Fatalf("%s occurrences: %d %v", id, count, err)
-		}
-	}
-	// A stale/corrupted mapping must not make another user's task visible or mutable.
-	if _, err := db.SQL().Exec("UPDATE todo_wallos_occurrences SET task_id=(SELECT id FROM todo_tasks WHERE user_id='alice') WHERE user_id='bob'"); err != nil {
-		t.Fatal(err)
-	}
-	c := wallosTestConfig()
-	c.BaseURL = server.URL
-	if n, err := m.importWallos(userContext("bob"), c, []wallosSubscription{{ID: "1", Name: "Bob renewed", NextPayment: "2026-09-10"}}); err != nil || n != 1 {
-		t.Fatalf("repair foreign reference: %d %v", n, err)
-	}
-	var title string
-	if err := db.SQL().QueryRow("SELECT title FROM todo_tasks WHERE user_id='alice'").Scan(&title); err != nil || title != wallosTitlePrefix+"alice subscription" {
-		t.Fatalf("Alice task changed: %q %v", title, err)
-	}
-}
-
 type capturedNotifications struct {
 	contracts.NotificationService
 	items    []contracts.NewNotification
@@ -274,7 +194,7 @@ func TestRemindersEnumerateOnlyActiveOwnersAndDoNotStopAtOneFailure(t *testing.T
 	m.now = func() time.Time { return now }
 	due := now.Add(-time.Minute)
 	for _, id := range []string{"alice", "bob", "disabled"} {
-		if _, err := m.Create(userContext(id), CreateTask{Title: id + " private", DueAt: &due}); err != nil {
+		if _, err := m.Create(userContext(id), CreateTask{Title: id + " private", DueAt: &due, Reminders: dueReminder()}); err != nil {
 			t.Fatal(err)
 		}
 	}

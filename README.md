@@ -66,7 +66,7 @@ docker compose -f compose.image.yaml logs workbench
 | 领域 | 功能说明 |
 |---|---|
 | **总览看板** | 汇总待办、通知、行情与资讯卡片，支持卡片显隐、排序、尺寸调整与恢复默认 |
-| **个人待办** | 按 已逾期 / 今天 / 本周 / 以后 / 已完成 分组，支持优先级、分类、到期提醒，以及与 [Wallos](doc/modules/todo-wallos.md) 订阅账期自动同步 |
+| **个人待办** | 截止时间与提醒解耦（独立提醒、提前提醒、重复与稍后提醒），原生周期性待办（固定日期/完成后间隔、暂停恢复、完成历史与 Wallos JSON 离线导入） |
 | **投资终端** | 集成 Lightweight Charts 图表及只读持仓、订单与资产净值快照；未绑定 Schwab 时可通过共享富途服务只读看盘，个人 Schwab 授权有效时以 Schwab 为主、富途补充夜盘，下单/改单/撤单使用本人 Schwab 授权 |
 | **监控规则** | 使用本人 Schwab 授权执行美股/ETF 分钟级价格监控，触发后生成站内通知并可推送至 Telegram 或移动设备 |
 | **资讯与简报** | 支持 OPML 导入导出、RSS/Atom、Google News 和 Yahoo Finance 订阅源、关注规则、AI 翻译摘要、定时简报生成及外部推送 |
@@ -117,4 +117,4 @@ doc/                    架构设计、业务开发、部署配置与接口文�
 
 - **架构与开发**：[架构与目录](doc/architecture.md) · [业务开发指南](doc/business-development.md) · [接口与契约](doc/contracts.md) · [数据设计](doc/data-model.md) · [前端界面规范](doc/frontend-guidelines.md) · [文案与文档规范](doc/copywriting-guidelines.md) · [AI 协作指南](AGENTS.md)
 - **运维与安全**：[部署与发布](doc/deployment.md) · [配置与运行](doc/configuration.md) · [YPASS 单点登录](doc/ypass.md) · [安全边界](doc/security.md) · [用户与权限](doc/multi-user.md)
-- **业务与客户端**：[Todo](doc/modules/todo.md) · [Wallos 联动](doc/modules/todo-wallos.md) · [Investment](doc/modules/investment.md) · [资讯](doc/modules/news.md) · [外部通知](doc/notifications.md) · [移动端接入](doc/mobile.md)（[OpenAPI](doc/mobile.openapi.yaml) · [客户端路线](client/README.md)）
+- **业务与客户端**：[Todo](doc/modules/todo.md) · [Investment](doc/modules/investment.md) · [资讯](doc/modules/news.md) · [外部通知](doc/notifications.md) · [移动端接入](doc/mobile.md)（[OpenAPI](doc/mobile.openapi.yaml) · [客户端路线](client/README.md)）

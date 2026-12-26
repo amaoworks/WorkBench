@@ -26,15 +26,17 @@ type taskCursor struct {
 
 var cursorID = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
-var taskViews = map[string]int64{"": 0, "all": 0, "today": 1, "week": 2, "later": 3, "done": 4, "overdue": 5}
+var taskViews = map[string]int64{"": 0, "all": 0, "today": 1, "week": 2, "later": 3, "done": 4, "overdue": 5, "recurring": 6, "paused": 7}
 
 type TaskCounts struct {
-	Overdue int64 `json:"overdue"`
-	Today   int64 `json:"today"`
-	Week    int64 `json:"week"`
-	Later   int64 `json:"later"`
-	None    int64 `json:"none"`
-	Done    int64 `json:"done"`
+	Overdue   int64 `json:"overdue"`
+	Today     int64 `json:"today"`
+	Week      int64 `json:"week"`
+	Later     int64 `json:"later"`
+	None      int64 `json:"none"`
+	Done      int64 `json:"done"`
+	Recurring int64 `json:"recurring"`
+	Paused    int64 `json:"paused"`
 }
 
 func taskTimeBoundaries(now time.Time, zone string) (time.Time, time.Time, error) {

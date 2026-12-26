@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"workbench/internal/contracts"
 	"workbench/internal/foundation/httpapi"
@@ -91,19 +92,22 @@ func (m *Module) updateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	task, err := m.update(r.Context(), id, input)
-	if errors.Is(err, ErrTaskConflict) {
-		httpapi.Error(w, http.StatusConflict, "todo_conflict", "待办已被修改")
-		return
+	writeResult(w, 200, task, err)
+}
+
+func writeResult(w http.ResponseWriter, status int, result any, err error) {
+	switch {
+	case err == nil:
+		httpapi.Write(w, status, result)
+	case errors.Is(err, errPaused):
+		httpapi.Error(w, 409, "task_paused", err.Error())
+	case errors.Is(err, ErrTaskConflict):
+		httpapi.Error(w, 409, "todo_conflict", "数据已被修改")
+	case errors.Is(err, sql.ErrNoRows):
+		httpapi.Error(w, 404, "todo_not_found", "记录已不存在")
+	default:
+		httpapi.Error(w, 400, "invalid_request", err.Error())
 	}
-	if errors.Is(err, sql.ErrNoRows) {
-		httpapi.Error(w, http.StatusNotFound, "todo_not_found", "待办已不存在")
-		return
-	}
-	if err != nil {
-		httpapi.Error(w, http.StatusBadRequest, "todo_update_failed", err.Error())
-		return
-	}
-	httpapi.Write(w, http.StatusOK, task)
 }
 
 func (m *Module) deleteTask(w http.ResponseWriter, r *http.Request) {
@@ -172,4 +176,134 @@ func (m *Module) summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.Write(w, http.StatusOK, map[string]int64{"open": result.Open, "overdue": result.Overdue, "completed": result.Completed})
+}
+
+func decodeInput(w http.ResponseWriter, r *http.Request, in any) bool {
+	if _, ok := requireHTTPUser(w, r); !ok {
+		return false
+	}
+	if httpapi.Decode(w, r, in, 16<<10) != nil {
+		httpapi.Error(w, 400, "invalid_request", "请求格式无效")
+		return false
+	}
+	return true
+}
+
+func (m *Module) completeHTTP(w http.ResponseWriter, r *http.Request) {
+	var in completeInput
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	out, err := m.complete(r.Context(), r.PathValue("id"), in)
+	writeResult(w, 200, out, err)
+}
+
+func (m *Module) undoHTTP(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Revision           int64 `json:"revision"`
+		CompletionRevision int64 `json:"completionRevision"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if in.Revision < 1 || in.CompletionRevision < 1 {
+		httpapi.Error(w, 400, "invalid_revision", "缺少版本号")
+		return
+	}
+	out, err := m.update(r.Context(), r.PathValue("id"), UpdateTask{Revision: &in.Revision, undo: &in.CompletionRevision})
+	writeResult(w, 200, out, err)
+}
+
+func (m *Module) pauseHTTP(paused bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Revision int64 `json:"revision"`
+		}
+		if !decodeInput(w, r, &in) {
+			return
+		}
+		if in.Revision < 1 {
+			httpapi.Error(w, 400, "invalid_revision", "缺少版本号")
+			return
+		}
+		out, err := m.update(r.Context(), r.PathValue("id"), UpdateTask{Revision: &in.Revision, pause: &paused})
+		writeResult(w, 200, out, err)
+	}
+}
+
+func pageLimit(r *http.Request) int64 {
+	raw := r.URL.Query().Get("limit")
+	if raw == "" {
+		return 50
+	}
+	limit, _ := strconv.ParseInt(raw, 10, 64)
+	return limit
+}
+
+func (m *Module) completionsHTTP(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireHTTPUser(w, r); !ok {
+		return
+	}
+	out, err := m.completions(r.Context(), r.PathValue("id"), r.URL.Query().Get("cursor"), pageLimit(r))
+	writeResult(w, 200, out, err)
+}
+
+func (m *Module) remindersHTTP(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireHTTPUser(w, r); !ok {
+		return
+	}
+	q := r.URL.Query()
+	out, err := m.reminders(r.Context(), q.Get("taskId"), q.Get("scope"), q.Get("cursor"), pageLimit(r))
+	writeResult(w, 200, out, err)
+}
+
+func (m *Module) reminderHTTP(w http.ResponseWriter, r *http.Request) {
+	user, ok := requireHTTPUser(w, r)
+	if !ok {
+		return
+	}
+	row, err := m.queries.GetReminder(r.Context(), todosqlc.GetReminderParams{UserID: user, ID: r.PathValue("id")})
+	writeResult(w, 200, reminderFromRow(row.TodoReminder, row.TaskTitle.String), err)
+}
+
+func (m *Module) createReminderHTTP(w http.ResponseWriter, r *http.Request) {
+	var in CreateReminderInput
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	out, err := m.changeReminder(r.Context(), "", 0, &in, nil)
+	writeResult(w, 201, out, err)
+}
+
+func (m *Module) updateReminderHTTP(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		CreateReminderInput
+		Revision int64 `json:"revision"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	out, err := m.changeReminder(r.Context(), r.PathValue("id"), in.Revision, &in.CreateReminderInput, nil)
+	writeResult(w, 200, out, err)
+}
+
+func (m *Module) snoozeHTTP(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Revision int64     `json:"revision"`
+		Until    time.Time `json:"until"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	out, err := m.changeReminder(r.Context(), r.PathValue("id"), in.Revision, nil, &in.Until)
+	writeResult(w, 200, out, err)
+}
+
+func (m *Module) deleteReminderHTTP(w http.ResponseWriter, r *http.Request) {
+	if _, ok := requireHTTPUser(w, r); !ok {
+		return
+	}
+	rev, _ := strconv.ParseInt(r.URL.Query().Get("revision"), 10, 64)
+	_, err := m.changeReminder(r.Context(), r.PathValue("id"), rev, nil, nil)
+	writeResult(w, 204, nil, err)
 }

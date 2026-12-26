@@ -44,11 +44,11 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 | 工具运行时 | `ai_tool_calls` | 工具执行、参数审计、幂等键和结果 |
 | 工作空间设置 | `workspace_settings` | AI、日志、Telegram 服务等平台共享配置；日志内容写入 stderr |
 | 个人设置 | `user_settings` | `(user_id, section)` 范围内的外观、总览布局和接收偏好 |
-| Todo | `todo_tasks` | 标题、说明、提醒时间、优先级、分类、完成状态和创建/更新时间 |
-| Todo | `todo_due_reminders` | 已提醒的用户、任务和到期时间，随任务删除 |
+| Todo | `todo_tasks` | 标题、说明、截止时间、优先级、分类、金额、重复规则、暂停状态和版本 |
+| Todo | `todo_reminders` | 独立提醒及待办关联提醒（相对偏移/绝对时间、重复间隔、下一次触发时间与版本） |
+| Todo | `todo_task_completions` | 待办完成历史、原定截止时间、备注、金额快照与周期撤销状态 |
 | Todo | `todo_create_requests` | 按用户保存的创建幂等键、请求哈希和首次响应 |
-| Todo / Wallos | `todo_wallos_settings` | 联动配置、密钥、最近成功同步和错误 |
-| Todo / Wallos | `todo_wallos_occurrences` | 外部来源、订阅 ID、付款日期与待办映射 |
+| Todo | `todo_wallos_occurrences` | 离线导入 Wallos 订阅的历史去重记录 |
 | Investment | `investment_schwab_app`、`investment_schwab_connections` | 平台 App Key/Secret、回调及配置版本；各用户独立的令牌、streamer 缓存、OAuth state 与授权状态 |
 | Investment | `investment_trade_audit` | 按用户与账户记录交易代理操作及结果 |
 | Investment | `investment_futu` | 富途 AppKey、富途与夜盘开关、配置更新时间 |
@@ -75,15 +75,16 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 
 ## 事务和幂等
 
-- Todo 写入、Wallos 待办映射与对应领域事件使用同一 `*sql.Tx`。投资触发快照、站内通知与通知创建事件也原子提交。外部请求在写事务外完成。PostgreSQL 显式事务默认使用 Serializable，冲突时整体回滚。
+- Todo 写入、完成记录、相对提醒重算与对应领域事件使用同一 `*sql.Tx`。投资触发快照、站内通知与通知创建事件也原子提交。外部请求在写事务外完成。PostgreSQL 显式事务默认使用 Serializable，冲突时整体回滚。
 - 事件投递以 `(event_id, consumer_id)` 唯一。启动时 `ResetConsumers` 清空 `event_consumer_topics`，`Dispatcher.Register` 登记当前消费者主题并一次性补齐历史投递；运行期 `PublishTx` 在写入 `events_log` 的同一事务内按 `event_consumer_topics` 扇出 `event_deliveries`。Dispatcher 领取后写入租约，失败重试，次数耗尽为 `dead`；处理中断可能再次投递，消费者须幂等。
 - 通知的幂等键在收件人范围内唯一；通过通知服务创建时连同通知变更事件一起提交。
 - Job 执行记录以 `(job_id, scheduled_at, attempt)` 唯一，定义由代码装配；数据库保存恢复和审计状态。
 - AI 写工具以用户、工具名和幂等键查重。运行时审计与业务 Handler 不共用一个原子事务，不能视为任意副作用的严格一次执行保证。
-- Wallos 在用户范围内以 `(source, subscription_id, payment_date)` 去重，其中 source 是配置地址的哈希。任务被删除后允许下次同步重建；完成状态会保留。
+- 提醒派发在短事务内按 `(user_id, id, revision, next_fire_at)` 条件更新触发状态并调用 `CreateTx`，以 `todo:reminder:<id>:<revision>:<firedAt>` 为幂等键；重复提醒基于原始基准时间推进，推迟（Snooze）不破坏原有节律。
+- 离线导入 Wallos JSON 在用户范围内以 `(source, subscription_id, payment_date)` 去重，其中 source 是可选原地址的哈希。
 - Investment 按规则和美东交易日去重；规则版本校验阻止在 HTTP 查询期间被修改、暂停或删除的规则产生迟到提醒。
 
-时间通常以 UTC Unix 毫秒持久化，HTTP 中的业务时间使用 RFC3339。实体 ID 使用 `foundation/identity`；业务自然键、模块 ID 和资源 ID 沿用各自语义。Wallos 的付款日期保留远端日历日期，并按配置时区计算提醒时间。
+时间通常以 UTC Unix 毫秒持久化，HTTP 中的业务时间使用 RFC3339。实体 ID 使用 `foundation/identity`；业务自然键、模块 ID 和资源 ID 沿用各自语义。周期任务的日历推进按配置的 IANA 时区计算。
 
 ## 维护和备份
 

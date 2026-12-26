@@ -249,10 +249,17 @@ type TodoCreateRequest struct {
 	ResponseJson string `json:"response_json"`
 }
 
-type TodoDueReminder struct {
-	UserID string `json:"user_id"`
-	TaskID string `json:"task_id"`
-	DueAt  int64  `json:"due_at"`
+type TodoReminder struct {
+	UserID        string         `json:"user_id"`
+	ID            string         `json:"id"`
+	TaskID        sql.NullString `json:"task_id"`
+	Title         sql.NullString `json:"title"`
+	AbsoluteAt    sql.NullInt64  `json:"absolute_at"`
+	OffsetMinutes sql.NullInt64  `json:"offset_minutes"`
+	RepeatMinutes sql.NullInt64  `json:"repeat_minutes"`
+	NextFireAt    sql.NullInt64  `json:"next_fire_at"`
+	LastFiredAt   sql.NullInt64  `json:"last_fired_at"`
+	Revision      int64          `json:"revision"`
 }
 
 type TodoTask struct {
@@ -267,6 +274,25 @@ type TodoTask struct {
 	Category    sql.NullString `json:"category"`
 	Revision    int64          `json:"revision"`
 	UserID      string         `json:"user_id"`
+	RepeatUnit  sql.NullString `json:"repeat_unit"`
+	RepeatEvery sql.NullInt64  `json:"repeat_every"`
+	TimeZone    sql.NullString `json:"time_zone"`
+	AnchorAt    sql.NullInt64  `json:"anchor_at"`
+	AnchorDay   sql.NullInt64  `json:"anchor_day"`
+	PausedAt    sql.NullInt64  `json:"paused_at"`
+	Amount      sql.NullString `json:"amount"`
+	RepeatMode  sql.NullString `json:"repeat_mode"`
+}
+
+type TodoTaskCompletion struct {
+	UserID         string         `json:"user_id"`
+	TaskID         string         `json:"task_id"`
+	TaskRevision   int64          `json:"task_revision"`
+	CompletedAt    int64          `json:"completed_at"`
+	ScheduledDueAt sql.NullInt64  `json:"scheduled_due_at"`
+	Note           sql.NullString `json:"note"`
+	Amount         sql.NullString `json:"amount"`
+	RelativeBefore sql.NullString `json:"relative_before"`
 }
 
 type TodoWallosOccurrence struct {
@@ -275,13 +301,6 @@ type TodoWallosOccurrence struct {
 	SubscriptionID string `json:"subscription_id"`
 	PaymentDate    string `json:"payment_date"`
 	TaskID         string `json:"task_id"`
-}
-
-type TodoWallosSetting struct {
-	UserID    string        `json:"user_id"`
-	Config    string        `json:"config"`
-	LastSync  sql.NullInt64 `json:"last_sync"`
-	LastError string        `json:"last_error"`
 }
 
 type UserSetting struct {

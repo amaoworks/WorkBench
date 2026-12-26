@@ -1,5 +1,5 @@
-import type { Task, TaskPriority, TodoToday } from "./schema";
-import type { TaskCreateInput, TaskUpdateInput } from "./queries";
+import type { Recurrence, Reminder, Task, TaskPriority, TodoToday } from "./schema";
+import type { ReminderCreateInput, TaskCreateInput, TaskUpdateInput } from "./queries";
 
 export type TaskDraft = {
   title: string;
@@ -7,29 +7,111 @@ export type TaskDraft = {
   dueAt: string | null;
   priority: TaskPriority;
   category: string;
+  amount: string;
+  recurrence: Recurrence | null;
 };
 export type TaskDraftField = keyof TaskDraft;
-export const TASK_DRAFT_FIELDS: readonly TaskDraftField[] = ["title", "description", "dueAt", "priority", "category"];
+export const TASK_DRAFT_FIELDS: readonly TaskDraftField[] = [
+  "title",
+  "description",
+  "dueAt",
+  "priority",
+  "category",
+  "amount",
+  "recurrence",
+];
 
-export const emptyTaskDraft = (): TaskDraft => ({ title: "", description: "", dueAt: null, priority: "none", category: "" });
+export const emptyTaskDraft = (): TaskDraft => ({
+  title: "",
+  description: "",
+  dueAt: null,
+  priority: "none",
+  category: "",
+  amount: "",
+  recurrence: null,
+});
 
 export function taskDraft(task: Task): TaskDraft {
   return {
-    title: task.title, description: task.description, dueAt: task.dueAt ? new Date(task.dueAt).toISOString() : null,
-    priority: task.priority, category: task.category ?? "",
+    title: task.title,
+    description: task.description,
+    dueAt: task.dueAt ? new Date(task.dueAt).toISOString() : null,
+    priority: task.priority,
+    category: task.category ?? "",
+    amount: task.amount ?? "",
+    recurrence: task.recurrence ? { ...task.recurrence } : null,
   };
+}
+
+export function recurrenceEqual(a: Recurrence | null, b: Recurrence | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.mode === b.mode &&
+    a.unit === b.unit &&
+    a.every === b.every &&
+    a.timeZone === b.timeZone &&
+    a.anchorDay === b.anchorDay
+  );
+}
+
+function fieldEqual<K extends TaskDraftField>(field: K, a: TaskDraft[K], b: TaskDraft[K]): boolean {
+  if (field === "recurrence") {
+    return recurrenceEqual(a as Recurrence | null, b as Recurrence | null);
+  }
+  return a === b;
 }
 
 /** Retain the decoded request, not just its key, when a create response is lost. */
 export function prepareTaskCreate(
-  previous: TaskCreateInput | null, draft: TaskDraft, newKey: () => string = () => crypto.randomUUID(),
+  previous: TaskCreateInput | null,
+  draft: TaskDraft,
+  reminders: ReminderCreateInput[] = [],
+  newKey: () => string = () => crypto.randomUUID(),
 ): TaskCreateInput {
-  if (previous && TASK_DRAFT_FIELDS.every((field) => previous[field] === draft[field])) return previous;
-  return { ...draft, idempotencyKey: newKey() };
+  const sameDraft =
+    previous !== null &&
+    TASK_DRAFT_FIELDS.every((field) => {
+      const prevValue = field === "amount" ? (previous.amount ?? "") : field === "recurrence" ? (previous.recurrence ?? null) : previous[field];
+      return fieldEqual(field, prevValue as TaskDraft[typeof field], draft[field]);
+    }) &&
+    JSON.stringify(previous.reminders ?? []) === JSON.stringify(reminders);
+  if (sameDraft && previous) return previous;
+  return {
+    title: draft.title,
+    description: draft.description,
+    dueAt: draft.dueAt,
+    priority: draft.priority,
+    category: draft.category,
+    amount: draft.amount,
+    recurrence: draft.recurrence,
+    reminders: reminders.length > 0 ? reminders : undefined,
+    idempotencyKey: newKey(),
+  };
 }
 
 export function taskEditInput(task: Task, draft: TaskDraft): TaskUpdateInput {
-  return { id: task.id, ...draft, clearDueAt: draft.dueAt === null, revision: task.revision };
+  const original = taskDraft(task);
+  const input: TaskUpdateInput = {
+    id: task.id,
+    title: draft.title,
+    description: draft.description,
+    dueAt: draft.dueAt,
+    clearDueAt: draft.dueAt === null,
+    priority: draft.priority,
+    category: draft.category,
+    clearCategory: draft.category.trim() === "" && original.category !== "",
+    revision: task.revision,
+  };
+  if (draft.amount !== original.amount) {
+    if (draft.amount.trim() === "") input.clearAmount = true;
+    else input.amount = draft.amount.trim();
+  }
+  if (!recurrenceEqual(draft.recurrence, original.recurrence)) {
+    if (draft.recurrence === null) input.clearRecurrence = true;
+    else input.recurrence = draft.recurrence;
+  }
+  return input;
 }
 
 /** Only unchanged local fields adopt remote changes; overlapping edits require an explicit choice. */
@@ -39,18 +121,79 @@ export function mergeTaskDraft(base: Task, draft: TaskDraft, latest: Task) {
   const merged = { ...draft };
   const conflicts: TaskDraftField[] = [];
   for (const field of TASK_DRAFT_FIELDS) {
-    if (draft[field] === original[field]) {
-      // Object.assign preserves the field/value relationship across the union of draft keys.
+    if (fieldEqual(field, draft[field], original[field])) {
       Object.assign(merged, { [field]: remote[field] });
-    } else if (remote[field] !== original[field] && draft[field] !== remote[field]) {
+    } else if (!fieldEqual(field, remote[field], original[field]) && !fieldEqual(field, draft[field], remote[field])) {
       conflicts.push(field);
     }
   }
   return { draft: merged, conflicts };
 }
 
+const UNIT_LABELS: Record<Recurrence["unit"], string> = {
+  day: "天",
+  week: "周",
+  month: "月",
+  year: "年",
+};
+
+export function formatRecurrence(rule: Recurrence): string {
+  const interval = rule.every === 1 ? `每${UNIT_LABELS[rule.unit]}` : `每 ${rule.every} ${UNIT_LABELS[rule.unit]}`;
+  return rule.mode === "after_completion" ? `${interval} · 完成后` : interval;
+}
+
+export function formatOffsetMinutes(minutes: number): string {
+  const abs = Math.abs(minutes);
+  if (abs === 0) return "到期时";
+  if (abs % 1440 === 0) return `提前 ${abs / 1440} 天`;
+  if (abs % 60 === 0) return `提前 ${abs / 60} 小时`;
+  return `提前 ${abs} 分钟`;
+}
+
+export function formatRepeatMinutes(minutes: number): string {
+  if (minutes % 10080 === 0) {
+    const weeks = minutes / 10080;
+    return weeks === 1 ? "每周重复" : `每 ${weeks} 周重复`;
+  }
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
+    return days === 1 ? "每天重复" : `每 ${days} 天重复`;
+  }
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return hours === 1 ? "每小时重复" : `每 ${hours} 小时重复`;
+  }
+  return `每 ${minutes} 分钟重复`;
+}
+
+export function reminderLabel(reminder: Reminder): string {
+  return reminder.title || reminder.taskTitle || "提醒";
+}
+
+export function snoozeTargetISO(preset: "15m" | "1h" | "tomorrow"): string {
+  const now = new Date();
+  if (preset === "15m") return new Date(now.getTime() + 15 * 60_000).toISOString();
+  if (preset === "1h") return new Date(now.getTime() + 60 * 60_000).toISOString();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+  return next.toISOString();
+}
+
 type TodayItem = TodoToday["items"][number];
-export function applyWidgetCompletion(current: TodayItem[], item: TodayItem, task: Task, completed: boolean): TodayItem[] {
-  const remaining = current.filter((entry) => entry.id !== item.id);
-  return completed ? [...remaining, { ...item, ...task }] : remaining;
+export type WidgetCompletedEntry = {
+  key: string;
+  item: TodayItem;
+  task: Task;
+  completionRevision?: number;
+};
+
+export function applyWidgetCompletion(
+  current: WidgetCompletedEntry[],
+  item: TodayItem,
+  task: Task,
+  completed: boolean,
+  completionRevision?: number,
+): WidgetCompletedEntry[] {
+  const key = completionRevision ? `${item.id}:${completionRevision}` : item.id;
+  const remaining = current.filter((entry) => entry.key !== key && (completionRevision ? true : entry.item.id !== item.id));
+  return completed ? [...remaining, { key, item: { ...item, ...task, dueAt: item.dueAt }, task, completionRevision }] : remaining;
 }

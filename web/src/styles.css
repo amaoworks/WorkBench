@@ -762,6 +762,11 @@ button.ck::before { content: ""; position: absolute; inset: -12px; }
 .task-when.is-overdue { color: var(--warning); font-weight: 500; }
 .task-row .task-delete { width: 32px; height: 32px; min-height: 32px; }
 @media (hover: hover) and (pointer: fine) { .task-row .task-delete { opacity: 0; } .task-row:hover .task-delete, .task-row .task-delete:focus-visible { opacity: 1; } }
+.todo-today-reminders { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.todo-reminder-pill { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 6px 4px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-sm); background: var(--surface); font-size: 13px; }
+.todo-page .composer { flex-wrap: wrap; }
+.todo-page .composer-input { min-width: 180px; }
+.todo-page .composer-opts { flex-wrap: wrap; }
 @media (max-width: 600px) {
   .todo-filter { width: 100%; }
   .todo-filter-priority, .todo-filter-category { flex: 1; width: auto; }

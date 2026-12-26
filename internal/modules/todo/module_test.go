@@ -119,7 +119,7 @@ func TestDueScanCreatesOneIdempotentNotification(t *testing.T) {
 	now := time.Unix(1_000, 0).UTC()
 	module.now = func() time.Time { return now }
 	due := now.Add(-time.Minute)
-	task, err := module.Create(todoContext(), CreateTask{Title: "Overdue", DueAt: &due})
+	task, err := module.Create(todoContext(), CreateTask{Title: "Overdue", DueAt: &due, Reminders: dueReminder()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestDueScanVisitsEveryBatchWithEqualDueTimes(t *testing.T) {
 	module.now = func() time.Time { return now }
 	due := now.Add(-time.Minute)
 	for i := range 205 {
-		if _, err := module.Create(ctx, CreateTask{Title: fmt.Sprintf("Overdue %03d", i), DueAt: &due}); err != nil {
+		if _, err := module.Create(ctx, CreateTask{Title: fmt.Sprintf("Overdue %03d", i), DueAt: &due, Reminders: dueReminder()}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -184,7 +184,7 @@ func TestDueScanVisitsEveryBatchWithEqualDueTimes(t *testing.T) {
 	if _, err := module.Create(ctx, CreateTask{Title: "Not due", DueAt: &future}); err != nil {
 		t.Fatal(err)
 	}
-	completed, err := module.Create(ctx, CreateTask{Title: "Completed", DueAt: &due})
+	completed, err := module.Create(ctx, CreateTask{Title: "Completed", DueAt: &due, Reminders: dueReminder()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,4 +226,7 @@ func TestCreateRollsBackWhenDomainEventFails(t *testing.T) {
 	if tasks != 0 {
 		t.Fatalf("tasks after event failure = %d, want 0", tasks)
 	}
+}
+func dueReminder() []CreateReminderInput {
+	return []CreateReminderInput{{Kind: "relative", OffsetMinutes: new(int64)}}
 }
