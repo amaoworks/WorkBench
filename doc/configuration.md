@@ -54,6 +54,7 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 | `-public-url` | `WORKBENCH_PUBLIC_URL` | 空；反代部署填写完整 HTTPS 来源，例如 `https://workbench.example.com`，可带端口、不可带子路径 |
 | `-allowed-host` | `WORKBENCH_ALLOWED_HOSTS` | 参数可重复，环境变量用逗号分隔；存在参数时替代环境列表 |
 | `-allow-insecure-http` | `WORKBENCH_ALLOW_INSECURE_HTTP` | `false`；设为 `true` 时允许 password 模式通过非 loopback 的纯 HTTP 监听 |
+| `-webhook-allow-private` | `WORKBENCH_WEBHOOK_ALLOW_PRIVATE` | `false`；设为 `true` 时允许 Webhook 投递到 RFC 1918 / IPv6 ULA 私有地址（仍拦截回环与云元数据） |
 | — | `WORKBENCH_CORS_ALLOW_ORIGIN` | 空，同源访问；逗号分隔完整 HTTP/HTTPS origin，不接受 `*` |
 | — | `WORKBENCH_PASSWORD` | 兼容配置；仅在密码模式尚无凭据时显式提供初始密码，留空则自动生成 |
 | — | `OPENAI_API_KEY` | 尚未保存 AI 页面配置时的初始密钥；非空时初始启用 AI |
@@ -117,6 +118,7 @@ export WORKBENCH_DATA='./data/data.db'
 | 外观 | `appearance` | 风格 宝蓝（默认）或 陶橙；浅色、深色、跟随系统（默认）主题；减少动态效果，自动保存 |
 | 业务 | `modules` | 待办 Wallos 订阅 JSON 导入、资讯 AI 处理及语言/存储/简报偏好、Schwab 本人授权与断开、主行情源和共享夜盘只读状态 |
 | 通知推送 | `notifications` | 本人接收开关、目标展示、测试消息和投递状态，见[外部通知](notifications.md) |
+| 开放接入 | `integrations` | 个人访问令牌（PAT）与调用审计、Webhook 订阅与测试、OAuth 授权应用撤销与 MCP 地址，见[开放 API 与 MCP](open-api.md) |
 | 账户安全 | `security` | 验证当前密码后修改本人密码、管理本人登录设备；改密使本人的已有登录失效 |
 
 ### 后台设置
@@ -162,7 +164,7 @@ npm ci
 npm run dev
 ```
 
-Vite 将 `/api`、`/health`、`/modules`、`/oauth/schwab` 和 `/investment/terminal` 代理到 `http://127.0.0.1:8080`。浏览器通过 Vite 访问时，后端也会校验浏览器的 Host，因此启动后端时应允许 Vite 实际使用的地址，例如 `-allowed-host localhost:5173 -allowed-host 127.0.0.1:8080`；端口变化时相应调整。前后端联调保持 Origin 与代理保留的 Host 一致。
+Vite 将 `/api`、`/health`、`/.well-known`、`/mcp`、`/oauth/register`、`/oauth/token`、`/oauth/revoke`、`/oauth/schwab`、`/modules` 和 `/investment/terminal` 代理到 `http://127.0.0.1:8080`。浏览器通过 Vite 访问时，后端也会校验浏览器的 Host，因此启动后端时应允许 Vite 实际使用的地址，例如 `-allowed-host localhost:5173 -allowed-host 127.0.0.1:8080`；端口变化时相应调整。前后端联调保持 Origin 与代理保留的 Host 一致。
 
 Schwab OAuth 回调必须使用实际可访问工作台的 HTTPS 入口，例如 `https://workbench.example.com/oauth/schwab`（替换为实际域名和端口），并在工作台和 Schwab Developer Portal 登记相同的完整 URL。默认 HTTP 后端或 Vite 开发地址不能直接用作此回调；先配置 HTTPS 反向代理和 `WORKBENCH_PUBLIC_URL`，并让 `/oauth/schwab` 转发到工作台回调处理器。建议从同一个 HTTPS 入口打开工作台并开始登录。部署在服务器时，`127.0.0.1` 指向用户浏览器所在机器，不能代替服务器地址。
 

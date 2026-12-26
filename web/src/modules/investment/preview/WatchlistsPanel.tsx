@@ -575,7 +575,7 @@ export function WatchlistsPanel({ feed, symbol, onSelect }: {
         </form>
       )}
       {!state && !readError && <p className="tv-dock-msg" role="status">正在读取自选…</p>}
-      {state && !list && <p className="tv-dock-msg">暂无自选列表，点击右上角 + 创建。</p>}
+      {state && !list && <p className="tv-dock-msg">暂无自选</p>}
       {state && list && (
         <WatchlistRows key={list.id} feed={feed} list={list} selected={symbol} onSelect={onSelect}
           onEdit={symbols => saveList({ ...list, symbols })} />

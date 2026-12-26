@@ -125,7 +125,7 @@ function InvestmentChart() {
         {provider === "futu" && reauthorizationRequired && (
           <div className="investment-banner">
             <Notice tone="warning" title="Schwab 授权已失效" action={
-              <ButtonLink variant="secondary" to="/settings?tab=modules&module=investment">重新授权</ButtonLink>
+              <Button variant="secondary" onClick={() => { window.location.href = SCHWAB_LOGIN_PATH; }}>重新授权</Button>
             }>
               已切换富途看盘，账户与交易已暂停。
             </Notice>

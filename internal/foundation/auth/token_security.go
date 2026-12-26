@@ -24,6 +24,14 @@ func nativeTokenEndpoint(r *http.Request) bool {
 
 func (s *Service) tokenSecurity(next, browser http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch classify(r) {
+		case resourceRoute:
+			s.external(w, r, next)
+			return
+		case machineRoute:
+			next.ServeHTTP(w, r)
+			return
+		}
 		if r.Method == http.MethodPost && r.URL.Path == "/api/auth/login" && len(r.Header.Values("Authorization")) != 0 {
 			httpapi.Error(w, 400, "invalid_token_request", "网页登录不接受 Authorization")
 			return

@@ -100,7 +100,7 @@ export default function TodoSettings({ enabled }: { enabled: boolean }) {
               setRawJson(event.target.value);
               if (parseError) setParseError(null);
             }}
-            placeholder='{"subscriptions":[{"id":1,"name":"Netflix","next_payment":"2027-01-31","cycle":3,"frequency":1,"price":"68","currency_code":"CNY"}]}'
+            placeholder='[{"id":1,"name":"Netflix","next_payment":"2027-01-31"}]'
           />
         </Field>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -126,7 +126,7 @@ export default function TodoSettings({ enabled }: { enabled: boolean }) {
             <input
               value={baseUrl}
               onChange={(event) => setBaseUrl(event.target.value)}
-              placeholder="可选，用于历史去重"
+              placeholder="https://wallos.example.com"
             />
           </Field>
         </div>

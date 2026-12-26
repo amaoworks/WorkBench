@@ -90,3 +90,32 @@ func TestMultiUserCoreUpgradePreservesOwnerDataAndRevokesLegacySessions(t *testi
 		}
 	}
 }
+
+func TestOpenMigrationRoundTrip(t *testing.T) {
+	const name = "/00014_open_api_oauth_webhooks.sql"
+	sqlite, err := coreMigrations.ReadFile("migrations" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg, err := coreMigrations.ReadFile("migrations-postgres" + name)
+	if err != nil || strings.ReplaceAll(string(sqlite), "INTEGER", "BIGINT") != string(pg) {
+		t.Fatal("migration dialect mismatch", err)
+	}
+	d, err := Open(t.Context(), Config{Path: filepath.Join(t.TempDir(), "open.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.MigrateCore(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	up, down, ok := strings.Cut(string(sqlite), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing Down")
+	}
+	for _, statement := range []string{down, up} {
+		if _, err := d.SQL().Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

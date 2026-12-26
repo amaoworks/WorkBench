@@ -157,7 +157,6 @@ export default function SourcesTab({
                       disabled={save.isPending}
                       onChange={(enabled) => save.mutate({ ...pickInput(source), enabled, id: source.id })}
                     />
-                    <span className="sr-only">启用 {source.name}</span>
                   </label>
                   <div className="feed-tools">
                     <Button

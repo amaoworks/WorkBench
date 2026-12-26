@@ -1,6 +1,6 @@
 # 外部通知
 
-明确标记为外发的站内通知可通过 Telegram、iOS APNs 和 Android FCM 投递。各通道使用独立事件消费者；站内通知写入不等待外部网络。
+明确标记为外发的站内通知可通过 Telegram、iOS APNs 和 Android FCM 投递。各通道使用独立事件消费者；站内通知写入不等待外部网络。第三方程序也可通过 `POST /api/v1/notifications` 推送并按 `channels` 指定目标通道，详见[开放 API 与 MCP](open-api.md#统一推送网关-post-apiv1notifications)。
 
 ## Telegram
 

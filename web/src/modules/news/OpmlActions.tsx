@@ -108,7 +108,7 @@ export function OpmlActions({ sources }: { sources: Source[] }) {
       toast.success(`已导入 ${saved} 个订阅源`);
       setPreview(undefined);
     } catch (failure) {
-      setError(`已导入 ${saved} 个，${feeds[saved]?.name} 保存失败。${failure instanceof Error ? failure.message : ""} 请重新导入文件核对剩余项目。`);
+      setError(`已导入 ${saved} 个，${feeds[saved]?.name} 保存失败。${failure instanceof Error ? failure.message : ""}`);
     } finally {
       await refresh();
       setProgress(undefined);

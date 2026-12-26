@@ -534,7 +534,7 @@ export function DrawingRail({
                 <button type="button" className="tv-icon-btn" aria-label="关闭对象列表"><X size={15} /></button>
               </Dialog.Close>
             </div>
-            {layout && layout.drawings.length === 0 && <p className="tv-muted">暂无画线，在左侧工具栏选择工具后点击图表锚点绘制。</p>}
+            {layout && layout.drawings.length === 0 && <p className="tv-muted">暂无画线</p>}
             {layout && layout.drawings.length > 0 && (
               <ul className="tv-obj-list" aria-label="图表画线">
                 {layout.drawings.map(item => {

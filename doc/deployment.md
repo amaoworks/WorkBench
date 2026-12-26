@@ -206,7 +206,7 @@ sudo chmod 700 data
 
 ## 反向代理
 
-代理保留浏览器的原始 Host，转发全部路径，包括 `/api`、`/oauth/schwab`、`/investment/terminal` 和 WebSocket。支持根路径部署，不能配置成 `/workbench/` 子路径。
+代理保留浏览器的原始 Host，转发全部路径，包括 `/api`、`/.well-known`、`/mcp`、`/oauth/*`、`/investment/terminal` 和 WebSocket。支持根路径部署，不能配置成 `/workbench/` 子路径。
 
 `WORKBENCH_PUBLIC_URL` 的 Host（包括非标准端口）自动加入允许列表。应用不根据 `Forwarded` 或 `X-Forwarded-*` 判断安全来源，也不读取这些头来改变 Cookie 属性；无需配置可信代理 CIDR。后端的访问隔离由 loopback 监听、Compose 端口映射或专用容器网络保证，不应把 HTTP 后端直接发布到公网。
 

@@ -53,7 +53,7 @@ func (s *Service) originAllowed(value, host string) bool {
 }
 
 const corsMethods = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
-const corsHeaders = "Accept, Authorization, Content-Type, Idempotency-Key, X-CSRF-Token, X-Request-ID, X-Workbench-User"
+const corsHeaders = "Accept, MCP-Protocol-Version, Authorization, Content-Type, Idempotency-Key, X-CSRF-Token, X-Request-ID, X-Workbench-User"
 
 func (s *Service) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +69,7 @@ func (s *Service) cors(next http.Handler) http.Handler {
 		}
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Request-ID, WWW-Authenticate")
 		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 			w.Header().Add("Vary", "Access-Control-Request-Method")
 			w.Header().Add("Vary", "Access-Control-Request-Headers")

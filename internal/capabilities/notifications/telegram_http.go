@@ -220,7 +220,12 @@ func (t *Telegram) saveRecipient(w http.ResponseWriter, r *http.Request, userID 
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.recipientActive(r.Context(), userID) {
+	active, err := t.recipientActive(r.Context(), userID)
+	if err != nil {
+		httpapi.Error(w, 500, "telegram_settings_failed", "无法读取接收设置")
+		return
+	}
+	if !active {
 		httpapi.Error(w, 404, "user_not_found", "user is inactive")
 		return
 	}
@@ -276,7 +281,12 @@ func (t *Telegram) TestRecipientSettings(w http.ResponseWriter, r *http.Request)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.recipientActive(r.Context(), userID) {
+	active, err := t.recipientActive(r.Context(), userID)
+	if err != nil {
+		httpapi.Error(w, 500, "telegram_settings_failed", "无法读取接收设置")
+		return
+	}
+	if !active {
 		httpapi.Error(w, 401, "authentication_required", "authentication required")
 		return
 	}

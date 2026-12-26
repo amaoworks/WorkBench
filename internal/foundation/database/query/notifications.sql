@@ -1,12 +1,12 @@
 -- name: InsertNotification :execrows
 INSERT INTO notifications(
     id, recipient_id, source_module, external, severity, title, content, action_label,
-    action_route, idempotency_key, source_event_id, created_at, expires_at
+    action_route, idempotency_key, source_event_id, created_at, expires_at, channels
 ) VALUES (
     sqlc.arg(id), sqlc.arg(recipient_id), sqlc.arg(source_module), sqlc.arg(external), sqlc.arg(severity),
     sqlc.arg(title), sqlc.arg(content), NULLIF(sqlc.arg(action_label), ''), NULLIF(sqlc.arg(action_route), ''),
     sqlc.arg(idempotency_key), NULLIF(sqlc.arg(source_event_id), ''),
-    sqlc.arg(created_at), sqlc.arg(expires_at)
+    sqlc.arg(created_at), sqlc.arg(expires_at), sqlc.arg(channels)
 )
 ON CONFLICT(recipient_id, idempotency_key) DO NOTHING;
 
@@ -15,7 +15,7 @@ SELECT id, recipient_id, source_module, external, severity, title, content,
        COALESCE(action_label, '') AS action_label,
        COALESCE(action_route, '') AS action_route,
        idempotency_key, COALESCE(source_event_id, '') AS source_event_id,
-       created_at, read_at, archived_at, expires_at
+       created_at, read_at, archived_at, expires_at, channels
 FROM notifications WHERE idempotency_key = sqlc.arg(idempotency_key) AND recipient_id = sqlc.arg(recipient_id);
 
 -- name: GetNotificationByID :one
@@ -23,7 +23,7 @@ SELECT id, recipient_id, source_module, external, severity, title, content,
        COALESCE(action_label, '') AS action_label,
        COALESCE(action_route, '') AS action_route,
        idempotency_key, COALESCE(source_event_id, '') AS source_event_id,
-       created_at, read_at, archived_at, expires_at
+       created_at, read_at, archived_at, expires_at, channels
 FROM notifications WHERE id = sqlc.arg(id) AND recipient_id = sqlc.arg(recipient_id);
 
 -- name: MarkAllNotificationsRead :exec
@@ -48,7 +48,7 @@ SELECT id, recipient_id, source_module, external, severity, title, content,
        COALESCE(action_label, '') AS action_label,
        COALESCE(action_route, '') AS action_route,
        idempotency_key, COALESCE(source_event_id, '') AS source_event_id,
-       created_at, read_at, archived_at, expires_at
+       created_at, read_at, archived_at, expires_at, channels
 FROM notifications
 WHERE recipient_id = sqlc.arg(recipient_id) AND archived_at IS NULL
   AND (created_at < sqlc.arg(cursor_created_at)

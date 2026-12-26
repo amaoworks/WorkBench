@@ -51,6 +51,91 @@ export const deviceSessionSchema = z.object({
 export const deviceSessionsSchema = z.object({ items: z.array(deviceSessionSchema) });
 export const revokedSessionSchema = z.object({ revoked: z.literal(true) });
 export const logoutAllSchema = z.object({ reauthenticate: z.literal(true) });
+export const openScopeSchema = z.enum([
+  "todo:read",
+  "todo:write",
+  "notifications:read",
+  "notifications:write",
+  "news:read",
+  "investment:read",
+]);
+export type OpenScope = z.infer<typeof openScopeSchema>;
+export const SCOPE_OPTIONS: readonly { value: OpenScope; label: string }[] = [
+  { value: "todo:read", label: "读取待办" },
+  { value: "todo:write", label: "修改待办" },
+  { value: "notifications:read", label: "读取通知" },
+  { value: "notifications:write", label: "推送通知" },
+  { value: "news:read", label: "读取资讯" },
+  { value: "investment:read", label: "读取投资" },
+];
+export const SCOPE_LABEL: Record<OpenScope, string> = Object.fromEntries(
+  SCOPE_OPTIONS.map((item) => [item.value, item.label]),
+) as Record<OpenScope, string>;
+export const personalTokenSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  scopes: z.array(openScopeSchema),
+  createdAt: sessionTimestampSchema,
+  expiresAt: sessionTimestampSchema.nullable(),
+  lastUsedAt: sessionTimestampSchema.nullable(),
+});
+export const tokensSchema = z.object({ items: z.array(personalTokenSchema) });
+export const tokenCreatedSchema = z.object({ id: z.string().min(1), token: z.string().min(1) });
+export const tokenAccessLogItemSchema = z.object({
+  id: z.string().min(1),
+  method: z.string().min(1),
+  routePattern: z.string().min(1),
+  scope: z.string(),
+  principalKind: z.enum(["pat", "oauth"]),
+  tokenId: z.string(),
+  clientId: z.string(),
+  status: z.number().int(),
+  createdAt: sessionTimestampSchema,
+});
+export const tokenAccessLogSchema = z.object({
+  items: z.array(tokenAccessLogItemSchema),
+  nextCursor: z.string().optional(),
+});
+export const webhookSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  url: z.string().min(1),
+  enabled: z.boolean(),
+  topics: z.array(z.string().min(1)),
+  createdAt: sessionTimestampSchema,
+  lastDeliveredAt: sessionTimestampSchema.nullable(),
+  lastStatus: z.number().int(),
+  lastError: z.string(),
+});
+export const webhooksSchema = z.object({ items: z.array(webhookSchema) });
+export const webhookCreatedSchema = z.object({ id: z.string().min(1), secret: z.string().min(1) });
+export const webhookTestSchema = z.object({ ok: z.boolean(), status: z.number().int(), error: z.string() });
+export const oauthGrantSchema = z.object({
+  id: z.string().min(1),
+  clientId: z.string().min(1),
+  clientName: z.string().min(1),
+  resource: z.string().min(1),
+  scopes: z.array(openScopeSchema),
+  createdAt: sessionTimestampSchema,
+  expiresAt: sessionTimestampSchema,
+  lastUsedAt: sessionTimestampSchema.nullable(),
+});
+export const oauthGrantsSchema = z.object({ items: z.array(oauthGrantSchema) });
+export const oauthAuthorizePreviewSchema = z.object({
+  requestId: z.string().min(1),
+  clientId: z.string().min(1),
+  clientName: z.string().min(1),
+  redirectUri: z.string().min(1),
+  resource: z.string().min(1),
+  scopes: z.array(openScopeSchema),
+  expiresAt: sessionTimestampSchema,
+});
+export const oauthAuthorizeDecisionSchema = z.object({ redirectUrl: z.string().min(1) });
+export type PersonalToken = z.infer<typeof personalTokenSchema>;
+export type TokenAccessLogItem = z.infer<typeof tokenAccessLogItemSchema>;
+export type WebhookItem = z.infer<typeof webhookSchema>;
+export type OAuthGrant = z.infer<typeof oauthGrantSchema>;
+export type OAuthAuthorizePreview = z.infer<typeof oauthAuthorizePreviewSchema>;
 export type DeviceSession = z.infer<typeof deviceSessionSchema>;
 export type Appearance = z.infer<typeof appearanceSchema>;
 export type AISettings = z.infer<typeof aiSettingsSchema>;

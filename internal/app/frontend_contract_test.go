@@ -39,6 +39,9 @@ func TestFrontendContracts(t *testing.T) {
 		if got.Code != status {
 			t.Fatalf("%s: status %d, want %d: %s", name, got.Code, status, got.Body.String())
 		}
+		if schema == "oauthAuthorizePreview" {
+			cookies = append(cookies, got.Result().Cookies()...)
+		}
 		raw := append(json.RawMessage(nil), got.Body.Bytes()...)
 		if !json.Valid(raw) {
 			t.Fatalf("%s: invalid JSON: %s", name, raw)
@@ -53,6 +56,17 @@ func TestFrontendContracts(t *testing.T) {
 			t.Fatalf("%s: status/body %d/%q, want %d/empty", name, got.Code, got.Body.String(), status)
 		}
 	}
+	patCreated := capture("tokenCreated", "tokenCreated", "POST", "/api/settings/tokens", `{"name":"Fixture","scopes":["notifications:read"]}`, 201)
+	externalRequest(t, handler, "GET", "/api/v1/notifications", "", field(t, patCreated, "token"), 200)
+	capture("tokens", "tokens", "GET", "/api/settings/tokens", "", 200)
+	capture("tokenAccessLog", "tokenAccessLog", "GET", "/api/settings/tokens/access-log", "", 200)
+	hook := capture("webhookCreated", "webhookCreated", "POST", "/api/settings/webhooks", `{"name":"Fixture","url":"https://fixture.invalid/","enabled":false,"topics":["todo.task.created"]}`, 201)
+	capture("webhooks", "webhooks", "GET", "/api/settings/webhooks", "", 200)
+	capture("webhookTest", "webhookTest", "POST", "/api/settings/webhooks/"+field(t, hook, "id")+"/test", "", 200)
+	_, previewPath := registerOAuth(t, handler)
+	preview := capture("oauthAuthorizePreview", "oauthAuthorizePreview", "GET", previewPath, "", 200)
+	capture("oauthAuthorizeDecision", "oauthAuthorizeDecision", "POST", "/api/oauth/authorize", `{"requestId":"`+field(t, preview, "requestId")+`","decision":"approve"}`, 200)
+	capture("oauthGrants", "oauthGrants", "GET", "/api/oauth/grants", "", 200)
 	capture("auth", "authStatus", "GET", "/api/auth/status", "", 200)
 	now := time.Now().UTC()
 	if _, err := a.DB().Exec(`

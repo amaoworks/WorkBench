@@ -36,12 +36,13 @@ type EventPublisher interface {
 }
 
 type EventConsumer struct {
-	ID          ConsumerID
-	Module      ModuleID
-	Topics      []string
-	Timeout     time.Duration
-	MaxAttempts int
-	Handler     func(context.Context, Event) error
+	SkipBackfill bool
+	ID           ConsumerID
+	Module       ModuleID
+	Topics       []string
+	Timeout      time.Duration
+	MaxAttempts  int
+	Handler      func(context.Context, Event) error
 }
 
 // RetryAfterError lets an external service postpone a retry without sleeping

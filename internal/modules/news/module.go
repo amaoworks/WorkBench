@@ -104,16 +104,7 @@ func (m *Module) Register(r contracts.ModuleRegistrar) error {
 		{"GET", "digests", m.listDigestsHTTP}, {"POST", "digests", m.createDigestHTTP}, {"POST", "digests/{id}/push", m.pushDigestHTTP},
 	}
 	for _, route := range routes {
-		handler := route.handler
-		wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := m.operation(r.Context())
-			defer cancel()
-			if _, err := contracts.RequireUserID(ctx); err != nil {
-				writeError(w, err)
-				return
-			}
-			handler(w, r.WithContext(ctx))
-		})
+		wrapped := m.operationHandler(route.handler)
 		if err := r.Handle(route.method, "/api/modules/news/"+route.path, wrapped); err != nil {
 			return err
 		}
@@ -176,4 +167,16 @@ func optionalTime(v int64) *time.Time {
 	}
 	t := time.UnixMilli(v).UTC()
 	return &t
+}
+
+func (m *Module) operationHandler(handler http.HandlerFunc) http.HandlerFunc {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := m.operation(r.Context())
+		defer cancel()
+		if _, err := contracts.RequireUserID(ctx); err != nil {
+			writeError(w, err)
+			return
+		}
+		handler(w, r.WithContext(ctx))
+	})
 }

@@ -149,7 +149,7 @@ func (s *Service) consume(ctx context.Context, event contracts.Event) error {
 		return errors.New("cannot read notification for mobile push")
 	}
 	note := contracts.Notification{
-		ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), External: row.External != 0,
+		ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), Channels: contracts.NotificationChannels(row.Channels), External: row.External != 0,
 		Severity: contracts.NotificationSeverity(row.Severity), Title: row.Title, Content: row.Content,
 		ActionLabel: row.ActionLabel, ActionRoute: row.ActionRoute, CreatedAt: time.UnixMilli(row.CreatedAt).UTC(),
 		ExpiresAt: nullableTime(row.ExpiresAt),
@@ -158,7 +158,7 @@ func (s *Service) consume(ctx context.Context, event contracts.Event) error {
 }
 
 func (s *Service) Deliver(ctx context.Context, note contracts.Notification) error {
-	if !s.enabled || !note.External || note.CreatedAt.UnixMilli() < s.activatedAt || (s.allowed != nil && !s.allowed(note.SourceModule)) {
+	if !s.enabled || !note.AllowsChannel("mobile_push") || note.CreatedAt.UnixMilli() < s.activatedAt || (s.allowed != nil && !s.allowed(note.SourceModule)) {
 		return nil
 	}
 	if note.RecipientID == "" || (contracts.UserID(ctx) != "" && contracts.UserID(ctx) != note.RecipientID) {

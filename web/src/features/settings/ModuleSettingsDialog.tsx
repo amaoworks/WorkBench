@@ -88,14 +88,10 @@ export function ModuleSettingsDialog({ module, scope = "personal" }: {
               <Notice title={module.enabled ? "正在启用" : "正在停用"} className="mb-4" />
             )}
             {module.kind === "external" && module.health === "offline" && (
-              <Notice tone="warning" title="服务不可达" className="mb-4">
-                在列表行打开连接。
-              </Notice>
+              <Notice tone="warning" title="服务不可达" className="mb-4" />
             )}
             {module.kind === "external" && module.health === "incompatible" && (
-              <Notice tone="danger" title="协议不兼容" className="mb-4">
-                业务入口已关闭。
-              </Notice>
+              <Notice tone="danger" title="协议不兼容" className="mb-4" />
             )}
             <SettingsDialogContext.Provider value={control}>
               <Suspense fallback={<Skeleton className="h-48" />}>

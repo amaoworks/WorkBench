@@ -3,6 +3,8 @@ package contracts
 import (
 	"context"
 	"database/sql"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -16,6 +18,7 @@ const (
 )
 
 type NewNotification struct {
+	Channels       []string
 	RecipientID    string
 	SourceModule   ModuleID
 	External       bool
@@ -30,6 +33,7 @@ type NewNotification struct {
 }
 
 type Notification struct {
+	Channels       []string             `json:"-"`
 	RecipientID    string               `json:"-"`
 	ID             string               `json:"id"`
 	SourceModule   ModuleID             `json:"sourceModule"`
@@ -72,4 +76,15 @@ type NotificationService interface {
 type NotificationChannel interface {
 	ID() string
 	Deliver(context.Context, Notification) error
+}
+
+func (n Notification) AllowsChannel(channelID string) bool {
+	return n.External && (n.Channels == nil || slices.Contains(n.Channels, channelID))
+}
+
+func NotificationChannels(value sql.NullString) []string {
+	if !value.Valid {
+		return nil
+	}
+	return strings.Fields(value.String)
 }

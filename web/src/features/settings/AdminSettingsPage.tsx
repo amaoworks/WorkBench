@@ -30,9 +30,7 @@ const sections = [
 export default function AdminSettingsPage() {
   const isAdmin = useIsAdmin();
   if (!isAdmin) return (
-    <Notice title="无权访问后台设置" action={<ButtonLink to="/settings" variant="secondary">个人设置</ButtonLink>}>
-      仅管理员可管理平台配置。
-    </Notice>
+    <Notice title="无权访问后台设置" action={<ButtonLink to="/settings" variant="secondary">个人设置</ButtonLink>} />
   );
   // Keep management queries behind the route guard, including direct URL visits.
   return <AdminSettings />;
@@ -136,8 +134,9 @@ function AIForm({ value }: { value: AISettings }) {
   const availableCandidates = candidates.filter((id) => !models.includes(id));
   return (
     <form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) save.mutate(); }} className="studio-form">
-      <div className="control-heading">
-        <h3>AI 服务</h3><Switch label="启用 AI 服务" checked={enabled} disabled={busy} onChange={setEnabled} />
+      <div className="settings-line">
+        <span>启用 AI 服务</span>
+        <Switch label="启用 AI 服务" checked={enabled} disabled={busy} onChange={setEnabled} />
       </div>
       <fieldset disabled={busy} className="form-fields" onChange={() => setTestResult("")}>
         <Field label="接口地址">
@@ -238,7 +237,6 @@ function DataPanel({ deployment }: { deployment: NonNullable<Settings["deploymen
           </Button>
         ) : <Badge>由数据库服务管理</Badge>}
       </SettingsRow>
-      {!deployment.backupSupported && <p className="settings-note">用 <code>pg_dump</code> 或数据库服务备份，运行文件另行备份</p>}
       {file && <Notice title="备份已创建" className="my-3">backups/{file}</Notice>}
       <section aria-labelledby="settings-runtime-title">
         <h3 id="settings-runtime-title" className="settings-subhead">运行信息</h3>

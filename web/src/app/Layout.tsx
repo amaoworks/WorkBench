@@ -146,7 +146,7 @@ export function Layout() {
             icon: iconRegistry[item.icon] ?? CheckSquare2,
             menu: [],
             status: "loading" as const,
-            statusText: "正在读取业务模块…",
+            statusText: "正在读取业务…",
           }))
         : [1, 2, 3].map((index) => ({ key: `skeleton-${index}`, label: "", to: "/", icon: CheckSquare2, menu: [], status: "skeleton" as const }));
     return [

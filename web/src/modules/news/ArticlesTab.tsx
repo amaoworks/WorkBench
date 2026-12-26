@@ -453,7 +453,7 @@ function ArticleRow({ article, expanded, onToggle, syncArticle }: {
                 )}
                 {shown.origins.length > 0 && (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
-                    <span>来源</span>
+                    <span>订阅源</span>
                     {shown.origins.map((origin, index) => {
                       const href = safeExternalURL(origin.url);
                       return (

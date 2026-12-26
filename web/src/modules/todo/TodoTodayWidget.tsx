@@ -4,7 +4,7 @@ import { Bell, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import type { Widget } from "../../shared/schema";
 import { Badge } from "../../components/ui/Badge";
-import { Button, ButtonLink } from "../../components/ui/Button";
+import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
 import { Skeleton } from "../../components/ui/States";
 import { cn } from "../../shared/cn";
@@ -178,7 +178,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
                 />
                 <div className="ov-item-text">
                   <p className={cn("ov-item-title", "is-done")}>{entry.item.title}</p>
-                  <p className="ov-note">{entry.completionRevision ? "已完成本次 · 点击撤销" : "已完成"}</p>
+                  <p className="ov-note">{entry.completionRevision ? "已完成本次" : "已完成"}</p>
                 </div>
               </li>
             ))}
@@ -251,10 +251,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
 
       {more > 0 && (
         <div className="ov-card-foot">
-          <span>还有 {more} 项未显示</span>
-          <ButtonLink size="sm" variant="secondary" to="/todo">
-            查看全部
-          </ButtonLink>
+          <span>还有 {more} 项</span>
         </div>
       )}
     </>

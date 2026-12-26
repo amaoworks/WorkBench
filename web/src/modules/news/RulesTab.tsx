@@ -134,7 +134,6 @@ export default function RulesTab({ nav, notices }: { nav: ReactNode; notices: Re
                         disabled={save.isPending}
                         onChange={(enabled) => save.mutate({ ...pickInput(rule), enabled, id: rule.id })}
                       />
-                      <span className="sr-only">启用 {rule.name}</span>
                     </label>
                   </div>
                 </div>

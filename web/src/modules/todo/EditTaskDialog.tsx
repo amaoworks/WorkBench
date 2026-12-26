@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, Clock, Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
@@ -32,11 +32,13 @@ import {
 import type { Recurrence, Reminder, Task, TaskPriority } from "./schema";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Field } from "../../components/ui/Field";
 import { Notice } from "../../components/ui/Notice";
 import { Select } from "../../components/ui/Select";
 import { Skeleton } from "../../components/ui/States";
+import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
 import { TodoDeadline } from "./TodoDeadline";
 import { APIError } from "../../shared/api";
 import { cn } from "../../shared/cn";
@@ -266,9 +268,7 @@ export function EditTaskDialog({
                       {latest.isPending ? "读取中…" : "读取最新"}
                     </Button>
                   }
-                >
-                  草稿已保留，读取最新内容后合并。
-                </Notice>
+                />
               )}
               {latest.isError && (
                 <Notice tone="danger" title="读取失败">
@@ -276,9 +276,7 @@ export function EditTaskDialog({
                 </Notice>
               )}
               {latest.isSuccess && !needsLatest && (
-                <Notice tone={conflicts.length ? "warning" : "info"} title={conflicts.length ? "存在冲突字段" : "最新内容已合并"}>
-                  {conflicts.length ? "选择保留的内容后再次保存。" : null}
-                </Notice>
+                <Notice tone={conflicts.length ? "warning" : "info"} title={conflicts.length ? "存在冲突字段" : "最新内容已合并"} />
               )}
               <fieldset disabled={blocked} className="min-w-0 space-y-4">
                 <Field label="标题" error={errors.title}>
@@ -308,7 +306,7 @@ export function EditTaskDialog({
                       className="ui-input"
                       value={draft.amount}
                       onChange={(event) => changeDraft("amount", limitRunes(event.target.value, 40))}
-                      placeholder="可选，如 CNY 68.00"
+                      placeholder="CNY 68.00"
                     />
                   </Field>
                 </div>
@@ -441,6 +439,7 @@ export function EditTaskDialog({
 }
 
 function TaskRemindersTab({ task }: { task: Task }) {
+  const container = useRef<HTMLDivElement>(null);
   const reminders = useReminders({ taskId: task.id, scope: "all" });
   const refresh = useRefreshTodo();
   const [kind, setKind] = useState<"relative" | "absolute">(task.dueAt ? "relative" : "absolute");
@@ -477,6 +476,14 @@ function TaskRemindersTab({ task }: { task: Task }) {
     },
     onError: (error) => toast.error(error.message),
   });
+  const deletion = useConfirmDelete<Reminder>({
+    title: "删除提醒",
+    description: (item) => `确定删除“${item.title || (item.kind === "relative" ? formatOffsetMinutes(item.offsetMinutes ?? 0) : "此提醒")}”吗？`,
+    onConfirm: async (item) => {
+      await remove.mutateAsync({ id: item.id, revision: item.revision });
+    },
+    fallbackFocus: () => container.current,
+  });
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -500,7 +507,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
   const items = reminders.data?.items ?? [];
 
   return (
-    <div className="mt-4 space-y-4">
+    <div ref={container} tabIndex={-1} className="mt-4 space-y-4">
       <form className="space-y-3 rounded-xl border border-[var(--card-border)] p-3" onSubmit={submit}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="触发方式">
@@ -544,7 +551,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
               className="ui-input"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
-              placeholder="留空使用待办标题"
+              placeholder="默认待办标题"
             />
           </Field>
         </div>
@@ -583,11 +590,12 @@ function TaskRemindersTab({ task }: { task: Task }) {
               item={item}
               busy={snooze.isPending || remove.isPending}
               onSnooze={(preset) => snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO(preset) })}
-              onDelete={() => remove.mutate({ id: item.id, revision: item.revision })}
+              onDelete={(element) => deletion.request(item, element)}
             />
           ))}
         </ul>
       )}
+      <ConfirmDialog {...deletion.dialogProps} />
     </div>
   );
 }
@@ -601,7 +609,7 @@ function ReminderItemRow({
   item: Reminder;
   busy: boolean;
   onSnooze: (preset: "15m" | "1h" | "tomorrow") => void;
-  onDelete: () => void;
+  onDelete: (element: HTMLElement) => void;
 }) {
   const trigger =
     item.kind === "relative"
@@ -609,12 +617,13 @@ function ReminderItemRow({
       : item.at
         ? formatDateTime(item.at, { seconds: false })
         : "指定时间";
+  const label = item.title || trigger;
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-[var(--heading)]">
           <Bell size={14} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
-          <span>{item.title || trigger}</span>
+          <span>{label}</span>
           {item.title && <Badge tone="neutral">{trigger}</Badge>}
           {item.repeatMinutes && <Badge tone="info">{formatRepeatMinutes(item.repeatMinutes)}</Badge>}
           {!item.nextFireAt && item.lastFiredAt && <Badge tone="neutral">已触发</Badge>}
@@ -628,10 +637,10 @@ function ReminderItemRow({
         </p>
       </div>
       <div className="flex items-center gap-1">
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSnooze("15m")}>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`推迟 15 分钟：${label}`} onClick={() => onSnooze("15m")}>
           +15分
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSnooze("1h")}>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`推迟 1 小时：${label}`} onClick={() => onSnooze("1h")}>
           +1时
         </Button>
         <Button
@@ -639,8 +648,8 @@ function ReminderItemRow({
           size="icon"
           variant="ghost"
           disabled={busy}
-          aria-label="删除提醒"
-          onClick={onDelete}
+          aria-label={`删除提醒 ${label}`}
+          onClick={(event) => onDelete(event.currentTarget)}
         >
           <Trash2 size={15} />
         </Button>

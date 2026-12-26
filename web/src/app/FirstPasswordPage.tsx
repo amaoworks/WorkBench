@@ -24,7 +24,7 @@ export function FirstPasswordPage() {
         body: JSON.stringify({ currentPassword, newPassword }),
       }),
     onSuccess: () => {
-      rememberPasswordNotice("密码已更新，请使用新密码登录。");
+      rememberPasswordNotice("密码已更新");
       window.location.replace("/");
     },
   });
@@ -44,8 +44,7 @@ export function FirstPasswordPage() {
           </div>
           <span>Workbench</span>
         </div>
-        <h1>账户安全</h1>
-        <p>首次登录需要设置新密码。</p>
+        <h1>设置密码</h1>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <fieldset className="form-fields" disabled={change.isPending}>
             <Field label="当前密码">

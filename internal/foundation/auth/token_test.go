@@ -40,6 +40,7 @@ func tokenService(t *testing.T, initial bool) (*Service, http.Handler) {
 	mux.Handle("GET /api/auth/sessions", s.Require(http.HandlerFunc(s.SessionsHandler)))
 	mux.Handle("DELETE /api/auth/sessions/{id}", s.Require(http.HandlerFunc(s.DeleteSessionHandler)))
 	mux.Handle("POST /api/auth/token/revoke", s.Require(http.HandlerFunc(s.RevokeTokenHandler)))
+	mux.HandleFunc("POST /api/auth/logout", s.LogoutHandler)
 	mux.Handle("POST /api/auth/logout-all", s.Require(http.HandlerFunc(s.LogoutAllHandler)))
 	mux.Handle("POST /api/auth/signing-key/rotate", s.Require(http.HandlerFunc(s.RotateSigningKeyHandler)))
 	mux.Handle("PUT /api/settings/password", s.Require(http.HandlerFunc(s.ChangePasswordHandler)))
@@ -337,5 +338,21 @@ func TestRevokedBrowserSessionCannotBeResurrected(t *testing.T) {
 	}
 	if _, found, err := s.sessionStore.Find(hash); err != nil || found {
 		t.Fatalf("revoked browser resurrected: found=%v err=%v", found, err)
+	}
+}
+
+func TestDeviceLogoutAndExternalIsolation(t *testing.T) {
+	_, h := tokenService(t, false)
+	token := nativeLogin(t, h).AccessToken
+	for _, path := range []string{"/mcp", "/api/v1/notifications"} {
+		if w := nativeRequest(h, "GET", path, nil, token); w.Code != 401 {
+			t.Fatal(path, w.Code)
+		}
+	}
+	if w := nativeRequest(h, "POST", "/api/auth/logout", nil, token); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if w := nativeRequest(h, "GET", "/protected", nil, token); w.Code != 401 {
+		t.Fatal(w.Code)
 	}
 }

@@ -10,11 +10,11 @@ import { formatClock, formatSignedPct } from "../../shared/format";
 import { useOverviewQuotes } from "./queries";
 import type { OverviewSession } from "./schema";
 
-const sessions: Record<OverviewSession, { label: string; tone: "neutral" | "success" | "warning" | "danger" }> = {
+const sessions: Record<OverviewSession, { label: string; tone: "neutral" | "info" | "warning" }> = {
   pre: { label: "盘前", tone: "warning" },
-  regular: { label: "盘中", tone: "success" },
+  regular: { label: "盘中", tone: "info" },
   post: { label: "盘后", tone: "warning" },
-  overnight: { label: "夜盘", tone: "danger" },
+  overnight: { label: "夜盘", tone: "warning" },
   closed: { label: "休市", tone: "neutral" },
 };
 

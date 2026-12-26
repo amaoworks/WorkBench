@@ -446,6 +446,7 @@ export default function TodoPage() {
                     type="button"
                     size="sm"
                     variant="ghost"
+                    aria-label={`推迟 1 小时：${reminderLabel(reminder)}`}
                     disabled={snooze.isPending}
                     onClick={() =>
                       snooze.mutate({ id: reminder.id, revision: reminder.revision, until: snoozeTargetISO("1h") })

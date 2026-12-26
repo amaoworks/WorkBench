@@ -22,9 +22,11 @@ import (
 	"workbench/internal/capabilities/ai"
 	"workbench/internal/capabilities/conversation"
 	"workbench/internal/capabilities/dashboard"
+	"workbench/internal/capabilities/mcp"
 	"workbench/internal/capabilities/mobilepush"
 	"workbench/internal/capabilities/notifications"
 	"workbench/internal/capabilities/scheduler"
+	"workbench/internal/capabilities/webhooks"
 	"workbench/internal/contracts"
 	"workbench/internal/foundation/auth"
 	workbenchdb "workbench/internal/foundation/database"
@@ -46,6 +48,10 @@ type builtinBinding struct {
 }
 
 type App struct {
+	webhookDispatcher  *events.Dispatcher
+	hooks              *webhooks.Service
+	open               []contracts.OpenRoute
+	mcp                mcp.Server
 	config             Config
 	logger             *slog.Logger
 	logLevel           *slog.LevelVar
@@ -155,6 +161,10 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	builtins := bindBuiltinModules(definitions)
+	open, err := openRoutes(builtins, registry)
+	if err != nil {
+		return nil, err
+	}
 
 	hub := notifications.NewHub()
 	hub.SetUserDirectory(authService)
@@ -183,7 +193,13 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	mobileDispatcher.SetUserDirectory(authService)
-	for _, dispatcher := range []*events.Dispatcher{dispatcher, telegramDispatcher, mobileDispatcher} {
+	hooks := webhooks.New(database.SQL(), cfg.WebhookAllowPrivate)
+	webhookDispatcher, err := events.NewDispatcher(database.SQL(), eventStore, []contracts.EventConsumer{hooks.Consumer()}, enabled, logger.With("component", "webhooks"))
+	if err != nil {
+		return nil, err
+	}
+	webhookDispatcher.SetUserDirectory(authService)
+	for _, dispatcher := range []*events.Dispatcher{dispatcher, telegramDispatcher, mobileDispatcher, webhookDispatcher} {
 		if err := dispatcher.Register(ctx); err != nil {
 			return nil, err
 		}
@@ -217,6 +233,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	conversationHTTP := conversation.NewHTTPHandler(conversationService)
 
 	application := &App{
+		open: open, mcp: mcp.Server{Runtime: toolRuntime}, hooks: hooks, webhookDispatcher: webhookDispatcher,
 		config: cfg, logger: logger, logLevel: logLevel, database: database, registry: registry,
 		dispatcher: dispatcher, scheduler: scheduled, auth: authService,
 		telegram: telegram, telegramDispatcher: telegramDispatcher,
@@ -253,6 +270,9 @@ func (a *App) routes(
 	router.Use(a.recoverPanic)
 	router.Use(a.auth.Security)
 	router.Use(a.session)
+	a.auth.OAuthRoutes(router)
+	registerOpen(router, a.open, notificationHTTP)
+	router.Handle("/mcp", a.mcp)
 	router.Get("/health/live", func(w http.ResponseWriter, _ *http.Request) {
 		httpapi.Write(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
@@ -299,6 +319,11 @@ func (a *App) routes(
 				}
 				next.ServeHTTP(w, r)
 			})
+		})
+		protected.Group(func(browser chi.Router) {
+			browser.Use(a.auth.BrowserOnly)
+			a.auth.Management(browser)
+			a.hooks.Routes(browser)
 		})
 		protected.Get("/api/auth/sessions", a.auth.SessionsHandler)
 		protected.Delete("/api/auth/sessions/{id}", a.auth.DeleteSessionHandler)
@@ -590,6 +615,15 @@ func maintenanceJob(db *sql.DB) contracts.JobDefinition {
 			if err := queries.DeleteExpiredBrowserSessions(ctx, now.Add(-7*24*time.Hour).UnixMilli()); err != nil {
 				return err
 			}
+			old := now.Add(-30 * 24 * time.Hour).UnixMilli()
+			for _, prune := range []func(context.Context, int64) error{queries.PruneAccess, queries.PruneGrants, queries.PruneClients, queries.PruneHookResults} {
+				if err := prune(ctx, old); err != nil {
+					return err
+				}
+			}
+			if err := queries.PrunePATs(ctx, sql.NullInt64{Int64: old, Valid: true}); err != nil {
+				return err
+			}
 			cutoff := now.Add(-90 * 24 * time.Hour).UnixMilli()
 			if err := queries.DeleteOldHandledNotifications(ctx, cutoff); err != nil {
 				return err
@@ -671,7 +705,7 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 func (a *App) eventDispatchers() []*events.Dispatcher {
-	all := []*events.Dispatcher{a.dispatcher, a.telegramDispatcher, a.mobileDispatcher}
+	all := []*events.Dispatcher{a.dispatcher, a.telegramDispatcher, a.mobileDispatcher, a.webhookDispatcher}
 	result := make([]*events.Dispatcher, 0, len(all))
 	for _, dispatcher := range all {
 		if dispatcher != nil {

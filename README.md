@@ -71,7 +71,8 @@ docker compose -f compose.image.yaml logs workbench
 | **监控规则** | 使用本人 Schwab 授权执行美股/ETF 分钟级价格监控，触发后生成站内通知并可推送至 Telegram 或移动设备 |
 | **资讯与简报** | 支持 OPML 导入导出、RSS/Atom、Google News 和 Yahoo Finance 订阅源、关注规则、AI 翻译摘要、定时简报生成及外部推送 |
 | **AI 助手** | 内置多模型对话面板（`Ctrl+J` / `⌘J`），可调用已注册业务工具查询或创建待办、监控规则与资讯简报，刷新后保留会话上下文 |
-| **多用户与移动端** | 管理员在「后台设置」管理用户、业务开关及共享凭据；每位用户在「个人设置」管理外观（宝蓝/陶橙、浅色/深色/跟随系统）、个人授权与通知接收。提供设备认证和移动推送 API |
+| **开放接入与自动化** | 版本化 REST API（`/api/v1/*`）、个人访问令牌与审计、第三方统一通知推送中继、HMAC 签名 Webhook、Streamable HTTP MCP（`/mcp`）及 OAuth 2.1 授权服务 |
+| **多用户与移动端** | 管理员在「后台设置」管理用户、业务开关及共享凭据；每位用户在「个人设置」管理外观（宝蓝/陶橙、浅色/深色/跟随系统）、个人授权、开放接入与通知接收。提供设备认证和移动推送 API |
 
 ## 手机访问与客户端
 
@@ -117,4 +118,4 @@ doc/                    架构设计、业务开发、部署配置与接口文�
 
 - **架构与开发**：[架构与目录](doc/architecture.md) · [业务开发指南](doc/business-development.md) · [接口与契约](doc/contracts.md) · [数据设计](doc/data-model.md) · [前端界面规范](doc/frontend-guidelines.md) · [文案与文档规范](doc/copywriting-guidelines.md) · [AI 协作指南](AGENTS.md)
 - **运维与安全**：[部署与发布](doc/deployment.md) · [配置与运行](doc/configuration.md) · [YPASS 单点登录](doc/ypass.md) · [安全边界](doc/security.md) · [用户与权限](doc/multi-user.md)
-- **业务与客户端**：[Todo](doc/modules/todo.md) · [Investment](doc/modules/investment.md) · [资讯](doc/modules/news.md) · [外部通知](doc/notifications.md) · [移动端接入](doc/mobile.md)（[OpenAPI](doc/mobile.openapi.yaml) · [客户端路线](client/README.md)）
+- **业务与客户端**：[Todo](doc/modules/todo.md) · [Investment](doc/modules/investment.md) · [资讯](doc/modules/news.md) · [外部通知](doc/notifications.md) · [开放 API 与 MCP](doc/open-api.md) · [移动端接入](doc/mobile.md)（[OpenAPI](doc/mobile.openapi.yaml) · [客户端路线](client/README.md)）

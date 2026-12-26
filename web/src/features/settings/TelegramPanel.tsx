@@ -48,14 +48,14 @@ function TelegramBotForm({ value }: { value: TelegramSettings }) {
       <div className="control-heading"><h3>Telegram 服务</h3><Badge>全部用户</Badge></div>
       <fieldset className="form-fields" disabled={save.isPending}>
         <div className="settings-line">
-          <span>启用共享服务</span>
+          <span>启用 Telegram 服务</span>
           <Switch label="启用 Telegram 服务" checked={enabled} onChange={setEnabled} />
         </div>
         <Field label="Bot Token" meta={<Badge tone="info">{value.hasBotToken && !clearBotToken ? "已保存" : "未设置"}</Badge>}>
           <input
             type="password" autoComplete="new-password" value={botToken} maxLength={512}
             onChange={(event) => { setBotToken(event.target.value); setClearBotToken(false); }}
-            placeholder={value.hasBotToken && !clearBotToken ? "留空保持不变" : "从 @BotFather 获取"}
+            placeholder={value.hasBotToken && !clearBotToken ? "留空保持不变" : "123456:ABC-DEF..."}
           />
         </Field>
         {value.hasBotToken && (

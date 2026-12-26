@@ -20,7 +20,7 @@ internal/
   app/                         依赖装配、平台路由、设置、备份入口
   contracts/                   Module、外部协议类型、可选生命周期/路由、Event、Job、AI、Notification、Widget
   foundation/
-    auth/                      用户、角色、凭据、Session、Host/Origin/CSRF
+    auth/                      用户、角色、凭据、Session、设备令牌、PAT/OAuth 2.1、Host/Origin/CSRF
     database/                  SQLite/PostgreSQL、迁移、SQLite 备份及平台 SQL
     events/                    事务事件存储与投递
     modules/                   内置与外部目录、启停门控、外部控制客户端与同源代理
@@ -31,8 +31,10 @@ internal/
     ai/                        Provider、文本生成、工具执行与审计
     conversation/              对话持久化、普通响应与流式响应
     dashboard/                 Widget 目录和总览布局
-    notifications/             通知持久化、状态操作、SSE
+    notifications/             通知持久化、状态操作、SSE、第三方统一推送网关
     mobilepush/                APNs/FCM 设备令牌与投递
+    webhooks/                  Webhook 订阅、HMAC-SHA256 签名投递与 SSRF 拨号控制
+    mcp/                       Streamable HTTP MCP 服务端（复用 AI 工具运行时）
     scheduler/                 调度、执行记录、重试与恢复
   modules/
     todo/                      待办、独立与关联提醒、原生周期与完成历史
@@ -40,7 +42,7 @@ internal/
     news/                      RSS/Atom、关注规则、翻译摘要、简报
   webui/dist/                  已检入的前端生产资源
 web/src/
-  app/                         登录、顶部导航外壳（TopNav、navigation.ts）、路由兜底、主题
+  app/                         登录、OAuth 授权确认页、顶部导航外壳（TopNav、navigation.ts）、路由兜底、主题
   features/                    AI 面板、总览、通知、平台设置
   modules/
     registry.ts                编译期业务界面注册表（pages、widgets、widgetMeta、icons、settings、adminSettings、menu、subpages）
@@ -98,7 +100,8 @@ contracts → 标准库
 
 ## 关键协作流程
 
-- 业务写入与领域事件使用同一 `*sql.Tx`，`Store.PublishTx` 按 `event_consumer_topics` 在同一事务内扇出投递记录；PostgreSQL 默认以 Serializable 开启显式事务，序列化冲突会回滚并返回错误。启动时 `ResetConsumers` 清空旧消费者元数据，`Dispatcher.Register` 写入当前消费者主题并一次性补齐历史投递；运行期 Dispatcher 只按租约领取和执行投递，不重复扫描全部历史，失败按策略重试，超过次数记为 `dead`，业务消费者承担幂等处理。
+- 业务写入与领域事件使用同一 `*sql.Tx`，`Store.PublishTx` 按 `event_consumer_topics` 在同一事务内扇出投递记录；PostgreSQL 默认以 Serializable 开启显式事务，序列化冲突会回滚并返回错误。启动时 `ResetConsumers` 清空旧消费者元数据，`Dispatcher.Register` 写入当前消费者主题并按消费者配置决定是否补齐历史投递（`SkipBackfill: true` 时仅投递新事件，如 `core.webhooks`）；运行期 Dispatcher 只按租约领取和执行投递，不重复扫描全部历史，失败按策略重试，超过次数记为 `dead`，业务消费者承担幂等处理。
+- 开放接入通过可选契约 `ModuleOpenAPIProvider` 装配版本化路由 `/api/v1/<module>/*`，并与 `/api/v1/notifications`、`/mcp` 及 OAuth 2.1 端点共用外部 Bearer 鉴权与作用域校验，详见[开放 API 与 MCP](open-api.md)。
 - Job 的定义来自代码，数据库保存调度状态和运行记录。支持 cron、interval、once，运行前检查模块状态；恢复时依据 misfire 配置跳过或补跑一次，启动补跑与正常调度共享单实例执行门控，并在 `Shutdown` 时统一取消和等待。
 - 通知服务统一保存通知及变更事件。SSE 将变更告知浏览器，浏览器再查询通知数据；它不提供完整事件历史回放。
 - 对话使用 AI Gateway，可调用启用模块注册的 Tool；业务主动生成文本使用 `contracts.TextGenerator`，该接口不执行业务工具。两者共享设置中的 Provider，保存设置后新请求使用新配置。

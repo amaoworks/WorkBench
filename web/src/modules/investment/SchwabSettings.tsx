@@ -60,7 +60,7 @@ export function SchwabAppSection({
       </Field>
       {dirty && initial.configured && (
         <Notice tone="warning" title="共享应用变更">
-          更换应用凭据或回调地址后，所有用户需重新授权 Schwab。
+          保存后所有用户需重新授权。
         </Notice>
       )}
       {initial.callbackUrl && !initial.callbackUrl.startsWith("https://") && (

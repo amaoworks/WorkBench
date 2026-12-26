@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 )
 
@@ -20,5 +22,11 @@ func Error(w http.ResponseWriter, status int, code, message string) {
 func Decode(w http.ResponseWriter, r *http.Request, destination any, maxBytes int64) error {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	decoder.DisallowUnknownFields()
-	return decoder.Decode(destination)
+	if err := decoder.Decode(destination); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return errors.New("unexpected trailing JSON")
+	}
+	return nil
 }

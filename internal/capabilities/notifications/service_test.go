@@ -250,3 +250,28 @@ func TestUnreadScopeAndExpiration(t *testing.T) {
 		}
 	}
 }
+
+func TestChangedNotificationEvents(t *testing.T) {
+	svc, d := openService(t)
+	ctx := testContext()
+	note, err := svc.Create(ctx, contracts.NewNotification{SourceModule: "core", Severity: "info", Title: "test", External: true, Channels: []string{"telegram"}, IdempotencyKey: "key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := svc.List(ctx, contracts.NotificationQuery{})
+	if err != nil || len(page.Items) != 1 || !page.Items[0].AllowsChannel("telegram") || page.Items[0].AllowsChannel("mobile_push") {
+		t.Fatal(page, err)
+	}
+	for topic, update := range map[string]func(context.Context, []string) error{"core.notification.updated": svc.MarkRead, "core.notification.archived": svc.Archive} {
+		for range 2 {
+			if err := update(ctx, []string{"fabricated", note.ID, note.ID}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var count int
+		var payload string
+		if err := d.SQL().QueryRow("SELECT count(*),min(payload_json) FROM events_log WHERE topic=?", topic).Scan(&count, &payload); err != nil || count != 1 || payload != `{"notificationIds":["`+note.ID+`"]}` {
+			t.Fatal(topic, count, payload, err)
+		}
+	}
+}

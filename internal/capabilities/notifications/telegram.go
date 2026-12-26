@@ -59,15 +59,14 @@ func (t *Telegram) recipient(ctx context.Context, userID string) (dbsqlc.Telegra
 	return row, err
 }
 
-func (t *Telegram) recipientActive(ctx context.Context, userID string) bool {
+func (t *Telegram) recipientActive(ctx context.Context, userID string) (bool, error) {
 	if userID == "" {
-		return false
+		return false, nil
 	}
 	if t.users == nil {
-		return contracts.UserID(ctx) == userID
+		return contracts.UserID(ctx) == userID, nil
 	}
-	active, err := t.users.IsUserActive(ctx, userID)
-	return err == nil && active
+	return t.users.IsUserActive(ctx, userID)
 }
 
 type telegramRate struct{ nextSend, blockedUntil time.Time }
@@ -103,7 +102,7 @@ func (t *Telegram) Consumer() contracts.EventConsumer {
 				return errors.New("无法读取待推送通知")
 			}
 			note := contracts.Notification{
-				ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), External: row.External != 0,
+				ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), Channels: contracts.NotificationChannels(row.Channels), External: row.External != 0,
 				Severity: contracts.NotificationSeverity(row.Severity), Title: row.Title, Content: row.Content,
 				ActionLabel: row.ActionLabel, ActionRoute: row.ActionRoute, IdempotencyKey: row.IdempotencyKey,
 				SourceEventID: contracts.EventID(row.SourceEventID), CreatedAt: time.UnixMilli(row.CreatedAt).UTC(),
@@ -135,13 +134,17 @@ func (t *Telegram) save(ctx context.Context, section string, value any) error {
 }
 
 func (t *Telegram) Deliver(ctx context.Context, note contracts.Notification) error {
-	if !note.External {
+	if !note.AllowsChannel("telegram") {
 		return nil
 	}
 	if note.RecipientID == "" || (contracts.UserID(ctx) != "" && contracts.UserID(ctx) != note.RecipientID) {
 		return &telegramError{message: "notification recipient is required", permanent: true}
 	}
-	if !t.recipientActive(ctx, note.RecipientID) {
+	active, err := t.recipientActive(ctx, note.RecipientID)
+	if err != nil {
+		return err
+	}
+	if !active {
 		return nil
 	}
 	ctx = contracts.WithPrincipal(ctx, contracts.Principal{UserID: note.RecipientID, Role: contracts.RoleUser})

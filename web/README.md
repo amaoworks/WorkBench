@@ -39,7 +39,7 @@ src/assets/fonts/       本地打包的 Outfit 标题字体（woff2 与 SIL OFL 
 - 配色读取 `styles.css` 的语义变量，兼容明暗主题，尊重系统及工作空间的减少动态效果设置。默认 palette `default`（宝蓝），可选 `claude`（陶橙）；主题默认跟随系统。标题字体 Outfit 随构建打包，不访问外部字体 CDN。
 - 外壳是顶部导航，不使用侧栏和页脚。`Ctrl+J`（macOS 上是 `⌘J`）打开或关闭 AI 面板；头像菜单包含个人设置、仅管理员可见的后台设置，以及 password 模式下的退出登录；主题只在「个人设置 → 外观」切换。
 - 删除确认使用共享 ConfirmDialog 与 useConfirmDelete，支持键盘操作，并按操作结果恢复焦点。
-- 个人设置 `/settings` 包含外观、业务、通知推送、账户安全；后台设置 `/admin/settings` 包含用户管理、业务管理、AI 服务、通知服务、数据与运行。后台先检查角色再挂载管理查询。两页共用左侧吸顶分类与右侧分区布局，`?tab=` 定位分类，`?tab=modules&module=<id>` 打开各自作用范围的业务弹窗。旧 `/settings?tab=ai|users|data` 只为管理员重定向后台，个人投资链接仍指向本人授权。
+- 个人设置 `/settings` 包含外观、业务、通知推送、开放接入、账户安全；后台设置 `/admin/settings` 包含用户管理、业务管理、AI 服务、通知服务、数据与运行。后台先检查角色再挂载管理查询。两页共用左侧吸顶分类与右侧分区布局，`?tab=` 定位分类，`?tab=modules&module=<id>` 打开各自作用范围的业务弹窗。旧 `/settings?tab=ai|users|data` 只为管理员重定向后台，个人投资链接仍指向本人授权。OAuth 外部应用授权确认页挂载在 `/oauth/authorize`。
 - 业务设置弹窗最大宽度 480px，支持 Escape、遮罩及关闭按钮，接入 `useReportDirty` 拦截未保存草稿关闭，并将焦点还给触发按钮。
 - 通知的查看、已读、归档使用共享 Button/ButtonLink 的 ghost、sm 规格；业务只提供 actionRoute 和 actionLabel。
 - 宽度不超过 900px 时设置分类变为横向滚动胶囊，避免纵向溢出；新增页面检查桌面和窄屏宽度。

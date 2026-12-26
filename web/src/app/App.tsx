@@ -9,6 +9,7 @@ import { Notice } from "../components/ui/Notice";
 import { Button } from "../components/ui/Button";
 import { FirstPasswordPage } from "./FirstPasswordPage";
 import { LoginPage, OIDCLoginPage } from "./LoginPage";
+import { OAuthAuthorizePage } from "./OAuthAuthorizePage";
 import { Layout } from "./Layout";
 
 export function App() {
@@ -75,6 +76,7 @@ export function App() {
     <AuthContext.Provider value={auth.data}>
       <UserWorkspace key={identity}>
         <Routes>
+          <Route path="/oauth/authorize" element={<OAuthAuthorizePage />} />
           <Route path="/*" element={<Layout />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

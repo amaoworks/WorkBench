@@ -42,8 +42,12 @@ export default function InvestmentSnapshotWidget({ widget }: { widget: Widget })
   if (data.accounts === 0) {
     if (data.status === "error") {
       return (
-        <Notice tone="danger" title="暂时无法读取账户">
-          {data.message || "请稍后重试。"}
+        <Notice
+          tone="danger"
+          title="暂时无法读取账户"
+          action={<Button size="sm" variant="secondary" onClick={() => snapshot.refetch()}>重试</Button>}
+        >
+          {data.message || undefined}
         </Notice>
       );
     }

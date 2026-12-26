@@ -17,7 +17,9 @@ export function BrokerGate({ status, message, onRetry, children }: {
   if (status === "reauth") return (
     <Notice tone="warning" title="Schwab 授权已失效" action={
       <ButtonLink to={SCHWAB_LOGIN_PATH} reloadDocument variant="secondary" size="sm">重新授权</ButtonLink>
-    } />
+    }>
+      账户和交易已暂停。
+    </Notice>
   );
   if (status === "unconfigured") return (
     <Card><EmptyState title="未连接券商" action={

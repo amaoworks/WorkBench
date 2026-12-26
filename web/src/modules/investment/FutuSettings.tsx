@@ -39,7 +39,6 @@ export function FutuSection({ initial, value, onChange, dirty, error }: {
           />
         </Field>
       </div>
-      {!initial.keyFileConfigured && <Notice title="服务端私钥">通过 WORKBENCH_FUTU_PRIVATE_KEY_FILE 指定 PEM 文件。</Notice>}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="secondary" disabled={dirty || test.isPending || !initial.appKey || !initial.keyFileConfigured} onClick={() => test.mutate()}>
           {test.isPending ? "测试中…" : "测试连接"}

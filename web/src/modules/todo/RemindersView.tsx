@@ -189,6 +189,7 @@ export function RemindersView({ now }: { now: Date }) {
                     type="button"
                     size="sm"
                     variant="ghost"
+                    aria-label={`推迟 15 分钟：${reminderLabel(item)}`}
                     disabled={snooze.isPending}
                     onClick={() => snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO("15m") })}
                   >
@@ -198,6 +199,7 @@ export function RemindersView({ now }: { now: Date }) {
                     type="button"
                     size="sm"
                     variant="ghost"
+                    aria-label={`推迟 1 小时：${reminderLabel(item)}`}
                     disabled={snooze.isPending}
                     onClick={() => snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO("1h") })}
                   >
@@ -207,6 +209,7 @@ export function RemindersView({ now }: { now: Date }) {
                     type="button"
                     size="sm"
                     variant="ghost"
+                    aria-label={`推迟到明天：${reminderLabel(item)}`}
                     disabled={snooze.isPending}
                     onClick={() => snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO("tomorrow") })}
                   >

@@ -40,7 +40,7 @@ export function ModulesPanel({ scope = "personal" }: { scope?: "personal" | "adm
       await clearModuleQueries(client, id);
       await refresh();
       if (status === 202 || body.pending) {
-        toast.message(enabled ? "正在启用" : "业务入口已关闭，等待服务确认停用");
+        toast.message(enabled ? "正在启用" : "正在停用");
         return;
       }
       toast.success(enabled ? "业务已启用" : "业务已停用");
@@ -128,12 +128,12 @@ export function ModulesPanel({ scope = "personal" }: { scope?: "personal" | "adm
 }
 
 function moduleStatus(module: WorkbenchModule) {
-  if (module.kind === "builtin" && module.lastError) return module.enabled ? "启用失败 · 业务入口已关闭" : "业务入口已关闭 · 停用未完成";
+  if (module.kind === "builtin" && module.lastError) return module.enabled ? "启用失败" : "停用失败";
   if (module.kind === "builtin" && module.pending) return module.enabled ? "正在启用" : "正在停用";
   if (module.kind !== "external") return module.observedEnabled ? "已启用" : "已停用";
   if (module.pending && module.enabled) return "正在启用";
-  if (module.pending && !module.enabled) return "业务入口已关闭，等待服务确认停用";
-  if (module.health === "offline") return "已停用 · 服务不可达";
+  if (module.pending && !module.enabled) return "正在停用";
+  if (module.health === "offline") return "服务不可达";
   if (module.health === "incompatible") return "协议不兼容";
   return module.enabled ? "已启用" : "已停用";
 }
@@ -168,7 +168,7 @@ function ExternalActions({
   });
   const deletion = useConfirmDelete<ExternalModule>({
     title: "解除外部业务",
-    description: (target) => `确定解除“${target.name}”的接入吗？远端业务数据将保留。`,
+    description: (target) => `确定解除“${target.name}”的接入吗？`,
     onConfirm: (target) => unregister.mutateAsync(target.id),
     fallbackFocus,
   });

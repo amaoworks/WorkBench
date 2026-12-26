@@ -145,6 +145,9 @@ func (d *Dispatcher) Register(ctx context.Context) error {
 				return fmt.Errorf("register consumer %q topic: %w", consumer.ID, err)
 			}
 		}
+		if consumer.SkipBackfill {
+			continue
+		}
 		if err := queries.BackfillEventDeliveries(ctx, dbsqlc.BackfillEventDeliveriesParams{
 			ConsumerID: string(consumer.ID), UpdatedAt: now,
 		}); err != nil {

@@ -9,19 +9,30 @@ import { Card } from "../components/ui/Card";
 import { Field } from "../components/ui/Field";
 import { Notice } from "../components/ui/Notice";
 import { takePasswordNotice } from "../shared/passwordNotice";
+import { OAUTH_AUTHORIZE_SEARCH_KEY } from "../shared/oauth";
 
 export function OIDCLoginPage() {
   const { pathname, search, hash } = useLocation();
   const signedOut = pathname === "/signed-out";
   const result = pathname === "/login" ? new URLSearchParams(search).get("oidc") : null;
+  const fullReturn = pathname + search + hash;
+  const preserveLongOAuth = pathname === "/oauth/authorize" && fullReturn.length > 512;
+  const returnTo = preserveLongOAuth ? "/oauth/authorize" : fullReturn;
   const start = signedOut || result ? "/api/auth/oidc/start"
-    : `/api/auth/oidc/start?returnTo=${encodeURIComponent(pathname + search + hash)}`;
+    : `/api/auth/oidc/start?returnTo=${encodeURIComponent(returnTo)}`;
   const redirecting = useRef(false);
   useEffect(() => {
     if (signedOut || result || redirecting.current) return;
+    if (preserveLongOAuth) {
+      try {
+        sessionStorage.setItem(OAUTH_AUTHORIZE_SEARCH_KEY, search);
+      } catch {
+        // Fall back to direct redirect.
+      }
+    }
     redirecting.current = true;
     window.location.replace(start);
-  }, [result, signedOut, start]);
+  }, [preserveLongOAuth, result, search, signedOut, start]);
   return (
     <main className="login-page">
       <Card className="login-card">

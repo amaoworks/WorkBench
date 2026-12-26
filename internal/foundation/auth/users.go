@@ -401,6 +401,12 @@ func (s *Service) revokeUser(ctx context.Context, q *dbsqlc.Queries, id string) 
 		return err
 	}
 	now := sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
+	if err := q.RevokeUserPATs(ctx, dbsqlc.RevokeUserPATsParams{UserID: id, RevokedAt: now}); err != nil {
+		return err
+	}
+	if err := q.RevokeUserGrants(ctx, dbsqlc.RevokeUserGrantsParams{UserID: id, RevokedAt: now}); err != nil {
+		return err
+	}
 	if err := q.RevokeAllBrowserSessions(ctx, dbsqlc.RevokeAllBrowserSessionsParams{UserID: id, RevokedAt: now}); err != nil {
 		return err
 	}

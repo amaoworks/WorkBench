@@ -12,6 +12,8 @@
 - 自动生成或显式提供初始密码后，首次登录只允许 `/api/auth/status`、浏览器登录/退出/CSRF、设备登录/刷新/当前设备注销和 `PUT /api/settings/password`；其他受保护接口返回 `403 password_change_required`。新密码必须与初始密码不同。改密在事务中清除强制改密状态，提升本人凭据版本，删除本人的网页 Session 并撤销本人的设备会话。
 - 网页认证使用保存在 SQLite 或 PostgreSQL 中的服务端 Session。Cookie 使用 HttpOnly；默认 `SameSite=Strict`，配置 HTTPS 外部地址及 CORS 白名单时使用 `SameSite=None`，配置 HTTPS 外部地址时使用 Secure。网页会话最长 7 天，空闲期限 24 小时，数据库只保存哈希后的 Session token。浏览器写请求继续使用 CSRF token；`POST /api/auth/login` 拒绝携带 Authorization，返回 `400 invalid_token_request`。
 - 原生认证使用设备会话、15 分钟 access token 和一次性 refresh token。`POST /api/auth/token` 与 `/api/auth/token/refresh` 只接受无 Cookie、无 Authorization 的 JSON；其他请求同时携带 Bearer 与 Cookie 时返回 `400 ambiguous_credentials`。设备会话从登录起绝对有效 30 天，刷新不延长该期限。
+- 外部开放接入（`/api/v1/*` 与 `/mcp`）使用独立的第三类凭据域：个人访问令牌（`wb_pat_*`）与 OAuth 2.1 访问令牌（`wb_at_*`）。该类令牌不用于网页内部 `/api/*` 管理接口，反之网页 Cookie 与设备 JWT 也不用于 `/api/v1/*` 与 `/mcp`；令牌、Webhook 与 OAuth 授权管理接口仅允许浏览器会话（`BrowserOnly`）。
+- 外部访问令牌均以 SHA-256 哈希落盘，受账号启用状态、强制改密状态、本人凭据版本与当前认证模式（`auth_context`）共同约束；改密、禁用或切模式会令既有 PAT 与 OAuth 授权失效。OAuth 2.1 强制授权码 + PKCE `S256`、RFC 8707 `resource` 受众绑定与 RFC 9207 `iss` 校验，刷新令牌一次性轮换且重放即撤销整条授权，详见[开放 API 与 MCP](open-api.md)。
 - access token 使用 Ed25519/EdDSA 签名，JOSE header 为 `typ=at+jwt` 和持久化签名密钥的 `kid`；claims 校验 `iss=workbench`、`aud=workbench-api` 和 `sub` 对应的真实用户身份，并包含设备会话 `sid`、凭据版本 `ver`、`iat`、`exp` 和唯一 `jti`。服务端每次 Bearer 请求同时检查设备未撤销、绝对期限与当前凭据版本，不只依赖 JWT 签名。
 - refresh token 在数据库中以 SHA-256 哈希保存，每次刷新原子消费旧 token 并签发新 token。已消费 refresh token 被再次使用时，服务端撤销整个设备会话；并发刷新同一旧 token 时只允许一个成功。
 - 原生设备可用 Bearer 创建 60 秒一次性 browser grant，在同域 WebView 中消费后建立 HttpOnly Cookie Session，并固定跳转 `/investment/terminal`。grant ticket 是短时登录凭据，只在响应的 `urlPath` 中返回，数据库仅保存 SHA-256 哈希；ticket 单次消费，消费时重新检查父设备、凭据版本和强制改密状态。消费 GET 拒绝 Authorization，access/refresh token 不进入 URL。
@@ -40,7 +42,9 @@ AI 设置接受用户配置的 HTTP(S) 地址，允许内网自托管服务。UR
 
 AI 配置测试及业务文本生成使用简化错误；HTTP 请求日志记录路由模板和状态，不记录原始路径参数、查询参数、请求体或认证头；认证拒绝也会记录。后台任务与事件投递的服务日志只记录错误类型和执行标识，不直接复制上游错误正文。聊天错误、Job 错误和工具结果仍应按各自实现审查，不能将这些局部处理视为全局脱敏保证。
 
-AI Tool 只从已注册且启用的模块中选择，服务端校验 JSON schema、风险、幂等键和确认信息，并保存执行审计。文本生成接口不提供工具。当前没有通用高风险工具确认界面。
+AI Tool 只从已注册且启用的模块中选择，服务端校验 JSON schema、风险、幂等键和确认信息，并保存执行审计。敏感字段脱敏递归覆盖嵌套对象与数组；经 `/mcp` 调用的工具使用 `ExecuteMetadataOnly` 仅记录元数据与状态，不落盘原始输入参数与正文。文本生成接口不提供工具。当前没有通用高风险工具确认界面。
+
+Webhook 投递默认在拨号层拒绝非公网单播地址（拦截回环、链路本地、云元数据、CGNAT、NAT64/6to4 与私有网段），且不跟随重定向；配置 `-webhook-allow-private` / `WORKBENCH_WEBHOOK_ALLOW_PRIVATE=true` 仅额外允许 RFC 1918 / IPv6 ULA 私有地址，回环与云元数据地址始终阻断。每条投递附带基于密钥与时间戳、投递 ID、原始请求体计算的 HMAC-SHA256 签名。
 
 ## 当前隔离范围
 

@@ -20,7 +20,7 @@ function SchwabHealth({ schwab, now }: { schwab: OverviewAlerts["schwab"]; now: 
       <div className="ov-health-box">
         <div className="ov-health-head">
           <span><KeyRound size={13} />Schwab</span>
-          <Badge tone="danger">需重新授权</Badge>
+          <Badge tone="warning">需重新授权</Badge>
         </div>
         <a className="ov-link" href={SCHWAB_LOGIN_PATH}>去重新授权</a>
       </div>

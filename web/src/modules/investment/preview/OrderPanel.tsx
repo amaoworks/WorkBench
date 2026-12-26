@@ -263,7 +263,7 @@ function OrderForm({
         })
         : await broker.placeOrder(input, account.id);
       const description = original ? "已提交改单请求" : "已提交订单";
-      const message = { text: description + (result.orderId ? " · " + result.orderId : "，请刷新订单核对") };
+      const message = { text: description + (result.orderId ? " · " + result.orderId : "") };
       onResult(message);
       setReview(undefined);
       if (original) onClearEdit();

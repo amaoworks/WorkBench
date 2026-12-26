@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -81,14 +82,16 @@ func (s *Service) CreateTx(ctx context.Context, tx *sql.Tx, input contracts.NewN
 	if err != nil {
 		return contracts.Notification{}, fmt.Errorf("generate notification id: %w", err)
 	}
-	now := s.now().UTC()
+	now := s.now().UTC().Truncate(time.Millisecond)
+	input.Channels = slices.Clone(input.Channels)
+	slices.Sort(input.Channels)
 	var expiresAt sql.NullInt64
 	if input.ExpiresAt != nil {
 		expiresAt = sql.NullInt64{Int64: input.ExpiresAt.UTC().UnixMilli(), Valid: true}
 	}
 	queries := dbsqlc.New(tx)
 	rows, err := queries.InsertNotification(ctx, dbsqlc.InsertNotificationParams{
-		ID: id, RecipientID: input.RecipientID, SourceModule: string(input.SourceModule), External: boolInt64(input.External), Severity: string(input.Severity),
+		Channels: sql.NullString{String: strings.Join(input.Channels, " "), Valid: input.Channels != nil}, ID: id, RecipientID: input.RecipientID, SourceModule: string(input.SourceModule), External: boolInt64(input.External), Severity: string(input.Severity),
 		Title: input.Title, Content: input.Content, ActionLabel: input.ActionLabel,
 		ActionRoute: input.ActionRoute, IdempotencyKey: input.IdempotencyKey,
 		SourceEventID: string(input.SourceEventID), CreatedAt: now.UnixMilli(), ExpiresAt: expiresAt,
@@ -107,7 +110,7 @@ func (s *Service) CreateTx(ctx context.Context, tx *sql.Tx, input contracts.NewN
 		return contracts.Notification{}, fmt.Errorf("publish notification event: %w", err)
 	}
 	return contracts.Notification{
-		ID: id, RecipientID: input.RecipientID, SourceModule: input.SourceModule, External: input.External, Severity: input.Severity,
+		ID: id, RecipientID: input.RecipientID, SourceModule: input.SourceModule, External: input.External, Channels: input.Channels, Severity: input.Severity,
 		Title: input.Title, Content: input.Content, ActionLabel: input.ActionLabel,
 		ActionRoute: input.ActionRoute, IdempotencyKey: input.IdempotencyKey,
 		SourceEventID: input.SourceEventID, CreatedAt: now, ExpiresAt: input.ExpiresAt,
@@ -131,7 +134,7 @@ func validateNew(input contracts.NewNotification) error {
 	}
 	if input.ActionRoute != "" {
 		u, err := url.Parse(input.ActionRoute)
-		if err != nil || !strings.HasPrefix(input.ActionRoute, "/") || strings.HasPrefix(input.ActionRoute, "//") || u.IsAbs() || u.Host != "" {
+		if err != nil || !strings.HasPrefix(input.ActionRoute, "/") || strings.HasPrefix(input.ActionRoute, "//") || strings.Contains(input.ActionRoute, `\`) || strings.Contains(u.Path, `\`) || u.IsAbs() || u.Host != "" {
 			return errors.New("action route must be a site-relative path")
 		}
 	}
@@ -144,7 +147,7 @@ func getByIdempotencyKey(ctx context.Context, queries *dbsqlc.Queries, recipient
 		return contracts.Notification{}, err
 	}
 	return contracts.Notification{
-		ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), External: row.External != 0, Severity: contracts.NotificationSeverity(row.Severity),
+		ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), Channels: contracts.NotificationChannels(row.Channels), External: row.External != 0, Severity: contracts.NotificationSeverity(row.Severity),
 		Title: row.Title, Content: row.Content, ActionLabel: row.ActionLabel, ActionRoute: row.ActionRoute,
 		IdempotencyKey: row.IdempotencyKey, SourceEventID: contracts.EventID(row.SourceEventID),
 		CreatedAt: time.UnixMilli(row.CreatedAt).UTC(), ReadAt: nullableTime(row.ReadAt),
@@ -207,7 +210,7 @@ func (s *Service) List(ctx context.Context, query contracts.NotificationQuery) (
 	page := contracts.NotificationPage{Items: make([]contracts.Notification, 0, query.Limit)}
 	for _, row := range rows {
 		page.Items = append(page.Items, contracts.Notification{
-			ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), External: row.External != 0,
+			ID: row.ID, RecipientID: row.RecipientID, SourceModule: contracts.ModuleID(row.SourceModule), Channels: contracts.NotificationChannels(row.Channels), External: row.External != 0,
 			Severity: contracts.NotificationSeverity(row.Severity), Title: row.Title, Content: row.Content,
 			ActionLabel: row.ActionLabel, ActionRoute: row.ActionRoute, IdempotencyKey: row.IdempotencyKey,
 			SourceEventID: contracts.EventID(row.SourceEventID), CreatedAt: time.UnixMilli(row.CreatedAt).UTC(),
@@ -252,10 +255,26 @@ func (s *Service) updateMany(ctx context.Context, ids []string, column, topic st
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE notifications SET "+column+" = ? WHERE recipient_id = ? AND id IN ("+placeholders+")", args...); err != nil {
-		return fmt.Errorf("update notifications: %w", err)
+	rows, err := tx.QueryContext(ctx, "UPDATE notifications SET "+column+" = ? WHERE recipient_id = ? AND "+column+" IS NULL AND id IN ("+placeholders+") RETURNING id", args...)
+	if err != nil {
+		return err
 	}
-	payload, _ := json.Marshal(map[string][]string{"notificationIds": ids})
+	defer rows.Close()
+	var changed []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		changed = append(changed, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	payload, _ := json.Marshal(map[string][]string{"notificationIds": changed})
 	if _, err := s.events.PublishTx(ctx, tx, contracts.NewEvent{
 		UserID: userID, Topic: topic, SchemaVersion: 1, SourceModule: "core", Payload: payload,
 	}); err != nil {

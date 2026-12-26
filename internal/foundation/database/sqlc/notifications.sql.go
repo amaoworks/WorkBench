@@ -72,7 +72,7 @@ SELECT id, recipient_id, source_module, external, severity, title, content,
        COALESCE(action_label, '') AS action_label,
        COALESCE(action_route, '') AS action_route,
        idempotency_key, COALESCE(source_event_id, '') AS source_event_id,
-       created_at, read_at, archived_at, expires_at
+       created_at, read_at, archived_at, expires_at, channels
 FROM notifications WHERE id = ?1 AND recipient_id = ?2
 `
 
@@ -82,21 +82,22 @@ type GetNotificationByIDParams struct {
 }
 
 type GetNotificationByIDRow struct {
-	ID             string        `json:"id"`
-	RecipientID    string        `json:"recipient_id"`
-	SourceModule   string        `json:"source_module"`
-	External       int64         `json:"external"`
-	Severity       string        `json:"severity"`
-	Title          string        `json:"title"`
-	Content        string        `json:"content"`
-	ActionLabel    string        `json:"action_label"`
-	ActionRoute    string        `json:"action_route"`
-	IdempotencyKey string        `json:"idempotency_key"`
-	SourceEventID  string        `json:"source_event_id"`
-	CreatedAt      int64         `json:"created_at"`
-	ReadAt         sql.NullInt64 `json:"read_at"`
-	ArchivedAt     sql.NullInt64 `json:"archived_at"`
-	ExpiresAt      sql.NullInt64 `json:"expires_at"`
+	ID             string         `json:"id"`
+	RecipientID    string         `json:"recipient_id"`
+	SourceModule   string         `json:"source_module"`
+	External       int64          `json:"external"`
+	Severity       string         `json:"severity"`
+	Title          string         `json:"title"`
+	Content        string         `json:"content"`
+	ActionLabel    string         `json:"action_label"`
+	ActionRoute    string         `json:"action_route"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	SourceEventID  string         `json:"source_event_id"`
+	CreatedAt      int64          `json:"created_at"`
+	ReadAt         sql.NullInt64  `json:"read_at"`
+	ArchivedAt     sql.NullInt64  `json:"archived_at"`
+	ExpiresAt      sql.NullInt64  `json:"expires_at"`
+	Channels       sql.NullString `json:"channels"`
 }
 
 func (q *Queries) GetNotificationByID(ctx context.Context, arg GetNotificationByIDParams) (GetNotificationByIDRow, error) {
@@ -118,6 +119,7 @@ func (q *Queries) GetNotificationByID(ctx context.Context, arg GetNotificationBy
 		&i.ReadAt,
 		&i.ArchivedAt,
 		&i.ExpiresAt,
+		&i.Channels,
 	)
 	return i, err
 }
@@ -127,7 +129,7 @@ SELECT id, recipient_id, source_module, external, severity, title, content,
        COALESCE(action_label, '') AS action_label,
        COALESCE(action_route, '') AS action_route,
        idempotency_key, COALESCE(source_event_id, '') AS source_event_id,
-       created_at, read_at, archived_at, expires_at
+       created_at, read_at, archived_at, expires_at, channels
 FROM notifications WHERE idempotency_key = ?1 AND recipient_id = ?2
 `
 
@@ -137,21 +139,22 @@ type GetNotificationByIdempotencyKeyParams struct {
 }
 
 type GetNotificationByIdempotencyKeyRow struct {
-	ID             string        `json:"id"`
-	RecipientID    string        `json:"recipient_id"`
-	SourceModule   string        `json:"source_module"`
-	External       int64         `json:"external"`
-	Severity       string        `json:"severity"`
-	Title          string        `json:"title"`
-	Content        string        `json:"content"`
-	ActionLabel    string        `json:"action_label"`
-	ActionRoute    string        `json:"action_route"`
-	IdempotencyKey string        `json:"idempotency_key"`
-	SourceEventID  string        `json:"source_event_id"`
-	CreatedAt      int64         `json:"created_at"`
-	ReadAt         sql.NullInt64 `json:"read_at"`
-	ArchivedAt     sql.NullInt64 `json:"archived_at"`
-	ExpiresAt      sql.NullInt64 `json:"expires_at"`
+	ID             string         `json:"id"`
+	RecipientID    string         `json:"recipient_id"`
+	SourceModule   string         `json:"source_module"`
+	External       int64          `json:"external"`
+	Severity       string         `json:"severity"`
+	Title          string         `json:"title"`
+	Content        string         `json:"content"`
+	ActionLabel    string         `json:"action_label"`
+	ActionRoute    string         `json:"action_route"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	SourceEventID  string         `json:"source_event_id"`
+	CreatedAt      int64          `json:"created_at"`
+	ReadAt         sql.NullInt64  `json:"read_at"`
+	ArchivedAt     sql.NullInt64  `json:"archived_at"`
+	ExpiresAt      sql.NullInt64  `json:"expires_at"`
+	Channels       sql.NullString `json:"channels"`
 }
 
 func (q *Queries) GetNotificationByIdempotencyKey(ctx context.Context, arg GetNotificationByIdempotencyKeyParams) (GetNotificationByIdempotencyKeyRow, error) {
@@ -173,6 +176,7 @@ func (q *Queries) GetNotificationByIdempotencyKey(ctx context.Context, arg GetNo
 		&i.ReadAt,
 		&i.ArchivedAt,
 		&i.ExpiresAt,
+		&i.Channels,
 	)
 	return i, err
 }
@@ -199,30 +203,31 @@ func (q *Queries) GetTelegramRecipient(ctx context.Context, userID string) (Tele
 const insertNotification = `-- name: InsertNotification :execrows
 INSERT INTO notifications(
     id, recipient_id, source_module, external, severity, title, content, action_label,
-    action_route, idempotency_key, source_event_id, created_at, expires_at
+    action_route, idempotency_key, source_event_id, created_at, expires_at, channels
 ) VALUES (
     ?1, ?2, ?3, ?4, ?5,
     ?6, ?7, NULLIF(?8, ''), NULLIF(?9, ''),
     ?10, NULLIF(?11, ''),
-    ?12, ?13
+    ?12, ?13, ?14
 )
 ON CONFLICT(recipient_id, idempotency_key) DO NOTHING
 `
 
 type InsertNotificationParams struct {
-	ID             string        `json:"id"`
-	RecipientID    string        `json:"recipient_id"`
-	SourceModule   string        `json:"source_module"`
-	External       int64         `json:"external"`
-	Severity       string        `json:"severity"`
-	Title          string        `json:"title"`
-	Content        string        `json:"content"`
-	ActionLabel    interface{}   `json:"action_label"`
-	ActionRoute    interface{}   `json:"action_route"`
-	IdempotencyKey string        `json:"idempotency_key"`
-	SourceEventID  interface{}   `json:"source_event_id"`
-	CreatedAt      int64         `json:"created_at"`
-	ExpiresAt      sql.NullInt64 `json:"expires_at"`
+	ID             string         `json:"id"`
+	RecipientID    string         `json:"recipient_id"`
+	SourceModule   string         `json:"source_module"`
+	External       int64          `json:"external"`
+	Severity       string         `json:"severity"`
+	Title          string         `json:"title"`
+	Content        string         `json:"content"`
+	ActionLabel    interface{}    `json:"action_label"`
+	ActionRoute    interface{}    `json:"action_route"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	SourceEventID  interface{}    `json:"source_event_id"`
+	CreatedAt      int64          `json:"created_at"`
+	ExpiresAt      sql.NullInt64  `json:"expires_at"`
+	Channels       sql.NullString `json:"channels"`
 }
 
 func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotificationParams) (int64, error) {
@@ -240,6 +245,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.SourceEventID,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.Channels,
 	)
 	if err != nil {
 		return 0, err
@@ -252,7 +258,7 @@ SELECT id, recipient_id, source_module, external, severity, title, content,
        COALESCE(action_label, '') AS action_label,
        COALESCE(action_route, '') AS action_route,
        idempotency_key, COALESCE(source_event_id, '') AS source_event_id,
-       created_at, read_at, archived_at, expires_at
+       created_at, read_at, archived_at, expires_at, channels
 FROM notifications
 WHERE recipient_id = ?1 AND archived_at IS NULL
   AND (created_at < ?2
@@ -274,21 +280,22 @@ type ListNotificationsParams struct {
 }
 
 type ListNotificationsRow struct {
-	ID             string        `json:"id"`
-	RecipientID    string        `json:"recipient_id"`
-	SourceModule   string        `json:"source_module"`
-	External       int64         `json:"external"`
-	Severity       string        `json:"severity"`
-	Title          string        `json:"title"`
-	Content        string        `json:"content"`
-	ActionLabel    string        `json:"action_label"`
-	ActionRoute    string        `json:"action_route"`
-	IdempotencyKey string        `json:"idempotency_key"`
-	SourceEventID  string        `json:"source_event_id"`
-	CreatedAt      int64         `json:"created_at"`
-	ReadAt         sql.NullInt64 `json:"read_at"`
-	ArchivedAt     sql.NullInt64 `json:"archived_at"`
-	ExpiresAt      sql.NullInt64 `json:"expires_at"`
+	ID             string         `json:"id"`
+	RecipientID    string         `json:"recipient_id"`
+	SourceModule   string         `json:"source_module"`
+	External       int64          `json:"external"`
+	Severity       string         `json:"severity"`
+	Title          string         `json:"title"`
+	Content        string         `json:"content"`
+	ActionLabel    string         `json:"action_label"`
+	ActionRoute    string         `json:"action_route"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	SourceEventID  string         `json:"source_event_id"`
+	CreatedAt      int64          `json:"created_at"`
+	ReadAt         sql.NullInt64  `json:"read_at"`
+	ArchivedAt     sql.NullInt64  `json:"archived_at"`
+	ExpiresAt      sql.NullInt64  `json:"expires_at"`
+	Channels       sql.NullString `json:"channels"`
 }
 
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
@@ -324,6 +331,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.ReadAt,
 			&i.ArchivedAt,
 			&i.ExpiresAt,
+			&i.Channels,
 		); err != nil {
 			return nil, err
 		}

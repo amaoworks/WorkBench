@@ -92,6 +92,11 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 	}
 	flags.StringVar(&mode, "auth", envDefault("WORKBENCH_AUTH", string(config.AuthMode)), "authentication mode: local, password or oidc")
 	flags.StringVar(&opt.config.PublicURL, "public-url", getenv("WORKBENCH_PUBLIC_URL"), "browser-facing HTTPS origin served by a reverse proxy")
+	webhookPrivate, err := strconv.ParseBool(envDefault("WORKBENCH_WEBHOOK_ALLOW_PRIVATE", "false"))
+	if err != nil {
+		return options{}, errors.New("WORKBENCH_WEBHOOK_ALLOW_PRIVATE must be true or false")
+	}
+	flags.BoolVar(&opt.config.WebhookAllowPrivate, "webhook-allow-private", webhookPrivate, "allow webhooks to private network addresses")
 	allowInsecureHTTP, err := strconv.ParseBool(envDefault("WORKBENCH_ALLOW_INSECURE_HTTP", "false"))
 	if err != nil {
 		return options{}, errors.New("WORKBENCH_ALLOW_INSECURE_HTTP must be true or false")

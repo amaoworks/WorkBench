@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { Blocks, Check, Fingerprint, KeyRound, LoaderCircle, Monitor, Moon, Paintbrush, Radio, Sun } from "lucide-react";
+import { Blocks, Check, Fingerprint, KeyRound, LoaderCircle, Monitor, Moon, Paintbrush, Radio, Sun, Webhook } from "lucide-react";
 import { toast } from "sonner";
 import { apiValidated } from "../../shared/api";
 import { reauthenticateSchema } from "../../shared/schema";
@@ -10,6 +10,9 @@ import { useAppearance, useSettings, type Settings } from "./queries";
 import { ModulesPanel } from "./ModulesPanel";
 import { TelegramRecipientPanel } from "./TelegramRecipientPanel";
 import { DeviceSessionsPanel } from "./DeviceSessionsPanel";
+import { TokensPanel } from "./TokensPanel";
+import { WebhooksPanel } from "./WebhooksPanel";
+import { OAuthGrantsPanel } from "./OAuthGrantsPanel";
 import { SettingsLayout, SettingsRow, SettingsSection } from "./SettingsLayout";
 import { useAuth, useIsAdmin } from "../../shared/auth";
 import { Badge } from "../../components/ui/Badge";
@@ -23,6 +26,7 @@ const sections = [
   { id: "appearance", title: "外观", icon: Paintbrush },
   { id: "modules", title: "业务", icon: Blocks },
   { id: "notifications", title: "通知推送", icon: Radio },
+  { id: "integrations", title: "开放接入", icon: Webhook },
   { id: "security", title: "账户安全", icon: Fingerprint },
 ] as const;
 
@@ -52,6 +56,11 @@ function PersonalSettings() {
       <SettingsSection id="appearance" title="外观"><AppearanceForm value={settings.data} /></SettingsSection>
       <SettingsSection id="modules" title="业务"><ModulesPanel /></SettingsSection>
       <SettingsSection id="notifications" title="通知推送"><TelegramRecipientPanel /></SettingsSection>
+      <SettingsSection id="integrations" title="开放接入">
+        <TokensPanel />
+        <WebhooksPanel />
+        <OAuthGrantsPanel />
+      </SettingsSection>
       <SettingsSection id="security" title="账户安全">
         {auth.mode !== "oidc" && <PasswordForm mode={auth.mode} />}
         {auth.mode !== "local" && <DeviceSessionsPanel />}
@@ -69,7 +78,7 @@ function PasswordForm({ mode }: { mode: string }) {
   const change = useMutation({
     mutationFn: () => apiValidated("/api/settings/password", reauthenticateSchema, { method: "PUT", body: JSON.stringify({ currentPassword, newPassword }) }),
     onSuccess: () => {
-      rememberPasswordNotice("密码已更新，请使用新密码登录。");
+      rememberPasswordNotice("密码已更新");
       window.location.assign("/");
     },
     onError: (err) => toast.error(err.message),

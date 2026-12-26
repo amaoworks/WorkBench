@@ -1,5 +1,4 @@
 import type { Widget } from "../../shared/schema";
-import { ButtonLink } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
 import { Skeleton } from "../../components/ui/States";
 import { useDashboardSignals, useOverviewSummary } from "../../shared/dashboard";
@@ -86,9 +85,6 @@ export default function NewsBriefWidget({ widget }: { widget: Widget }) {
               ) : (
                 <p className="ov-digest-text">{digest.content}</p>
               )}
-              <ButtonLink size="sm" variant="ghost" to="/news?tab=digests" className="mt-1">
-                查看完整简报
-              </ButtonLink>
             </>
           ) : (
             left && (

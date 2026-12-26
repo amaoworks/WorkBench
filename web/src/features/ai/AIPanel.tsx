@@ -18,7 +18,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 type Message = ConversationMessage & { active?: boolean };
 type ChatInput = { message: string; context?: AIPageContext; model?: string };
 
-const suggestions = ["帮我创建明天上午 10 点开周会的待办", "今天下午 5 点前提醒我提交报销", "你能帮我做哪些事？"];
+const suggestions = ["帮我创建明天上午 10 点开周会的待办", "今天下午 5 点前提醒我提交报销"];
 
 export function AIPanel({ open, onClose, context }: { open: boolean; onClose: () => void; context?: AIPageContext }) {
   const user = useCurrentUser();
@@ -252,7 +252,7 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
             {selectedModelRemoved && (
               <Notice tone="warning" title="所选模型已移除" action={
                 <Button variant="secondary" size="sm" onClick={() => setSelectedModel("")} disabled={chat.isPending}>使用默认模型</Button>
-              }>选择其他模型后继续。</Notice>
+              } />
             )}
             {status.isError && (
               <Notice tone="danger" title="AI 状态加载失败">
@@ -308,7 +308,6 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
             )}
             {historyReady && visibleMessages.length === 0 && (
               <div className="ai-suggestions">
-                <p>试试这样问</p>
                 {suggestions.map((text) => (
                   <button key={text} type="button" className="focus-ring" onClick={() => setInput(text)}>
                     {text}

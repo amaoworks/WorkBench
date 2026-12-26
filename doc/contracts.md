@@ -22,6 +22,7 @@ Manifest 声明 ID、显示名称、业务版本、契约版本、图标和导�
 - [ModuleRouteProvider](../internal/contracts/lifecycle.go)：额外声明公共回调或受保护静态入口。公共回调必须显式标注，不会因为普通业务注册而匿名开放。
 - [ModuleSessionPolicyProvider](../internal/contracts/lifecycle.go)：声明模块资源的会话策略。`ReadOnly` 只加载会话，不续期；`WrapResponse` 在该策略下调整响应头。请求仍经过鉴权和模块门控。Investment 用它声明内容哈希图表资源的缓存响应。
 - [ModuleStartup](../internal/contracts/lifecycle.go)：`OnStarted(ctx)` 在 HTTP 服务启动后调用，回调应及时返回，后台工作使用随 `App.Run` 结束的 context。Investment 用它预热图表资源。
+- [ModuleOpenAPIProvider](../internal/contracts/openapi.go)：声明模块向 `/api/v1/<module>/*` 暴露的版本化开放接口（`OpenRoute` 包含方法、相对路径、作用域与 Handler）。App 在启动时校验路由唯一性、作用域合法性并挂接模块启停门控。
 
 外部协议类型在 [external.go](../internal/contracts/external.go)，`protocolVersion` 当前为 1，与内置 `contractVersion` 分开。远端管理路径为 `/_workbench/manifest|status|state|config`。
 
@@ -30,16 +31,16 @@ Manifest 声明 ID、显示名称、业务版本、契约版本、图标和导�
 | 契约 | 当前语义 |
 |---|---|
 | [EventPublisher](../internal/contracts/event.go) | `Publish` 独立发布，`PublishTx` 加入调用方事务；事件含 userId、topic、schemaVersion、sourceModule、aggregateId、payload |
-| `EventConsumer` | ID、模块、主题集合、超时、最大尝试次数、Handler；消费者按至少一次交付设计 |
+| `EventConsumer` | ID、模块、主题集合、`SkipBackfill`、超时、最大尝试次数、Handler；消费者按至少一次交付设计 |
 | [JobDefinition](../internal/contracts/job.go) | cron/interval/once、明确时区、超时、重试；OverlapPolicy 当前支持 skip，MisfirePolicy 支持 skip/run_once |
 | [NotificationService](../internal/contracts/notification.go) | 创建、事务内创建、分页、标已读、全部已读、归档、未读数 |
 | `NotificationChannel` | 外部投递接口，已装配 Telegram；投递业务显式选择外发的通知 |
 
 `UserDirectory.IsUserActiveTx` 使用调用方事务校验用户状态；`PublishTx` 与 `CreateTx` 复用该事务连接，不另从连接池取连接。
 
-通知内容为纯文本，`actionRoute` 为站内路径，`actionLabel` 为跳转文案，幂等键由业务提供并在收件人范围内唯一。通知使用 `RecipientID`，个人调用的收件人必须与可信身份一致。列表、状态操作、SSE 和外部推送均按收件人隔离。`External` 默认关闭，业务显式设置后进入外部投递；该标志持久化且不在用户通知 API 中暴露。`ExpiresAt` 控制投递截止期，未指定时 Telegram 与移动推送使用 15 分钟。APNs/FCM payload 携带 `notificationId` 与 `actionRoute`，原生客户端只把已知站内路径映射为页面，未知路径回到通知列表。SSE 发布 `core.notification.created`、`core.notification.updated` 和 `core.notification.archived`，客户端收到后刷新查询。连接有心跳，不实现基于 Last-Event-ID 的历史补发。
+通知内容为纯文本，`actionRoute` 为站内路径（禁止反斜杠），`actionLabel` 为跳转文案，幂等键由业务提供并在收件人范围内唯一。通知使用 `RecipientID`，个人调用的收件人必须与可信身份一致。列表、状态操作、SSE 和外部推送均按收件人隔离。`External` 默认关闭，业务或 `POST /api/v1/notifications` 显式设置后进入外部投递；`Channels` 可限定目标外部通道（`telegram`、`mobile_push`），为空数组时仅写入站内通知，省略时投递至全部已启用通道。`ExpiresAt` 控制投递截止期，未指定时 Telegram 与移动推送使用 15 分钟。APNs/FCM payload 携带 `notificationId` 与 `actionRoute`，原生客户端只把已知站内路径映射为页面，未知路径回到通知列表。SSE 发布 `core.notification.created`、`core.notification.updated` 和 `core.notification.archived`，客户端收到后刷新查询。连接有心跳，不实现基于 Last-Event-ID 的历史补发。
 
-Telegram 使用独立 dispatcher 和已有 `event_deliveries` 持久化投递。移动推送以 `core.notification.created` 事件消费者接入独立 dispatcher，并复用相同的投递重试记录。消费者可通过 `RetryAfterError` 请求更晚的重试时间，通过 `PermanentDeliveryError` 直接终止为 `dead`；详情及设置接口见 [外部通知](notifications.md)。
+Telegram、移动推送与 Webhook 各自使用独立 dispatcher 和已有 `event_deliveries` 持久化投递。消费者可通过 `RetryAfterError` 请求更晚的重试时间，通过 `PermanentDeliveryError` 直接终止为 `dead`；详情及设置接口见 [外部通知](notifications.md) 与 [开放 API 与 MCP](open-api.md)。
 
 ## AI 和对话
 
@@ -128,6 +129,15 @@ JSON 错误使用 `code`、`message`，并可含 `details`、`requestId`，定�
 | POST | `/api/settings/telegram/recipient/test` | 向本人目标发送测试消息 |
 | GET / PUT | `/api/settings/telegram/recipients/{userID}` | 管理员读取 / 分配指定用户的接收目标 |
 | PUT | `/api/settings/password` | 验证当前密码并修改 |
+| GET / POST / DELETE | `/api/settings/tokens`、`/api/settings/tokens/{id}` | 本人访问令牌（PAT）管理（仅浏览器会话） |
+| GET | `/api/settings/tokens/access-log` | 分页查询本人外部访问审计（仅浏览器会话） |
+| GET / POST / PUT / DELETE | `/api/settings/webhooks`、`/api/settings/webhooks/{id}` | 本人 Webhook 订阅管理（仅浏览器会话） |
+| POST | `/api/settings/webhooks/{id}/{rotate-secret,test}` | 轮换 Webhook 签名密钥 / 发送测试事件（仅浏览器会话） |
+| GET / POST | `/api/oauth/authorize` | OAuth 2.1 授权预览与用户同意/拒绝（仅浏览器会话） |
+| GET / DELETE | `/api/oauth/grants`、`/api/oauth/grants/{id}`、`/api/oauth/clients/{id}` | 查看与撤销本人 OAuth 授权（仅浏览器会话） |
+| GET / DELETE | `/api/admin/oauth/clients`、`/api/admin/oauth/clients/{id}` | 管理员查看与全局停用 OAuth 客户端（仅浏览器会话） |
+| GET / POST | `/.well-known/oauth-*`、`/oauth/{register,token,revoke}` | OAuth 2.1 发现元数据、DCR、换票与撤销，详见[开放 API 与 MCP](open-api.md) |
+| * | `/api/v1/*`、`/mcp` | 外部 Bearer 鉴权的版本化 REST API 与 Streamable HTTP MCP，详见[开放 API 与 MCP](open-api.md) |
 | POST | `/api/modules/investment/schwab/oauth/start` | 创建移动 Schwab 授权 |
 | GET | `/api/modules/investment/schwab/oauth/status/{id}` | 查询移动 Schwab 授权结果 |
 | POST | `/api/system/backup` | SQLite 创建服务端备份并返回文件名；PostgreSQL 返回 HTTP 501，由数据库服务执行备份 |

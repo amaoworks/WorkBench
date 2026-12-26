@@ -43,6 +43,9 @@ type Config struct {
 }
 
 type Service struct {
+	logger         *slog.Logger
+	publicURL      string
+	registrations  registrationLimit
 	db             *sql.DB
 	queries        *dbsqlc.Queries
 	mode           Mode
@@ -117,8 +120,10 @@ func New(ctx context.Context, db *sql.DB, cfg Config) (*Service, error) {
 	}
 
 	service := &Service{
-		db:      db,
-		queries: dbsqlc.New(db), mode: cfg.Mode, sessions: sessions, sessionStore: store,
+		logger:    logger,
+		publicURL: strings.TrimSuffix(cfg.PublicURL, "/"),
+		db:        db,
+		queries:   dbsqlc.New(db), mode: cfg.Mode, sessions: sessions, sessionStore: store,
 		allowedHosts: make(map[string]struct{}), publicHTTPS: cfg.PublicHTTPS,
 		allowedOrigins: origins, cookieSameSite: sessions.Cookie.SameSite,
 		passwordLimit: newPasswordLimit(),
@@ -226,7 +231,7 @@ func (s *Service) Authenticate(ctx context.Context, password string) (bool, erro
 func (s *Service) LoadAndSave(next http.Handler) http.Handler {
 	save := s.sessions.LoadAndSave(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if DeviceSessionID(r) != "" || nativeTokenEndpoint(r) {
+		if classify(r) != browserRoute || DeviceSessionID(r) != "" || nativeTokenEndpoint(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -239,7 +244,7 @@ func (s *Service) LoadAndSave(next http.Handler) http.Handler {
 // cookies cannot defeat immutable browser caching.
 func (s *Service) Load(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if DeviceSessionID(r) != "" {
+		if classify(r) != browserRoute || DeviceSessionID(r) != "" {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -348,7 +353,7 @@ func (s *Service) startBrowserSession(r *http.Request, user dbsqlc.AuthUser) err
 func (s *Service) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if DeviceSessionID(r) != "" {
-		s.RevokeTokenHandler(w, r)
+		s.Require(http.HandlerFunc(s.RevokeTokenHandler)).ServeHTTP(w, r)
 		return
 	}
 	if cookie, err := r.Cookie(s.sessions.Cookie.Name); err == nil {

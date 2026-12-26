@@ -117,7 +117,7 @@ func TestToolRuntimeRejectsNonStrictSchemaAndUnknownRisk(t *testing.T) {
 }
 
 func TestToolAuditRedactsNestedSecrets(t *testing.T) {
-	redacted := redact(json.RawMessage(`{"password":"visible","nested":{"apiToken":"also-visible"},"title":"safe"}`))
+	redacted := redact(json.RawMessage(`{"password":"visible","nested":[[{"apiToken":"also-visible"}]],"title":"safe"}`))
 	if strings.Contains(redacted, "visible") || strings.Contains(redacted, "also-visible") {
 		t.Fatalf("redacted audit still contains a secret: %s", redacted)
 	}

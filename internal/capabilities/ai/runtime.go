@@ -153,6 +153,14 @@ func (r *ToolRuntime) AvailableTools() []contracts.AITool {
 }
 
 func (r *ToolRuntime) Execute(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	return r.execute(ctx, call, false)
+}
+
+func (r *ToolRuntime) ExecuteMetadataOnly(ctx context.Context, call contracts.ToolCall) (contracts.ToolResult, error) {
+	return r.execute(ctx, call, true)
+}
+
+func (r *ToolRuntime) execute(ctx context.Context, call contracts.ToolCall, metadataOnly bool) (contracts.ToolResult, error) {
 	userID, err := contracts.RequireUserID(ctx)
 	if err != nil {
 		return contracts.ToolResult{}, err
@@ -199,7 +207,10 @@ func (r *ToolRuntime) Execute(ctx context.Context, call contracts.ToolCall) (con
 	if err != nil {
 		return contracts.ToolResult{}, err
 	}
-	redacted := redact(call.Arguments)
+	redacted := "{}"
+	if !metadataOnly {
+		redacted = redact(call.Arguments)
+	}
 	rows, err := r.queries.InsertAIToolCall(ctx, dbsqlc.InsertAIToolCallParams{
 		ID: auditID, UserID: userID, ConversationID: call.ConversationID, MessageID: call.MessageID,
 		ToolName: call.Name, Module: string(tool.definition.Module), Risk: string(tool.definition.Risk),
@@ -232,6 +243,10 @@ func (r *ToolRuntime) Execute(ctx context.Context, call contracts.ToolCall) (con
 			resultJSON = sql.NullString{String: string(toolResult.Content), Valid: true}
 		}
 	}
+	if metadataOnly {
+		resultJSON = sql.NullString{}
+		errorMessage = ""
+	}
 	auditErr := r.queries.FinishAIToolCall(context.WithoutCancel(ctx), dbsqlc.FinishAIToolCallParams{
 		Status: status, ResultJson: resultJSON, Error: errorMessage,
 		CompletedAt: sql.NullInt64{Int64: r.now().UTC().UnixMilli(), Valid: true}, ID: auditID, UserID: userID,
@@ -255,6 +270,12 @@ func (r *ToolRuntime) existingResult(ctx context.Context, name, key string) (con
 	}
 	if row.Status == "succeeded" && row.ResultJson.Valid {
 		return contracts.ToolResult{Content: json.RawMessage(row.ResultJson.String)}, nil
+	}
+	if row.Status == "succeeded" {
+		return contracts.ToolResult{Content: json.RawMessage(`{"deduplicated":true}`)}, nil
+	}
+	if row.Status == "failed" && !row.Error.Valid {
+		return contracts.ToolResult{}, errors.New("previous tool call failed")
 	}
 	if row.Error.Valid {
 		return contracts.ToolResult{}, fmt.Errorf("previous tool call failed: %s", row.Error.String)
@@ -280,6 +301,12 @@ func redact(raw json.RawMessage) string {
 }
 
 func redactValue(value any) {
+	if items, ok := value.([]any); ok {
+		for _, item := range items {
+			redactValue(item)
+		}
+		return
+	}
 	object, ok := value.(map[string]any)
 	if !ok {
 		return

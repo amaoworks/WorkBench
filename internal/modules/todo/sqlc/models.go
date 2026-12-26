@@ -45,6 +45,19 @@ type AiToolCall struct {
 	UserID         string         `json:"user_id"`
 }
 
+type ApiAccessLog struct {
+	ID            string         `json:"id"`
+	UserID        sql.NullString `json:"user_id"`
+	Method        string         `json:"method"`
+	RoutePattern  string         `json:"route_pattern"`
+	Scope         string         `json:"scope"`
+	PrincipalKind string         `json:"principal_kind"`
+	TokenID       string         `json:"token_id"`
+	ClientID      string         `json:"client_id"`
+	Status        int64          `json:"status"`
+	CreatedAt     int64          `json:"created_at"`
+}
+
 type AuthBrowserGrant struct {
 	TokenHash string        `json:"token_hash"`
 	SessionID string        `json:"session_id"`
@@ -78,6 +91,20 @@ type AuthOidcIdentity struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
 	UserID  string `json:"user_id"`
+}
+
+type AuthPat struct {
+	ID                string        `json:"id"`
+	UserID            string        `json:"user_id"`
+	Name              string        `json:"name"`
+	TokenHash         string        `json:"token_hash"`
+	Scope             string        `json:"scope"`
+	AuthContext       string        `json:"auth_context"`
+	CredentialVersion int64         `json:"credential_version"`
+	CreatedAt         int64         `json:"created_at"`
+	ExpiresAt         sql.NullInt64 `json:"expires_at"`
+	RevokedAt         sql.NullInt64 `json:"revoked_at"`
+	LastUsedAt        sql.NullInt64 `json:"last_used_at"`
 }
 
 type AuthRefreshToken struct {
@@ -196,6 +223,51 @@ type Notification struct {
 	ReadAt         sql.NullInt64  `json:"read_at"`
 	ArchivedAt     sql.NullInt64  `json:"archived_at"`
 	ExpiresAt      sql.NullInt64  `json:"expires_at"`
+	Channels       sql.NullString `json:"channels"`
+}
+
+type OauthClient struct {
+	ID           string         `json:"id"`
+	Name         string         `json:"name"`
+	Scope        string         `json:"scope"`
+	AuthMethod   string         `json:"auth_method"`
+	AllowRefresh int64          `json:"allow_refresh"`
+	SecretHash   sql.NullString `json:"secret_hash"`
+	CreatedAt    int64          `json:"created_at"`
+	RevokedAt    sql.NullInt64  `json:"revoked_at"`
+}
+
+type OauthGrant struct {
+	ID                string         `json:"id"`
+	UserID            string         `json:"user_id"`
+	ClientID          string         `json:"client_id"`
+	RedirectUri       string         `json:"redirect_uri"`
+	Resource          string         `json:"resource"`
+	Scope             string         `json:"scope"`
+	AuthContext       string         `json:"auth_context"`
+	CredentialVersion int64          `json:"credential_version"`
+	CodeHash          string         `json:"code_hash"`
+	Challenge         string         `json:"challenge"`
+	CodeExpiresAt     int64          `json:"code_expires_at"`
+	CodeUsedAt        sql.NullInt64  `json:"code_used_at"`
+	AccessHash        sql.NullString `json:"access_hash"`
+	AccessExpiresAt   sql.NullInt64  `json:"access_expires_at"`
+	CreatedAt         int64          `json:"created_at"`
+	ExpiresAt         int64          `json:"expires_at"`
+	RevokedAt         sql.NullInt64  `json:"revoked_at"`
+	LastUsedAt        sql.NullInt64  `json:"last_used_at"`
+}
+
+type OauthRedirect struct {
+	ClientID string `json:"client_id"`
+	Uri      string `json:"uri"`
+}
+
+type OauthRefreshToken struct {
+	TokenHash string        `json:"token_hash"`
+	GrantID   string        `json:"grant_id"`
+	CreatedAt int64         `json:"created_at"`
+	UsedAt    sql.NullInt64 `json:"used_at"`
 }
 
 type ScheduledJob struct {
@@ -307,6 +379,32 @@ type UserSetting struct {
 	UserID  string `json:"user_id"`
 	Section string `json:"section"`
 	Value   string `json:"value"`
+}
+
+type Webhook struct {
+	ID              string         `json:"id"`
+	UserID          string         `json:"user_id"`
+	Name            string         `json:"name"`
+	Url             string         `json:"url"`
+	Secret          string         `json:"secret"`
+	Enabled         int64          `json:"enabled"`
+	CreatedAt       int64          `json:"created_at"`
+	ActivatedAt     int64          `json:"activated_at"`
+	LastStatus      sql.NullInt64  `json:"last_status"`
+	LastError       sql.NullString `json:"last_error"`
+	LastDeliveredAt sql.NullInt64  `json:"last_delivered_at"`
+}
+
+type WebhookResult struct {
+	WebhookID string `json:"webhook_id"`
+	EventID   string `json:"event_id"`
+	Outcome   string `json:"outcome"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type WebhookTopic struct {
+	WebhookID string `json:"webhook_id"`
+	Topic     string `json:"topic"`
 }
 
 type WorkspaceSetting struct {

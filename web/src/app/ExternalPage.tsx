@@ -52,8 +52,8 @@ export function ExternalPage() {
 }
 
 function statusCopy(health?: string, lastError?: string) {
-  if (health === "incompatible") return lastError || "业务协议不兼容，入口已关闭。";
-  if (health === "offline") return lastError || "服务不可达。业务入口已关闭，设置仍可修改连接。";
+  if (health === "incompatible") return lastError || "协议不兼容。";
+  if (health === "offline") return lastError || "服务不可达。";
   return lastError || "正在确认服务状态…";
 }
 

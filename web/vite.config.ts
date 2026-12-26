@@ -124,6 +124,11 @@ export default defineConfig({
 			// Go validates Origin against Host. Vite's string shorthand rewrites Host.
 			"/api": { target: backendOrigin.origin, changeOrigin: false, ws: true },
 			"/health": { target: backendOrigin.origin, changeOrigin: false },
+			"/.well-known": { target: backendOrigin.origin, changeOrigin: false },
+			"/mcp": { target: backendOrigin.origin, changeOrigin: false },
+			"/oauth/register": { target: backendOrigin.origin, changeOrigin: false },
+			"/oauth/token": { target: backendOrigin.origin, changeOrigin: false },
+			"/oauth/revoke": { target: backendOrigin.origin, changeOrigin: false },
 			"/oauth/schwab": { target: backendOrigin.origin, changeOrigin: false },
 			"/investment/terminal": { target: backendOrigin.origin, changeOrigin: false },
 			"/modules": { target: backendOrigin.origin, changeOrigin: false, ws: true },
