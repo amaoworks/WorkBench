@@ -39,9 +39,9 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 | 开放接入鉴权 | `auth_pats`、`api_access_log` | 个人访问令牌哈希、作用域与到期时间；外部 API/MCP 访问审计记录 |
 | OAuth 2.1 | `oauth_clients`、`oauth_redirects`、`oauth_grants`、`oauth_refresh_tokens` | 动态注册客户端、回调白名单、授权码/访问令牌哈希、PKCE 挑战与一次性刷新令牌 |
 | 调度 | `scheduled_jobs`、`scheduled_job_runs` | 代码定义的持久化状态、执行次数、结果和错误 |
-| 通知 | `notifications` | 提醒内容、幂等键、读取/归档/过期状态、来源、显式外发标志和目标通道过滤（`channels`） |
+| 通知 | `notifications`、`notification_actions`、`notification_deliveries` | 提醒内容、幂等键、读取/归档/过期状态、来源、显式外发标志和目标通道过滤（`channels`）；短时交互操作令牌；跨渠道外部投递记录 |
 | Webhook | `webhooks`、`webhook_topics`、`webhook_results` | 用户 Webhook 地址、签名密钥、订阅主题、最近状态及按事件防重结果 |
-| 通知 | `telegram_recipients` | 用户 Telegram 接收开关、chat id、激活时间和机器人代次 |
+| 通知渠道 | `telegram_recipients`、`channel_bindings`、`wechat_state`、`channel_bind_codes`、`channel_receipts` | Telegram 接收目标；多渠道身份验证绑定与对话映射；微信 iLink 凭据与长轮询状态；一次性绑定码哈希与入站防重记录 |
 | 通知 | `mobile_push_tokens` | 绑定设备会话的 APNs/FCM token |
 | 对话 | `ai_conversations`、`ai_messages` | 对话元数据和消息 |
 | 工具运行时 | `ai_tool_calls` | 工具执行、参数审计、幂等键和结果 |
@@ -91,7 +91,7 @@ PostgreSQL 另外保留一个连接会话，以 advisory lock 限制同一数据
 
 ## 维护和备份
 
-`core.maintenance` 每 24 小时清理到期网页 Session、到期设备会话、到期换票，以及退役超过 15 分钟的签名密钥；创建超过 7 天且已无对应网页 Session 的 WebView 会话一并删除。同时清理超过 30 天的外部访问审计（`api_access_log`）、Webhook 投递结果（`webhook_results`）、已过期或已撤销的 PAT 与 OAuth 授权、以及创建超过 30 天且无授权记录的 OAuth 客户端；并清理创建时间超过 90 天且已读或已归档的通知。当前没有自动清理全部事件、Job 历史、AI 对话或备份文件的通用策略。
+`core.maintenance` 每 24 小时清理到期网页 Session、到期设备会话、到期换票，以及退役超过 15 分钟的签名密钥；创建超过 7 天且已无对应网页 Session 的 WebView 会话一并删除。同时清理超过 48 小时的渠道入站防重记录（`channel_receipts`）、已过期的渠道绑定码与通知交互操作，超过 30 天的外部访问审计（`api_access_log`）、Webhook 投递结果（`webhook_results`）、外部通知投递记录（`notification_deliveries`）、已过期或已撤销的 PAT 与 OAuth 授权、以及创建超过 30 天且无授权记录的 OAuth 客户端；并清理创建时间超过 90 天且已读或已归档的通知。当前没有自动清理全部事件、Job 历史、AI 对话或备份文件的通用策略。
 
 SQLite 在线备份通过 `VACUUM INTO` 创建新数据库，再使用只读连接执行 `PRAGMA integrity_check`；成功后设置文件权限。备份文件保存在数据库同目录的 `backups/`。PostgreSQL 备份由数据库服务使用 `pg_dump` 等外部工具管理，应用的备份接口返回 HTTP 501。操作入口和恢复方式见[配置与运行](configuration.md)。核心备份包含外部模块的宿主注册数据，不表示已经备份远端业务数据。
 

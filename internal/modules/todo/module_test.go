@@ -3,6 +3,7 @@ package todo
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -136,6 +137,20 @@ func TestDueScanCreatesOneIdempotentNotification(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("notification count = %d, want 1", count)
+	}
+	var id string
+	if err := database.SQL().QueryRow("SELECT id FROM notifications").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	actions, err := dbsqlc.New(database.SQL()).LiveActions(todoContext(), dbsqlc.LiveActionsParams{UserID: "owner", NotificationID: id})
+	if err != nil || len(actions) != 3 {
+		t.Fatal(actions, err)
+	}
+	for i, a := range actions {
+		var args struct{ Revision int64 }
+		if json.Unmarshal([]byte(a.ArgumentsJson), &args) != nil || i == 0 && args.Revision != task.Revision || i > 0 && args.Revision != 2 {
+			t.Fatal("wrong action revision", a)
+		}
 	}
 	var external int
 	if err := database.SQL().QueryRow("SELECT external FROM notifications WHERE source_module = 'todo'").Scan(&external); err != nil {

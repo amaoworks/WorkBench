@@ -3,6 +3,8 @@ package contracts
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -17,7 +19,16 @@ const (
 	NotificationError   NotificationSeverity = "error"
 )
 
+var ErrRevisionConflict = errors.New("task was changed by another request")
+
+type NotificationAction struct {
+	Label, ToolName string
+	Arguments       json.RawMessage
+	SnoozeMinutes   int64
+}
+
 type NewNotification struct {
+	Actions        []NotificationAction
 	Channels       []string
 	RecipientID    string
 	SourceModule   ModuleID

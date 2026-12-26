@@ -17,6 +17,7 @@ import { LoggingPanel } from "./LoggingPanel";
 import { ModulesPanel } from "./ModulesPanel";
 import { SettingsLayout, SettingsRow, SettingsSection } from "./SettingsLayout";
 import { TelegramPanel } from "./TelegramPanel";
+import { FeishuPanel } from "./FeishuPanel";
 import { UsersPanel } from "./UsersPanel";
 
 const sections = [
@@ -52,7 +53,10 @@ function AdminSettings() {
       <SettingsSection id="ai" title="AI 服务">
         {data.ai && <AIForm key={JSON.stringify(data.ai)} value={data.ai} />}
       </SettingsSection>
-      <SettingsSection id="notifications" title="通知服务"><TelegramPanel /></SettingsSection>
+      <SettingsSection id="notifications" title="通知服务">
+        <TelegramPanel />
+        <FeishuPanel />
+      </SettingsSection>
       <SettingsSection id="data" title="数据与运行">
         {data.deployment && <DataPanel deployment={data.deployment} />}
         {data.logging && <LoggingPanel key={data.logging.level} value={data.logging} />}

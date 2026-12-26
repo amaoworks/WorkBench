@@ -134,6 +134,33 @@ type AuthUser struct {
 	UpdatedAt          int64  `json:"updated_at"`
 }
 
+type ChannelBindCode struct {
+	UserID     string `json:"user_id"`
+	Channel    string `json:"channel"`
+	Generation int64  `json:"generation"`
+	CodeHash   string `json:"code_hash"`
+	ExpiresAt  int64  `json:"expires_at"`
+}
+
+type ChannelBinding struct {
+	UserID         string         `json:"user_id"`
+	Channel        string         `json:"channel"`
+	BindingID      string         `json:"binding_id"`
+	PeerID         string         `json:"peer_id"`
+	Generation     int64          `json:"generation"`
+	ActivatedAt    int64          `json:"activated_at"`
+	Enabled        int64          `json:"enabled"`
+	Verified       int64          `json:"verified"`
+	ConversationID sql.NullString `json:"conversation_id"`
+}
+
+type ChannelReceipt struct {
+	UserID     string `json:"user_id"`
+	Channel    string `json:"channel"`
+	MessageKey string `json:"message_key"`
+	ReceivedAt int64  `json:"received_at"`
+}
+
 type EventConsumerTopic struct {
 	ConsumerID string `json:"consumer_id"`
 	Topic      string `json:"topic"`
@@ -224,6 +251,30 @@ type Notification struct {
 	ArchivedAt     sql.NullInt64  `json:"archived_at"`
 	ExpiresAt      sql.NullInt64  `json:"expires_at"`
 	Channels       sql.NullString `json:"channels"`
+}
+
+type NotificationAction struct {
+	Token          string        `json:"token"`
+	UserID         string        `json:"user_id"`
+	NotificationID string        `json:"notification_id"`
+	Position       int64         `json:"position"`
+	Label          string        `json:"label"`
+	ToolName       string        `json:"tool_name"`
+	ArgumentsJson  string        `json:"arguments_json"`
+	SnoozeMinutes  int64         `json:"snooze_minutes"`
+	ExpiresAt      int64         `json:"expires_at"`
+	UsedAt         sql.NullInt64 `json:"used_at"`
+}
+
+type NotificationDelivery struct {
+	ID             string        `json:"id"`
+	NotificationID string        `json:"notification_id"`
+	UserID         string        `json:"user_id"`
+	Channel        string        `json:"channel"`
+	Status         string        `json:"status"`
+	Error          string        `json:"error"`
+	AttemptedAt    int64         `json:"attempted_at"`
+	DeliveredAt    sql.NullInt64 `json:"delivered_at"`
 }
 
 type OauthClient struct {
@@ -405,6 +456,15 @@ type WebhookResult struct {
 type WebhookTopic struct {
 	WebhookID string `json:"webhook_id"`
 	Topic     string `json:"topic"`
+}
+
+type WechatState struct {
+	BindingID     string `json:"binding_id"`
+	IlinkBotID    string `json:"ilink_bot_id"`
+	BotToken      string `json:"bot_token"`
+	Baseurl       string `json:"baseurl"`
+	GetUpdatesBuf string `json:"get_updates_buf"`
+	ContextToken  string `json:"context_token"`
 }
 
 type WorkspaceSetting struct {

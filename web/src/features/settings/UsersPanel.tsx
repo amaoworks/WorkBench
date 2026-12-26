@@ -12,6 +12,7 @@ import { useCreateUser, useManagedUsers, useResetUserPassword, useUpdateUser } f
 import type { ManagedUser } from "./schema";
 import { SettingsRow } from "./SettingsLayout";
 import { TelegramRecipientMapping } from "./TelegramRecipientPanel";
+import { FeishuRecipientMapping } from "./FeishuPanel";
 
 type PasswordResult = { username: string; password: string };
 
@@ -234,8 +235,9 @@ function UserEditor({ user, self, lastAdmin, oidc, onPassword }: {
       />
     </form>
     {mappingOpen && user.status === "active" && (
-      <div className="settings-subpanel">
+      <div className="settings-subpanel space-y-6">
         <TelegramRecipientMapping userId={user.id} />
+        <FeishuRecipientMapping userId={user.id} />
       </div>
     )}
     </div>

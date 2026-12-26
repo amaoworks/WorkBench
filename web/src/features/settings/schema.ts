@@ -27,6 +27,48 @@ export const telegramRecipientSchema = z.object({
 export type TelegramRecipient = z.infer<typeof telegramRecipientSchema>;
 export const telegramTestSchema = z.object({ ok: z.boolean() });
 export type TelegramSettings = z.infer<typeof telegramSettingsSchema>;
+export const channelStatusSchema = z.object({
+  enabled: z.boolean(),
+  configured: z.boolean(),
+  verified: z.boolean(),
+  pushReady: z.boolean(),
+});
+export const channelsOverviewSchema = z.object({
+  telegram: channelStatusSchema,
+  feishu: channelStatusSchema,
+  wechat: channelStatusSchema,
+});
+export const channelBindCodeSchema = z.object({
+  code: z.string().min(1),
+  expiresAt: z.iso.datetime({ offset: true }),
+});
+export const feishuAdminSchema = z.object({
+  enabled: z.boolean(),
+  appId: z.string(),
+  domain: z.string(),
+  hasAppSecret: z.boolean(),
+});
+export const feishuMappingSchema = channelStatusSchema.extend({ openId: z.string() });
+export const wechatQRSchema = z.object({ sessionId: z.string().min(1), qrContent: z.string().min(1) });
+export const wechatQRStatusSchema = z.object({ status: z.enum(["wait", "scaned", "confirmed", "expired"]) });
+export const notificationDeliverySchema = z.object({
+  id: z.string().min(1),
+  notificationId: z.string().min(1),
+  channel: z.enum(["telegram", "feishu", "wechat", "mobile_push"]),
+  status: z.enum(["delivered", "failed", "permanent_failure"]),
+  error: z.string(),
+  attemptedAt: z.iso.datetime({ offset: true }),
+  deliveredAt: z.iso.datetime({ offset: true }).nullable(),
+});
+export const notificationDeliveriesSchema = z.object({
+  items: z.array(notificationDeliverySchema),
+  nextCursor: z.string().optional(),
+});
+export type ChannelStatus = z.infer<typeof channelStatusSchema>;
+export type ChannelsOverview = z.infer<typeof channelsOverviewSchema>;
+export type FeishuAdmin = z.infer<typeof feishuAdminSchema>;
+export type FeishuMapping = z.infer<typeof feishuMappingSchema>;
+export type NotificationDelivery = z.infer<typeof notificationDeliverySchema>;
 export const backupSchema = z.object({ file: z.string() });
 export const managedUserSchema = z.object({
   id: z.string().min(1), username: z.string().min(1), displayName: z.string(),

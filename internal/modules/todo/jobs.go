@@ -3,6 +3,7 @@ package todo
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -133,7 +134,16 @@ func (m *Module) notifyDue(ctx context.Context, userID string, candidate todosql
 	if content == "" {
 		content = row.TaskTitle.String
 	}
+	var actions []contracts.NotificationAction
+	if r.TaskID.Valid && r.TaskID.String != "" {
+		args, _ := json.Marshal(map[string]any{"taskId": r.TaskID.String, "revision": row.TaskRevision.Int64, "note": nil, "amount": nil})
+		actions = append(actions, contracts.NotificationAction{Label: "完成待办", ToolName: "todo.complete_task", Arguments: args})
+	}
+	args, _ := json.Marshal(map[string]any{"reminderId": r.ID, "revision": r.Revision + 1})
+	actions = append(actions, contracts.NotificationAction{Label: "推迟 15 分钟", ToolName: "todo.snooze_reminder", Arguments: args, SnoozeMinutes: 15},
+		contracts.NotificationAction{Label: "推迟 1 小时", ToolName: "todo.snooze_reminder", Arguments: args, SnoozeMinutes: 60})
 	_, err = m.notifications.CreateTx(ctx, tx, contracts.NewNotification{
+		Actions:     actions,
 		RecipientID: userID, SourceModule: "todo", Severity: contracts.NotificationWarning,
 		Title: "待办提醒", Content: content, ActionLabel: "查看待办", ActionRoute: "/todo",
 		External: true, IdempotencyKey: fmt.Sprintf("todo:reminder:%s:%d:%d", r.ID, r.Revision, firedAt),

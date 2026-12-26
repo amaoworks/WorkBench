@@ -33,6 +33,12 @@ func viewUser(u dbsqlc.AuthUser) userView {
 	return userView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, Status: u.Status, MustChangePassword: u.MustChangePassword != 0, CreatedAt: time.UnixMilli(u.CreatedAt).UTC(), UpdatedAt: time.UnixMilli(u.UpdatedAt).UTC()}
 }
 
+func (s *Service) SetUserEnabledHandler(handler func(string)) {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	s.userEnabled = handler
+}
+
 func (s *Service) SetUserDisabledHandler(handler func(string)) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
@@ -319,6 +325,9 @@ func (s *Service) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Status == "disabled" && s.userDisabled != nil {
 		s.userDisabled(u.ID)
+	}
+	if old.Status == "disabled" && u.Status == "active" && s.userEnabled != nil {
+		s.userEnabled(u.ID)
 	}
 	httpapi.Write(w, 200, map[string]any{"user": viewUser(u)})
 }

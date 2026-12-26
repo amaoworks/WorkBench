@@ -180,6 +180,8 @@ func testOpenAPI(t *testing.T, a *App) {
 	}
 	push(`{"title":"private-message","channels":["telegram","telegram"]}`, 400)
 	push(`{"title":"private-message","channels":["unknown"]}`, 400)
+	push(`{"title":"private-message","actions":[]}`, 400)
+	externalRequest(t, h, "POST", path, `{"title":"relay","channels":["telegram","feishu","wechat","mobile_push"]}`, pat, 201)
 	push(`{"title":"private-message","channels":null}`, 400)
 	push(`{"title":"private-message","actionRoute":"/\\evil"}`, 400)
 	body := `{"title":"private-message","channels":[]}`

@@ -1,6 +1,7 @@
 package notifications
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -122,14 +123,21 @@ func (t *Telegram) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	chatID := config.ChatID
 	config.ChatID = "" // Personal targets never live in global configuration.
 	raw, _ := json.Marshal(config)
-	_, err = tx.ExecContext(r.Context(), `INSERT INTO workspace_settings(section,value) VALUES('telegram',?) ON CONFLICT(section) DO UPDATE SET value=excluded.value`, string(raw))
+	err = dbsqlc.New(tx).SaveChannelSetting(r.Context(), dbsqlc.SaveChannelSettingParams{Section: "telegram", Value: string(raw)})
 	if err == nil && chatID != "" {
 		recipient, loadErr := dbsqlc.New(tx).GetTelegramRecipient(r.Context(), contracts.UserID(r.Context()))
 		activation := t.now().UnixMilli()
 		if loadErr == nil && recipient.ChatID == chatID && recipient.BotGeneration == config.Generation && recipient.Enabled != 0 {
 			activation = recipient.ActivatedAt
 		}
-		err = dbsqlc.New(tx).SaveTelegramRecipient(r.Context(), dbsqlc.SaveTelegramRecipientParams{UserID: contracts.UserID(r.Context()), Enabled: 1, ChatID: chatID, ActivatedAt: activation, BotGeneration: config.Generation})
+		if loadErr != nil && !errors.Is(loadErr, sql.ErrNoRows) {
+			err = loadErr
+		} else if recipient.ChatID != chatID || recipient.BotGeneration != config.Generation {
+			err = clearBinding(r.Context(), dbsqlc.New(tx), contracts.UserID(r.Context()), "telegram")
+		}
+		if err == nil {
+			err = dbsqlc.New(tx).SaveTelegramRecipient(r.Context(), dbsqlc.SaveTelegramRecipientParams{UserID: contracts.UserID(r.Context()), Enabled: 1, ChatID: chatID, ActivatedAt: activation, BotGeneration: config.Generation})
+		}
 	}
 	if err == nil {
 		err = tx.Commit()
@@ -138,6 +146,9 @@ func (t *Telegram) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		_ = tx.Rollback()
 		httpapi.Error(w, 500, "telegram_settings_failed", "无法保存 Telegram 配置")
 		return
+	}
+	if t.channels != nil {
+		t.channels.reload("telegram")
 	}
 	httpapi.Write(w, 200, map[string]bool{"saved": true})
 }
@@ -265,7 +276,25 @@ func (t *Telegram) saveRecipient(w http.ResponseWriter, r *http.Request, userID 
 	if (*input.Enabled && recipient.Enabled == 0) || chatID != recipient.ChatID || generation != recipient.BotGeneration {
 		activatedAt = t.now().UnixMilli()
 	}
-	err = dbsqlc.New(t.db).SaveTelegramRecipient(r.Context(), dbsqlc.SaveTelegramRecipientParams{UserID: userID, Enabled: boolInt64(*input.Enabled), ChatID: chatID, ActivatedAt: activatedAt, BotGeneration: generation})
+	ctx := r.Context()
+	tx, err := t.db.BeginTx(ctx, nil)
+	if err == nil {
+		defer tx.Rollback()
+		q := dbsqlc.New(tx)
+		if chatID != recipient.ChatID || generation != recipient.BotGeneration {
+			err = clearBinding(ctx, q, userID, "telegram")
+		} else if b, e := q.GetBinding(ctx, dbsqlc.GetBindingParams{UserID: userID, Channel: "telegram"}); e == nil {
+			_, err = q.SetBindingEnabled(ctx, dbsqlc.SetBindingEnabledParams{BindingID: b.BindingID, Enabled: boolInt64(*input.Enabled), ActivatedAt: activatedAt})
+		} else if !errors.Is(e, sql.ErrNoRows) {
+			err = e
+		}
+		if err == nil {
+			err = q.SaveTelegramRecipient(ctx, dbsqlc.SaveTelegramRecipientParams{UserID: userID, Enabled: boolInt64(*input.Enabled), ChatID: chatID, ActivatedAt: activatedAt, BotGeneration: generation})
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+	}
 	if err != nil {
 		httpapi.Error(w, 500, "telegram_settings_failed", "无法保存接收设置")
 		return

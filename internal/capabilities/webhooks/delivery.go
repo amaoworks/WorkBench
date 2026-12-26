@@ -40,7 +40,7 @@ func allowed(ip netip.Addr, private bool) bool {
 	if !ip.IsGlobalUnicast() || ip.Zone() != "" || ip.IsPrivate() && !private {
 		return false
 	}
-	for _, prefix := range []string{"0.0.0.0/8", "100.64.0.0/10", "168.63.129.16/32", "240.0.0.0/4", "fd00:ec2::254/128", "64:ff9b::/96", "2002::/16"} {
+	for _, prefix := range []string{"0.0.0.0/8", "100.64.0.0/10", "168.63.129.16/32", "240.0.0.0/4", "fd00:ec2::254/128", "64:ff9b::/96", "2002::/16", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32", "2001::/32", "64:ff9b:1::/48", "100::/64"} {
 		if netip.MustParsePrefix(prefix).Contains(ip) {
 			return false
 		}
@@ -59,14 +59,17 @@ func (s *Service) validURL(raw string) bool {
 	return !strings.EqualFold(u.Hostname(), "localhost")
 }
 
-func New(database *sql.DB, private bool) *Service {
-	dialer := net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
+func RestrictedDialer(private bool) *net.Dialer {
+	return &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error {
 		target, err := netip.ParseAddrPort(address)
 		if err != nil || !allowed(target.Addr(), private) {
-			return errors.New("blocked webhook address")
+			return errors.New("blocked network address")
 		}
 		return nil
 	}}
+}
+func New(database *sql.DB, private bool) *Service {
+	dialer := RestrictedDialer(private)
 	client := &http.Client{
 		Transport:     &http.Transport{Proxy: nil, DialContext: dialer.DialContext, DisableKeepAlives: true, MaxResponseHeaderBytes: 32768},
 		Timeout:       5 * time.Second,

@@ -38,9 +38,9 @@ Manifest 声明 ID、显示名称、业务版本、契约版本、图标和导�
 
 `UserDirectory.IsUserActiveTx` 使用调用方事务校验用户状态；`PublishTx` 与 `CreateTx` 复用该事务连接，不另从连接池取连接。
 
-通知内容为纯文本，`actionRoute` 为站内路径（禁止反斜杠），`actionLabel` 为跳转文案，幂等键由业务提供并在收件人范围内唯一。通知使用 `RecipientID`，个人调用的收件人必须与可信身份一致。列表、状态操作、SSE 和外部推送均按收件人隔离。`External` 默认关闭，业务或 `POST /api/v1/notifications` 显式设置后进入外部投递；`Channels` 可限定目标外部通道（`telegram`、`mobile_push`），为空数组时仅写入站内通知，省略时投递至全部已启用通道。`ExpiresAt` 控制投递截止期，未指定时 Telegram 与移动推送使用 15 分钟。APNs/FCM payload 携带 `notificationId` 与 `actionRoute`，原生客户端只把已知站内路径映射为页面，未知路径回到通知列表。SSE 发布 `core.notification.created`、`core.notification.updated` 和 `core.notification.archived`，客户端收到后刷新查询。连接有心跳，不实现基于 Last-Event-ID 的历史补发。
+通知内容为纯文本，`actionRoute` 为站内路径（禁止反斜杠），`actionLabel` 为跳转文案，幂等键由业务提供并在收件人范围内唯一。通知使用 `RecipientID`，个人调用的收件人必须与可信身份一致。列表、状态操作、SSE 和外部推送均按收件人隔离。`External` 默认关闭，业务或 `POST /api/v1/notifications` 显式设置后进入外部投递；`Channels` 可限定目标外部通道（`telegram`、`feishu`、`wechat`、`mobile_push`），为空数组时仅写入站内通知，省略时投递至全部已启用通道。业务可在 `NewNotification.Actions` 附带最多 3 项交互操作（仅限本业务低风险工具，如 `todo.complete_task`、`todo.snooze_reminder`），在事务内写入 `notification_actions`，不通过公开通知 API 暴露。`ExpiresAt` 控制投递截止期，未指定时外部推送使用 15 分钟。APNs/FCM payload 携带 `notificationId` 与 `actionRoute`，原生客户端只把已知站内路径映射为页面，未知路径回到通知列表。SSE 发布 `core.notification.created`、`core.notification.updated` 和 `core.notification.archived`，客户端收到后刷新查询。连接有心跳，不实现基于 Last-Event-ID 的历史补发。
 
-Telegram、移动推送与 Webhook 各自使用独立 dispatcher 和已有 `event_deliveries` 持久化投递。消费者可通过 `RetryAfterError` 请求更晚的重试时间，通过 `PermanentDeliveryError` 直接终止为 `dead`；详情及设置接口见 [外部通知](notifications.md) 与 [开放 API 与 MCP](open-api.md)。
+Telegram、飞书、微信 ClawBot、移动推送与 Webhook 各自使用独立 dispatcher 和已有 `event_deliveries` 持久化投递，并将每次外部投递记录写入 `notification_deliveries`。消费者可通过 `RetryAfterError` 请求更晚的重试时间，通过 `PermanentDeliveryError` 直接终止为 `dead`；详情及设置接口见 [外部通知](notifications.md) 与 [开放 API 与 MCP](open-api.md)。
 
 ## AI 和对话
 
@@ -128,6 +128,11 @@ JSON 错误使用 `code`、`message`，并可含 `details`、`requestId`，定�
 | PUT | `/api/settings/telegram/recipient` | 保存本人接收目标 |
 | POST | `/api/settings/telegram/recipient/test` | 向本人目标发送测试消息 |
 | GET / PUT | `/api/settings/telegram/recipients/{userID}` | 管理员读取 / 分配指定用户的接收目标 |
+| GET / PUT / POST | `/api/settings/feishu`、`/api/settings/feishu/test` | 管理员飞书服务配置与连接测试 |
+| GET / PUT / POST | `/api/settings/feishu/recipient`、`/test`、`/recipients/{userID}` | 本人飞书接收开关与测试 / 管理员分配 Open ID |
+| GET / POST / DELETE | `/api/settings/channels`、`/{channel}/bind-code`、`/{channel}` | 本人多渠道总览、一次性绑定码签发与解绑 |
+| POST / GET / PUT | `/api/settings/channels/wechat/{qr,qr/{sessionId},test}` | 本人微信 ClawBot 扫码绑定、开关与测试 |
+| GET | `/api/notifications/deliveries` | 分页查询本人跨渠道外部投递记录 |
 | PUT | `/api/settings/password` | 验证当前密码并修改 |
 | GET / POST / DELETE | `/api/settings/tokens`、`/api/settings/tokens/{id}` | 本人访问令牌（PAT）管理（仅浏览器会话） |
 | GET | `/api/settings/tokens/access-log` | 分页查询本人外部访问审计（仅浏览器会话） |

@@ -22,13 +22,15 @@ const consumerID = "core.notification.mobile_push"
 type DeviceSessionIDFunc func(*http.Request) string
 
 type Config struct {
-	Enabled bool
-	APNs    *APNsConfig
-	FCM     *FCMConfig
-	Allowed func(contracts.ModuleID) bool
+	RecordDelivery func(context.Context, contracts.Notification, string, time.Time, error)
+	Enabled        bool
+	APNs           *APNsConfig
+	FCM            *FCMConfig
+	Allowed        func(contracts.ModuleID) bool
 }
 
 type Service struct {
+	recordDelivery  func(context.Context, contracts.Notification, string, time.Time, error)
 	db              *sql.DB
 	enabled         bool
 	activatedAt     int64
@@ -64,7 +66,7 @@ func New(db *sql.DB, cfg Config, deviceSessionID DeviceSessionIDFunc) (*Service,
 	if db == nil || deviceSessionID == nil {
 		return nil, errors.New("database and device session resolver are required")
 	}
-	s := &Service{db: db, enabled: cfg.Enabled, deviceSessionID: deviceSessionID, now: time.Now, providers: make(map[string]provider), allowed: cfg.Allowed}
+	s := &Service{db: db, enabled: cfg.Enabled, deviceSessionID: deviceSessionID, now: time.Now, providers: make(map[string]provider), allowed: cfg.Allowed, recordDelivery: cfg.RecordDelivery}
 	if !cfg.Enabled {
 		if err := s.syncActivation(context.Background()); err != nil {
 			return nil, err
@@ -190,7 +192,15 @@ func (s *Service) Deliver(ctx context.Context, note contracts.Notification) erro
 		if p == nil {
 			continue
 		}
+		started := s.now()
 		invalid, sendErr := p.Send(ctx, note, target.Token)
+		if s.recordDelivery != nil {
+			result := sendErr
+			if invalid {
+				result = &deliveryError{message: "设备令牌已失效", permanent: true}
+			}
+			s.recordDelivery(ctx, note, "mobile_push", started, result)
+		}
 		if invalid {
 			if err := dbsqlc.New(s.db).DeleteInvalidMobilePushToken(ctx, dbsqlc.DeleteInvalidMobilePushTokenParams{ID: target.ID, Token: target.Token}); err != nil {
 				transient = append(transient, errors.New("cannot remove invalid mobile push token"))

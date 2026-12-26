@@ -30,7 +30,7 @@ func (h *HTTPHandler) Push(w http.ResponseWriter, r *http.Request, credential st
 	}
 	slices.Sort(channels)
 	for i, ch := range channels {
-		if ch != "telegram" && ch != "mobile_push" || i > 0 && ch == channels[i-1] {
+		if ch != "telegram" && ch != "feishu" && ch != "wechat" && ch != "mobile_push" || i > 0 && ch == channels[i-1] {
 			httpapi.Error(w, 400, "invalid_channels", "invalid channels")
 			return
 		}

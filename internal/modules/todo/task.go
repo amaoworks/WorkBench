@@ -67,7 +67,7 @@ type UpdateTask struct {
 
 var (
 	ErrIdempotencyConflict = errors.New("idempotency key was already used for a different request")
-	ErrTaskConflict        = errors.New("task was changed by another request")
+	ErrTaskConflict        = contracts.ErrRevisionConflict
 )
 
 func (m *Module) Create(ctx context.Context, input CreateTask) (Task, error) {

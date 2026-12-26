@@ -8,7 +8,7 @@ import { reauthenticateSchema } from "../../shared/schema";
 import { rememberPasswordNotice } from "../../shared/passwordNotice";
 import { useAppearance, useSettings, type Settings } from "./queries";
 import { ModulesPanel } from "./ModulesPanel";
-import { TelegramRecipientPanel } from "./TelegramRecipientPanel";
+import { ChannelsPanel } from "./ChannelsPanel";
 import { DeviceSessionsPanel } from "./DeviceSessionsPanel";
 import { TokensPanel } from "./TokensPanel";
 import { WebhooksPanel } from "./WebhooksPanel";
@@ -55,7 +55,7 @@ function PersonalSettings() {
     <SettingsLayout title="个人设置" sections={sections}>
       <SettingsSection id="appearance" title="外观"><AppearanceForm value={settings.data} /></SettingsSection>
       <SettingsSection id="modules" title="业务"><ModulesPanel /></SettingsSection>
-      <SettingsSection id="notifications" title="通知推送"><TelegramRecipientPanel /></SettingsSection>
+      <SettingsSection id="notifications" title="通知推送"><ChannelsPanel /></SettingsSection>
       <SettingsSection id="integrations" title="开放接入">
         <TokensPanel />
         <WebhooksPanel />

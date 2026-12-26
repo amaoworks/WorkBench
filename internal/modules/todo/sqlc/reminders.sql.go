@@ -105,7 +105,7 @@ func (q *Queries) FireReminder(ctx context.Context, arg FireReminderParams) (int
 }
 
 const getReminder = `-- name: GetReminder :one
-SELECT r.user_id, r.id, r.task_id, r.title, r.absolute_at, r.offset_minutes, r.repeat_minutes, r.next_fire_at, r.last_fired_at, r.revision, t.title AS task_title, t.due_at AS task_due_at, t.completed_at, t.paused_at
+SELECT r.user_id, r.id, r.task_id, r.title, r.absolute_at, r.offset_minutes, r.repeat_minutes, r.next_fire_at, r.last_fired_at, r.revision, t.revision AS task_revision, t.title AS task_title, t.due_at AS task_due_at, t.completed_at, t.paused_at
 FROM todo_reminders r LEFT JOIN todo_tasks t ON t.user_id=r.user_id AND t.id=r.task_id
 WHERE r.user_id=? AND r.id=?
 `
@@ -117,6 +117,7 @@ type GetReminderParams struct {
 
 type GetReminderRow struct {
 	TodoReminder TodoReminder   `json:"todo_reminder"`
+	TaskRevision sql.NullInt64  `json:"task_revision"`
 	TaskTitle    sql.NullString `json:"task_title"`
 	TaskDueAt    sql.NullInt64  `json:"task_due_at"`
 	CompletedAt  sql.NullInt64  `json:"completed_at"`
@@ -137,6 +138,7 @@ func (q *Queries) GetReminder(ctx context.Context, arg GetReminderParams) (GetRe
 		&i.TodoReminder.NextFireAt,
 		&i.TodoReminder.LastFiredAt,
 		&i.TodoReminder.Revision,
+		&i.TaskRevision,
 		&i.TaskTitle,
 		&i.TaskDueAt,
 		&i.CompletedAt,

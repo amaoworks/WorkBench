@@ -59,6 +59,7 @@ type Service struct {
 	oidc           *oidcLogin
 	tokenMu        sync.Mutex
 	userDisabled   func(string)
+	userEnabled    func(string)
 	now            func() time.Time
 }
 

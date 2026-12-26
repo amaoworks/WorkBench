@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -82,6 +84,16 @@ func TestFrontendContracts(t *testing.T) {
 	capture("telegram", "telegram", "GET", "/api/settings/telegram", "", 200)
 	capture("telegram.saved", "saved", "PUT", "/api/settings/telegram", `{"enabled":false,"botToken":"123:fixture-token","chatId":"12345"}`, 200)
 	capture("telegram.configured", "telegram", "GET", "/api/settings/telegram", "", 200)
+	capture("channels.overview", "channelsOverview", "GET", "/api/settings/channels", "", 200)
+	capture("feishu.admin", "feishuAdmin", "GET", "/api/settings/feishu", "", 200)
+	capture("feishu.saved", "saved", "PUT", "/api/settings/feishu", `{"enabled":true,"appId":"fixture","appSecret":"fixture"}`, 200)
+	capture("channels.bind_code", "channelBindCode", "POST", "/api/settings/channels/feishu/bind-code", "", 201)
+	capture("feishu.recipient", "channelStatus", "GET", "/api/settings/feishu/recipient", "", 200)
+	capture("feishu.mapping", "feishuMapping", "GET", "/api/settings/feishu/recipients/owner", "", 200)
+	capture("wechat.settings", "channelStatus", "GET", "/api/settings/channels/wechat", "", 200)
+	a.channels.Client.Transport = qrTransport{}
+	qr := capture("wechat.qr", "wechatQR", "POST", "/api/settings/channels/wechat/qr", "", 201)
+	capture("wechat.qr_status", "wechatQRStatus", "GET", "/api/settings/channels/wechat/qr/"+field(t, qr, "sessionId"), "", 200)
 	capture("appearance.saved", "appearance", "PUT", "/api/settings/appearance", `{"theme":"dark","motion":"reduced"}`, 200)
 	capture("logging.saved", "logging", "PUT", "/api/settings/logging", `{"level":"warn"}`, 200)
 	capture("ai.status", "aiStatus", "GET", "/api/ai/status", "", 200)
@@ -197,6 +209,8 @@ func TestFrontendContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.RecordDelivery(ownerCtx, note, "feishu", time.Now(), nil)
+	capture("notifications.deliveries", "notificationDeliveries", "GET", "/api/notifications/deliveries", "", 200)
 	capture("notifications.populated", "notifications", "GET", "/api/notifications", "", 200)
 	if _, err := service.Create(ownerCtx, contracts.NewNotification{
 		SourceModule: "news", Severity: contracts.NotificationInfo, Title: "News fixture", Content: "News contract",
@@ -297,3 +311,13 @@ func (m *contractLifecycleModule) OnEnabledChanged(context.Context, bool) error 
 	return nil
 }
 func (*contractLifecycleModule) Close() {}
+
+type qrTransport struct{}
+
+func (qrTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	body := `{"qrcode":"fixture","qrcode_img_content":"https://fixture.invalid/qr"}`
+	if r.URL.Path == "/ilink/bot/get_qrcode_status" {
+		body = `{"status":"wait"}`
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+}

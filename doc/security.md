@@ -46,6 +46,8 @@ AI Tool 只从已注册且启用的模块中选择，服务端校验 JSON schema
 
 Webhook 投递默认在拨号层拒绝非公网单播地址（拦截回环、链路本地、云元数据、CGNAT、NAT64/6to4 与私有网段），且不跟随重定向；配置 `-webhook-allow-private` / `WORKBENCH_WEBHOOK_ALLOW_PRIVATE=true` 仅额外允许 RFC 1918 / IPv6 ULA 私有地址，回环与云元数据地址始终阻断。每条投递附带基于密钥与时间戳、投递 ID、原始请求体计算的 HMAC-SHA256 签名。
 
+Telegram、飞书与微信 ClawBot 渠道客户端同样使用受限拨号层并限定官方域白名单（`api.telegram.org`、`open.feishu.cn` / `open.larksuite.com` 及对应 WSS Frontier、`ilinkai.weixin.qq.com`），禁止重定向。双向操作与自然语言对话仅对本人自助验证的私聊身份开放；一次性绑定码仅存 SHA-256 哈希，交互操作经原子认领后通过平台 `ai.ToolRuntime` 在 `RoleUser` 下执行，管理员分配的单向推送目标不自动获得交互权限。
+
 ## 当前隔离范围
 
 内置模块随可信应用代码一起编译，共享进程、数据库连接和服务依赖；模块边界不提供第三方代码沙箱。已保存的外部模块是用户管理的独立 HTTP 服务，当前不开放通过网址新增。兼容页面使用同源 iframe 嵌入，与宿主共享浏览器信任边界，不能当作不可信插件隔离。同源代理会去掉浏览器 Cookie 和客户端 Authorization，注入该模块专用服务凭据，屏蔽上游 `Set-Cookie`，并拒绝路径穿越、`/_workbench/*` 业务代理、不安全重定向和未许可的非本机拨号。默认只连接 loopback。模块开关检查后续入口；外部模块停用会立即关闭宿主业务门控并在约 1 秒内关闭本机代理 WebSocket，但不保证远端任务已经停止。

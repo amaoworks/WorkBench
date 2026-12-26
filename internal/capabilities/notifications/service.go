@@ -103,6 +103,9 @@ func (s *Service) CreateTx(ctx context.Context, tx *sql.Tx, input contracts.NewN
 		return getByIdempotencyKey(ctx, queries, input.RecipientID, input.IdempotencyKey)
 	}
 
+	if err := insertActions(ctx, queries, input, id, now); err != nil {
+		return contracts.Notification{}, err
+	}
 	payload, _ := json.Marshal(map[string]string{"notificationId": id})
 	if _, err := s.events.PublishTx(ctx, tx, contracts.NewEvent{
 		UserID: input.RecipientID, Topic: "core.notification.created", SchemaVersion: 1, SourceModule: "core", AggregateID: id, Payload: payload,

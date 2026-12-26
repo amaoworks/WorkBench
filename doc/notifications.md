@@ -1,37 +1,62 @@
-# 外部通知
+# 外部通知与双向交互
 
-明确标记为外发的站内通知可通过 Telegram、iOS APNs 和 Android FCM 投递。各通道使用独立事件消费者；站内通知写入不等待外部网络。第三方程序也可通过 `POST /api/v1/notifications` 推送并按 `channels` 指定目标通道，详见[开放 API 与 MCP](open-api.md#统一推送网关-post-apiv1notifications)。
+明确标记为外发的站内通知可通过 Telegram、飞书、微信 ClawBot（iLink）以及 iOS APNs / Android FCM 投递。各通道使用独立事件消费者；站内通知写入不等待外部网络，每次真实外部投递尝试均写入 `notification_deliveries`（在「个人设置 → 通知推送 → 投递记录」查看，保留 30 天）。第三方程序可通过 `POST /api/v1/notifications` 经 WorkBench 中继至指定或全部已启用通道，详见[开放 API 与 MCP](open-api.md#统一推送网关-post-apiv1notifications)。
+
+## 双向交互与身份绑定
+
+待办提醒触发时在事务内生成短时一次性操作令牌（`notification_actions`，有效期 1 小时）：关联待办的提醒附带「完成待办」「推迟 15 分钟」「推迟 1 小时」，独立提醒附带两项推迟操作。
+
+- **安全边界**：所有交互操作与自然语言指令均只对**自助绑定并验证**的本人私聊身份开放（管理员仅分配群组或目标时默认保持只推送不交互）。交互按钮与快捷回复通过平台 `ai.ToolRuntime` 在本人 `RoleUser` 身份下执行（不依赖 AI 服务开关）；同一条提醒的多个操作原子互斥，推迟时间按点击时刻实时计算。
+- **自然语言与快捷命令**：私聊支持 `/bind <绑定码>`、`/help`、`/today` 以及自然语言消息；自然语言复用每用户每渠道独立的持久化 AI 对话（`channel_bindings.conversation_id`），未启用 AI 时返回明确提示并保留提醒操作可用。
+- **统一个人渠道接口**：`GET /api/settings/channels`、`POST /api/settings/channels/{channel}/bind-code`（`telegram` / `feishu`，10 分钟单次有效）、`DELETE /api/settings/channels/{channel}`、`GET /api/notifications/deliveries`。
 
 ## Telegram
 
-管理员在「后台设置 → 通知服务」（`/admin/settings?tab=notifications`）管理共享 Telegram 机器人的 Bot Token 和服务开关，在「后台设置 → 用户管理 → 通知目标」为用户分配接收目标。所有用户（包括管理员）在「个人设置 → 通知推送」（`/settings?tab=notifications`）启停自己的接收、查看目标、发送测试消息和查看投递状态；不能读取 Bot Token 或修改其他用户的目标。待办到期、价格预警和资讯简报等外发通知只发送到收件人自己的目标。
+管理员在「后台设置 → 通知服务」（`/admin/settings?tab=notifications`）管理共享 Telegram 机器人的 Bot Token 和服务开关，在「后台设置 → 用户管理 → 通知目标」为用户分配接收目标。用户在「个人设置 → 通知推送」（`/settings?tab=notifications`）生成一次性绑定码并在私聊发送 `/bind <绑定码>` 即可建立本人双向绑定，也可开关接收、测试发送或解除绑定。
 
 1. 在 Telegram 向 [@BotFather](https://t.me/BotFather) 创建机器人，获取 Bot Token。
-2. 私聊请先向机器人发送 `/start`；群组请添加机器人，频道需要发布权限。填写目标的数字 Chat ID（群组可为负数）或公开频道 `@用户名`。数字 ID 可从自己机器人的 [getUpdates 响应](https://core.telegram.org/bots/api#getupdates) 中读取 `message.chat.id`。
-3. 管理员在后台通知服务保存并启用 Bot Token，在用户管理的「通知目标」为用户保存 Chat ID。用户在个人通知推送中启用接收并点击「发送测试消息」确认。个人测试只使用已保存的本人目标，测试消息会真实发送。
+2. 管理员在后台通知服务保存并启用 Bot Token。
+3. 个人双向交互：用户在个人设置点击「绑定」，向机器人私聊发送 `/bind <绑定码>`；仅需单向群组/频道推送时仍可由管理员在用户管理中填写数字 Chat ID 或 `@频道用户名`。
 
-服务端通过 HTTPS 调用 [sendMessage](https://core.telegram.org/bots/api#sendmessage)，无需接收消息的 webhook。部署环境需能访问 `api.telegram.org`。Token 不在读取接口中回显，留空保留，可显式清除；它与其他凭据一样保存在私有工作空间数据库及备份中，数据库本身未加密。
+服务端通过 HTTPS 调用 `sendMessage`、长轮询 `getUpdates`（`message`、`callback_query`）、`answerCallbackQuery` 与 `editMessageReplyMarkup`，无需公网回调 URL。待办提醒向已验证私聊附带内联按钮，点击后立即执行对应操作并清除已消费按钮。
 
-## Telegram 投递行为
+## 飞书 / Lark
 
-- 外发通知先写入站内通知，再由 `core.notification.telegram` 消费者独立投递。复用事件表和租约恢复，外部超时不会阻塞 SSE 消费者。
-- 启用或更换本人接收目标后，只发送此后产生的新通知。更换 Bot Token 会提升机器人代次，旧目标需要管理员重新分配，不会自动发送给新机器人。停用服务、个人接收、账号或来源模块时跳过投递，历史收件箱不补发。
-- 通知可设置明确的投递截止时间；未设置时在创建后 15 分钟内有效。超过截止时间的投递终止为失败，站内通知仍保留。
-- 每个机器人串行发送，间隔至少 3.1 秒。网络/服务错误使用持久化指数退避，最多 12 次尝试；429 尊重 `retry_after`，无效凭据或权限等永久错误直接停止。不同机器人的候选配置测试相互隔离。
-- 个人通知推送显示本人的最近尝试、最近成功和脱敏错误；后台通知服务不将管理员本人的状态作为全站统计。失败消息不提供手工重放，调整配置用于后续新通知。
-- 采用至少一次投递：Telegram 已接收而本地事件尚未确认时若进程崩溃，恢复后仍可能重复。辅助状态保存失败不会主动重发已确认送达的消息。
-- 消息使用纯文本，最长 4096 个字符；内容过长时截断正文并保留工作台链接。
+管理员在「后台设置 → 通知服务」配置企业自建应用的 App ID、App Secret 与服务区域（`https://open.feishu.cn` 或 `https://open.larksuite.com`）。应用需开启机器人能力、发送消息权限，并以长连接方式订阅 `im.message.receive_v1` 与 `card.action.trigger`。
+
+- **出站推送**：通过 tenant access token 调用 `/open-apis/im/v1/messages?receive_id_type=open_id`；带交互操作的提醒使用 Card JSON 2.0 按钮卡片，普通与第三方中继消息使用纯文本。
+- **入站长连接**：纯 Go 复用 `gorilla/websocket` 请求 `/callback/ws/endpoint` 并建立二进制 `pbbp2` 长连接（支持心跳、分片重组与 3 秒内 ACK），处理私聊 `/bind <绑定码>`、自然语言对话与卡片按钮回调（即时返回 Toast 并更新卡片）。
+- **接口**：管理员 `GET/PUT /api/settings/feishu`、`POST /api/settings/feishu/test`、`GET/PUT /api/settings/feishu/recipients/{userID}`；个人 `GET/PUT /api/settings/feishu/recipient`、`POST /api/settings/feishu/recipient/test`。
+
+## 微信 ClawBot（iLink）
+
+微信渠道采用个人独立扫码绑定，直接对接腾讯官方 iLink 协议（`https://ilinkai.weixin.qq.com`），无需部署 OpenClaw。
+
+1. 在「个人设置 → 通知推送」点击「扫码绑定」，页面在本地生成二维码（`POST /api/settings/channels/wechat/qr`），使用个人微信扫码确认（轮询 `GET /api/settings/channels/wechat/qr/{sessionId}`）。
+2. 绑定完成后，在微信中向 ClawBot 发送任意一条消息。服务端通过 `/ilink/bot/getupdates` 长轮询仅接收绑定本人（`from_user_id == ilink_user_id`）的私聊消息并持久化 `context_token`，此时状态切换为「已就绪」并可主动推送。
+3. 待办提醒推送附带快捷编号尾注（如 `回复 1 完成待办 · 2 推迟15分 · 3 推迟1小时`），10 分钟内直接回复数字即可执行；发送其他文本则转入本人 AI 对话。
+4. 若尚未获取 `context_token`，主动推送记为永久失败并提示先向机器人发送一条消息；若 iLink 返回会话过期（`-14`），自动停用当前绑定并停止轮询，需重新扫码。
+5. **接口**：`POST /api/settings/channels/wechat/qr`、`GET /api/settings/channels/wechat/qr/{sessionId}`、`GET/PUT /api/settings/channels/wechat`、`POST /api/settings/channels/wechat/test`。
+
+## 投递行为与限制
+
+- 外发通知先写入站内通知，再由各通道独立消费者（`core.notification.telegram`、`core.notification.feishu`、`core.notification.wechat`、`core.notification.mobile_push`）异步投递，互不阻塞 SSE 与其他通道。
+- 启用或更换接收目标后，只发送此后产生的新通知；停用服务、个人接收、账号或来源模块时跳过投递，历史收件箱不补发。
+- 通知未设置截止时间时默认投递窗口为创建后 15 分钟；超时或永久拒收终止重试，网络/5xx/429 使用指数退避重试（最多 12 次）。
+- 所有渠道拨号层受 SSRF 限制（拦截回环、内网与云元数据地址，禁止重定向），凭据与上游原始错误不透出到日志或前端接口。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/api/settings/telegram` | 管理员读取服务开关、密钥存在状态及本人投递状态 |
-| PUT | `/api/settings/telegram` | 管理员保存 `{ enabled, botToken, clearBotToken }`；兼容 `chatId` 只设置管理员本人的目标 |
-| POST | `/api/settings/telegram/test` | 管理员测试候选配置，不保存 |
-| GET / PUT | `/api/settings/telegram/recipient` | 读取本人目标和状态 / 保存 `{ enabled }`；普通用户不能提交 Chat ID |
-| POST | `/api/settings/telegram/recipient/test` | 测试已保存的本人目标 |
-| GET / PUT | `/api/settings/telegram/recipients/{userID}` | 管理员读取 / 分配 `{ enabled, chatId }` |
-
-接口使用平台鉴权、来源检查和 CSRF 保护。通道实现在 `internal/capabilities/notifications/telegram*.go`，前端个人接收与后台服务表单位于 `web/src/features/settings/`。测试使用本地传输替身，不发送真实消息。
+| GET / PUT | `/api/settings/telegram` | 管理员读取 / 保存 Telegram 服务配置 |
+| POST | `/api/settings/telegram/test` | 管理员测试候选 Telegram 配置 |
+| GET / PUT / POST | `/api/settings/telegram/recipient`、`/test` | 本人 Telegram 接收设置与测试 |
+| GET / PUT | `/api/settings/telegram/recipients/{userID}` | 管理员读取 / 分配用户 Telegram 目标 |
+| GET / PUT / POST | `/api/settings/feishu`、`/test` | 管理员飞书服务配置与连接测试 |
+| GET / PUT / POST | `/api/settings/feishu/recipient`、`/test` | 本人飞书接收开关与测试 |
+| GET / PUT | `/api/settings/feishu/recipients/{userID}` | 管理员读取 / 分配用户飞书 Open ID |
+| GET / POST / DELETE | `/api/settings/channels`、`/{channel}/bind-code`、`/{channel}` | 本人渠道总览、签发绑定码与解绑 |
+| POST / GET / PUT | `/api/settings/channels/wechat/{qr,qr/{id},test}` | 本人微信 ClawBot 扫码绑定、开关与测试 |
+| GET | `/api/notifications/deliveries` | 分页查询本人跨渠道投递记录 |
 
 ## 移动推送
 

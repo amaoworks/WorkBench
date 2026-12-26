@@ -58,6 +58,9 @@ type App struct {
 	database           *workbenchdb.Database
 	registry           *modules.Registry
 	dispatcher         *events.Dispatcher
+	channels           *notifications.Channels
+	feishuDispatcher   *events.Dispatcher
+	wechatDispatcher   *events.Dispatcher
 	telegramDispatcher *events.Dispatcher
 	telegram           *notifications.Telegram
 	mobileDispatcher   *events.Dispatcher
@@ -148,7 +151,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	authService.SetUserDisabledHandler(investmentModule.RevokeUser)
+
 	newsModule, err := news.New(news.Dependencies{DB: database.SQL(), Users: authService, Events: eventStore, Notifications: notificationService, AI: textAI})
 	if err != nil {
 		return nil, err
@@ -183,6 +186,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	}
 	telegramDispatcher.SetUserDirectory(authService)
 	mobilePushConfig.Allowed = enabled
+	mobilePushConfig.RecordDelivery = notificationService.RecordDelivery
 	mobilePush, err := mobilepush.New(database.SQL(), mobilePushConfig, auth.DeviceSessionID)
 	if err != nil {
 		return nil, err
@@ -199,11 +203,6 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	webhookDispatcher.SetUserDirectory(authService)
-	for _, dispatcher := range []*events.Dispatcher{dispatcher, telegramDispatcher, mobileDispatcher, webhookDispatcher} {
-		if err := dispatcher.Register(ctx); err != nil {
-			return nil, err
-		}
-	}
 	jobs := append(registry.Catalog().Jobs, maintenanceJob(database.SQL()))
 	scheduled, err := scheduler.New(ctx, database.SQL(), jobs, enabled, logger.With("component", "scheduler"))
 	if err != nil {
@@ -231,14 +230,36 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 		return nil, err
 	}
 	conversationHTTP := conversation.NewHTTPHandler(conversationService)
+	channels := notifications.NewChannels(notificationService, telegram, toolRuntime, conversationService)
+	authService.SetUserDisabledHandler(func(id string) { investmentModule.RevokeUser(id); channels.RevokeUser(id) })
+	authService.SetUserEnabledHandler(channels.UserEnabled)
+	feishuDispatcher, err := events.NewDispatcher(database.SQL(), eventStore, []contracts.EventConsumer{channels.Consumer("feishu")}, enabled, logger.With("component", "feishu"))
+	if err != nil {
+		_ = scheduled.Shutdown(context.Background())
+		return nil, err
+	}
+	wechatDispatcher, err := events.NewDispatcher(database.SQL(), eventStore, []contracts.EventConsumer{channels.Consumer("wechat")}, enabled, logger.With("component", "wechat"))
+	if err != nil {
+		_ = scheduled.Shutdown(context.Background())
+		return nil, err
+	}
+	feishuDispatcher.SetUserDirectory(authService)
+	wechatDispatcher.SetUserDirectory(authService)
 
 	application := &App{
 		open: open, mcp: mcp.Server{Runtime: toolRuntime}, hooks: hooks, webhookDispatcher: webhookDispatcher,
 		config: cfg, logger: logger, logLevel: logLevel, database: database, registry: registry,
 		dispatcher: dispatcher, scheduler: scheduled, auth: authService,
+		channels: channels, feishuDispatcher: feishuDispatcher, wechatDispatcher: wechatDispatcher,
 		telegram: telegram, telegramDispatcher: telegramDispatcher,
 		mobilePush: mobilePush, mobileDispatcher: mobileDispatcher,
 		builtins: builtins,
+	}
+	for _, d := range application.eventDispatchers() {
+		if err := d.Register(ctx); err != nil {
+			_ = scheduled.Shutdown(context.Background())
+			return nil, err
+		}
 	}
 	application.gateway = gateway
 	application.textAI = textAI
@@ -356,6 +377,8 @@ func (a *App) routes(
 		protected.Get("/api/dashboard/widgets", dashboardService.Catalog)
 		protected.Put("/api/dashboard/layout", dashboardService.Save)
 		protected.Delete("/api/dashboard/layout", dashboardService.Reset)
+		a.channels.Register(protected, a.auth.RequireAdmin)
+		protected.Get("/api/notifications/deliveries", notificationHTTP.Deliveries)
 		protected.Get("/api/notifications", notificationHTTP.List)
 		protected.Get("/api/notifications/unread-count", notificationHTTP.UnreadCount)
 		protected.Put("/api/notifications/read", notificationHTTP.MarkRead)
@@ -616,10 +639,19 @@ func maintenanceJob(db *sql.DB) contracts.JobDefinition {
 				return err
 			}
 			old := now.Add(-30 * 24 * time.Hour).UnixMilli()
-			for _, prune := range []func(context.Context, int64) error{queries.PruneAccess, queries.PruneGrants, queries.PruneClients, queries.PruneHookResults} {
+			for _, prune := range []func(context.Context, int64) error{queries.PruneDeliveries, queries.PruneAccess, queries.PruneGrants, queries.PruneClients, queries.PruneHookResults} {
 				if err := prune(ctx, old); err != nil {
 					return err
 				}
+			}
+			if err := queries.PruneReceipts(ctx, now.Add(-48*time.Hour).UnixMilli()); err != nil {
+				return err
+			}
+			if err := queries.PruneActions(ctx, now.UnixMilli()); err != nil {
+				return err
+			}
+			if err := queries.PruneCodes(ctx, now.UnixMilli()); err != nil {
+				return err
 			}
 			if err := queries.PrunePATs(ctx, sql.NullInt64{Int64: old, Valid: true}); err != nil {
 				return err
@@ -661,6 +693,10 @@ func (a *App) Run(ctx context.Context) error {
 	if err := a.scheduler.Start(runCtx); err != nil {
 		_ = a.shutdownScheduler(context.Background())
 		return fmt.Errorf("start scheduler: %w", err)
+	}
+	if a.channels != nil {
+		a.channels.Start(runCtx)
+		defer a.channels.Stop()
 	}
 	dispatchDone := make(chan error, len(a.eventDispatchers()))
 	var dispatchers sync.WaitGroup
@@ -705,7 +741,7 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 func (a *App) eventDispatchers() []*events.Dispatcher {
-	all := []*events.Dispatcher{a.dispatcher, a.telegramDispatcher, a.mobileDispatcher, a.webhookDispatcher}
+	all := []*events.Dispatcher{a.dispatcher, a.telegramDispatcher, a.feishuDispatcher, a.wechatDispatcher, a.mobileDispatcher, a.webhookDispatcher}
 	result := make([]*events.Dispatcher, 0, len(all))
 	for _, dispatcher := range all {
 		if dispatcher != nil {
@@ -730,6 +766,9 @@ func (a *App) shutdownScheduler(ctx context.Context) error {
 func (a *App) Close() error {
 	var result error
 	a.closeOnce.Do(func() {
+		if a.channels != nil {
+			a.channels.Stop()
+		}
 		if err := a.shutdownScheduler(context.Background()); err != nil {
 			result = err
 			return

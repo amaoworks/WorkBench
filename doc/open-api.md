@@ -62,7 +62,7 @@ curl -X POST https://workbench.example.com/api/v1/notifications \
 | `title` | `string`（必填） | 通知标题（纯文本） |
 | `content` | `string`（必填） | 通知正文（纯文本） |
 | `severity` | `string` | `info`（默认）、`warning`、`error` |
-| `channels` | `string[]` | 可选目标通道，支持 `telegram`、`mobile_push`；省略表示转发到所有已启用通道；传 `[]` 表示仅写入站内通知 |
+| `channels` | `string[]` | 可选目标通道，支持 `telegram`、`feishu`、`wechat`、`mobile_push`；省略表示转发到所有已启用通道；传 `[]` 表示仅写入站内通知 |
 | `actionLabel` | `string` | 可选跳转按钮文案 |
 | `actionRoute` | `string` | 可选站内跳转路径（以 `/` 开头，不含 `\`） |
 | `expiresAt` | `RFC3339` | 可选外部投递截止时间；省略时使用通道默认窗口（15 分钟） |

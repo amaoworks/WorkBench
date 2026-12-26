@@ -34,7 +34,7 @@ WHERE user_id=? AND id=? AND revision=? AND next_fire_at=?;
 SELECT * FROM todo_reminders WHERE user_id=? AND task_id=? AND offset_minutes IS NOT NULL ORDER BY id;
 
 -- name: GetReminder :one
-SELECT sqlc.embed(r), t.title AS task_title, t.due_at AS task_due_at, t.completed_at, t.paused_at
+SELECT sqlc.embed(r), t.revision AS task_revision, t.title AS task_title, t.due_at AS task_due_at, t.completed_at, t.paused_at
 FROM todo_reminders r LEFT JOIN todo_tasks t ON t.user_id=r.user_id AND t.id=r.task_id
 WHERE r.user_id=? AND r.id=?;
 

@@ -117,7 +117,7 @@ export WORKBENCH_DATA='./data/data.db'
 |---|---|---|
 | 外观 | `appearance` | 风格 宝蓝（默认）或 陶橙；浅色、深色、跟随系统（默认）主题；减少动态效果，自动保存 |
 | 业务 | `modules` | 待办 Wallos 订阅 JSON 导入、资讯 AI 处理及语言/存储/简报偏好、Schwab 本人授权与断开、主行情源和共享夜盘只读状态 |
-| 通知推送 | `notifications` | 本人接收开关、目标展示、测试消息和投递状态，见[外部通知](notifications.md) |
+| 通知推送 | `notifications` | Telegram、飞书与微信 ClawBot 个人绑定、接收开关、测试发送与跨渠道投递记录，见[外部通知](notifications.md) |
 | 开放接入 | `integrations` | 个人访问令牌（PAT）与调用审计、Webhook 订阅与测试、OAuth 授权应用撤销与 MCP 地址，见[开放 API 与 MCP](open-api.md) |
 | 账户安全 | `security` | 验证当前密码后修改本人密码、管理本人登录设备；改密使本人的已有登录失效 |
 
@@ -130,7 +130,7 @@ export WORKBENCH_DATA='./data/data.db'
 | 用户管理 | `users` | 创建用户、角色、禁用、重置密码及分配通知目标 |
 | 业务管理 | `modules` | 业务启停、运行重试、历史外部业务管理；投资的 Schwab 应用凭据与回调、富途 AppKey、夜盘总开关 |
 | AI 服务 | `ai` | 开关、端点、密钥、模型获取与添加、默认模型、测试连接；端点须兼容 Responses API，保存后新请求使用新 Provider |
-| 通知服务 | `notifications` | Telegram Bot Token 和共享服务开关；接收目标在用户管理中分配 |
+| 通知服务 | `notifications` | Telegram Bot 与飞书企业自建应用共享服务配置；接收目标可在用户管理分配或由用户自助绑定 |
 | 数据与运行 | `data` | 日志等级、数据库类型和部署参数；SQLite 全库在线备份，PostgreSQL 外部备份提示 |
 
 AI 服务共用一个接口地址和 API Key。点击「获取模型」读取该端点的 `/models`，将所需模型添加到可用列表；也可手动输入模型 ID，最多添加 50 个。获取列表不保存配置，也不验证模型是否支持 Responses API；「测试连接」使用所选默认模型。默认模型用于新对话与资讯等自动任务，对话中可逐轮切换模型并沿用历史。旧的单模型配置自动作为默认模型和首个可用模型。

@@ -21,6 +21,8 @@ import (
 const telegramConsumerID = "core.notification.telegram"
 
 type telegramConfig struct {
+	note        contracts.Notification
+	buttons     [][]map[string]string
 	Enabled     bool   `json:"enabled"`
 	BotToken    string `json:"botToken"`
 	ChatID      string `json:"chatId"`
@@ -37,6 +39,7 @@ type telegramStatus struct {
 // Telegram uses the existing durable event deliveries. A separate dispatcher
 // keeps HTTP timeouts and per-chat pacing out of the browser SSE delivery path.
 type Telegram struct {
+	channels  *Channels
 	db        *sql.DB
 	logger    *slog.Logger
 	publicURL string
@@ -76,25 +79,28 @@ func NewTelegram(db *sql.DB, publicURL string, allowed func(contracts.ModuleID) 
 		logger = slog.Default()
 	}
 	return &Telegram{db: db, logger: logger, publicURL: strings.TrimRight(publicURL, "/"), allowed: allowed, rates: make(map[string]*telegramRate),
-		client:  &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		client:  restrictedClient(10 * time.Second),
 		baseURL: "https://api.telegram.org", now: time.Now}
 }
 
 func (*Telegram) ID() string { return "telegram" }
 
 func (t *Telegram) Consumer() contracts.EventConsumer {
-	return contracts.EventConsumer{ID: telegramConsumerID, Module: "core", Topics: []string{"core.notification.created"}, Timeout: 15 * time.Second, MaxAttempts: 12,
+	return notificationConsumer(t.db, telegramConsumerID, t.Deliver)
+}
+func notificationConsumer(database *sql.DB, id string, deliver func(context.Context, contracts.Notification) error) contracts.EventConsumer {
+	return contracts.EventConsumer{ID: contracts.ConsumerID(id), Module: "core", Topics: []string{"core.notification.created"}, Timeout: 15 * time.Second, MaxAttempts: 12,
 		Handler: func(ctx context.Context, event contracts.Event) error {
 			var payload struct {
 				NotificationID string `json:"notificationId"`
 			}
 			if json.Unmarshal(event.Payload, &payload) != nil || payload.NotificationID == "" {
-				return &telegramError{message: "通知事件格式无效", permanent: true}
+				return &providerError{message: "通知事件格式无效", permanent: true}
 			}
 			if event.UserID == "" || contracts.UserID(ctx) != event.UserID {
-				return &telegramError{message: "notification event owner is required", permanent: true}
+				return &providerError{message: "notification event owner is required", permanent: true}
 			}
-			row, err := dbsqlc.New(t.db).GetNotificationByID(ctx, dbsqlc.GetNotificationByIDParams{ID: payload.NotificationID, RecipientID: event.UserID})
+			row, err := dbsqlc.New(database).GetNotificationByID(ctx, dbsqlc.GetNotificationByIDParams{ID: payload.NotificationID, RecipientID: event.UserID})
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
@@ -108,13 +114,12 @@ func (t *Telegram) Consumer() contracts.EventConsumer {
 				SourceEventID: contracts.EventID(row.SourceEventID), CreatedAt: time.UnixMilli(row.CreatedAt).UTC(),
 				ReadAt: nullableTime(row.ReadAt), ArchivedAt: nullableTime(row.ArchivedAt), ExpiresAt: nullableTime(row.ExpiresAt),
 			}
-			return t.Deliver(ctx, note)
+			return deliver(ctx, note)
 		}}
 }
 
 func (t *Telegram) load(ctx context.Context, section string, target any) error {
-	var raw string
-	err := t.db.QueryRowContext(ctx, "SELECT value FROM workspace_settings WHERE section = ?", section).Scan(&raw)
+	raw, err := dbsqlc.New(t.db).GetChannelSetting(ctx, section)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -129,8 +134,7 @@ func (t *Telegram) save(ctx context.Context, section string, value any) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.db.ExecContext(ctx, "INSERT INTO workspace_settings(section,value) VALUES(?,?) ON CONFLICT(section) DO UPDATE SET value=excluded.value", section, string(raw))
-	return err
+	return dbsqlc.New(t.db).SaveChannelSetting(ctx, dbsqlc.SaveChannelSettingParams{Section: section, Value: string(raw)})
 }
 
 func (t *Telegram) Deliver(ctx context.Context, note contracts.Notification) error {
@@ -138,7 +142,7 @@ func (t *Telegram) Deliver(ctx context.Context, note contracts.Notification) err
 		return nil
 	}
 	if note.RecipientID == "" || (contracts.UserID(ctx) != "" && contracts.UserID(ctx) != note.RecipientID) {
-		return &telegramError{message: "notification recipient is required", permanent: true}
+		return &providerError{message: "notification recipient is required", permanent: true}
 	}
 	active, err := t.recipientActive(ctx, note.RecipientID)
 	if err != nil {
@@ -168,7 +172,21 @@ func (t *Telegram) Deliver(ctx context.Context, note contracts.Notification) err
 		return nil
 	}
 	if (note.ExpiresAt == nil && now.Sub(note.CreatedAt) > 15*time.Minute) || (note.ExpiresAt != nil && !now.Before(*note.ExpiresAt)) {
-		return &telegramError{message: "通知已超过投递有效期，停止补发，请查看站内记录", permanent: true}
+		return &providerError{message: "通知已超过投递有效期，停止补发，请查看站内记录", permanent: true}
+	}
+	config.note = note
+	q := dbsqlc.New(t.db)
+	b, e := q.ResolvePeer(ctx, dbsqlc.ResolvePeerParams{Channel: "telegram", PeerID: config.ChatID, Generation: config.Generation})
+	if e == nil && b.UserID == note.RecipientID && note.CreatedAt.UnixMilli() >= b.ActivatedAt {
+		actions, err := q.LiveActions(ctx, dbsqlc.LiveActionsParams{UserID: b.UserID, NotificationID: note.ID, ExpiresAt: now.UnixMilli()})
+		if err != nil {
+			return err
+		}
+		for _, a := range actions {
+			config.buttons = append(config.buttons, []map[string]string{{"text": a.Label, "callback_data": "a:" + a.Token}})
+		}
+	} else if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return e
 	}
 	return t.sendTracked(ctx, config, telegramContent(note, t.publicURL))
 }
@@ -207,7 +225,7 @@ func (t *Telegram) sendRateLimited(ctx context.Context, config telegramConfig, c
 		t.rates[botID] = rate
 	}
 	if delay := rate.blockedUntil.Sub(t.now()); delay > 0 {
-		return &telegramError{message: "Telegram 请求受限，等待重试", retryAfter: delay}
+		return &providerError{message: "Telegram 请求受限，等待重试", retryAfter: delay}
 	}
 	if wait := rate.nextSend.Sub(t.now()); wait > 0 {
 		timer := time.NewTimer(wait)
@@ -218,24 +236,28 @@ func (t *Telegram) sendRateLimited(ctx context.Context, config telegramConfig, c
 		case <-timer.C:
 		}
 	}
+	start := t.now()
 	err := t.send(ctx, config, content)
+	if config.note.ID != "" && t.channels != nil {
+		t.channels.service.RecordDelivery(ctx, config.note, "telegram", start, err)
+	}
 	rate.nextSend = t.now().Add(3100 * time.Millisecond)
-	var limit *telegramError
+	var limit *providerError
 	if errors.As(err, &limit) && limit.retryAfter > 0 {
 		rate.blockedUntil = t.now().Add(limit.retryAfter)
 	}
 	return err
 }
 
-type telegramError struct {
+type providerError struct {
 	message    string
 	retryAfter time.Duration
 	permanent  bool
 }
 
-func (e *telegramError) Error() string             { return e.message }
-func (e *telegramError) RetryAfter() time.Duration { return e.retryAfter }
-func (e *telegramError) Permanent() bool           { return e.permanent }
+func (e *providerError) Error() string             { return e.message }
+func (e *providerError) RetryAfter() time.Duration { return e.retryAfter }
+func (e *providerError) Permanent() bool           { return e.permanent }
 
 func telegramText(value string) string {
 	const limit = 4096
@@ -276,7 +298,11 @@ func telegramContent(note contracts.Notification, publicURL string) string {
 }
 
 func (t *Telegram) send(ctx context.Context, config telegramConfig, content string) error {
-	raw, _ := json.Marshal(map[string]any{"chat_id": config.ChatID, "text": telegramText(content), "link_preview_options": map[string]bool{"is_disabled": true}})
+	body := map[string]any{"chat_id": config.ChatID, "text": telegramText(content), "link_preview_options": map[string]bool{"is_disabled": true}}
+	if len(config.buttons) > 0 {
+		body["reply_markup"] = map[string]any{"inline_keyboard": config.buttons}
+	}
+	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.baseURL+"/bot"+config.BotToken+"/sendMessage", bytes.NewReader(raw))
 	if err != nil {
 		return errors.New("无法创建 Telegram 请求")
@@ -307,10 +333,10 @@ func (t *Telegram) send(ctx context.Context, config telegramConfig, content stri
 			seconds = max(seconds, header)
 		}
 		seconds = max(1, min(seconds, 86400))
-		return &telegramError{message: "Telegram 请求受限，等待重试", retryAfter: time.Duration(seconds) * time.Second}
+		return &providerError{message: "Telegram 请求受限，等待重试", retryAfter: time.Duration(seconds) * time.Second}
 	}
 	if code == 400 || code == 401 || code == 403 || code == 404 {
-		return &telegramError{message: "Telegram 拒绝发送，请检查 Bot Token、Chat ID 以及机器人会话/群组权限", permanent: true}
+		return &providerError{message: "Telegram 拒绝发送，请检查 Bot Token、Chat ID 以及机器人会话/群组权限", permanent: true}
 	}
 	if code < 200 || code >= 300 || decodeErr != nil || !result.OK {
 		return errors.New("Telegram 发送失败，稍后重试")
