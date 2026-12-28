@@ -21,6 +21,7 @@ import (
 func TestOIDCIdentityAndSessionRecheck(t *testing.T) {
 	ctx := context.Background()
 	var denied atomic.Bool
+	var checks atomic.Int32
 	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -28,6 +29,7 @@ func TestOIDCIdentityAndSessionRecheck(t *testing.T) {
 			base := "http://" + r.Host
 			_ = json.NewEncoder(w).Encode(map[string]string{"issuer": base, "userinfo_endpoint": base + "/userinfo"})
 		case "/userinfo":
+			checks.Add(1)
 			if r.Header.Get("Authorization") != "Bearer fixture-access-token" || denied.Load() {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
@@ -111,10 +113,16 @@ func TestOIDCIdentityAndSessionRecheck(t *testing.T) {
 	if w := call(); w.Code != http.StatusNoContent {
 		t.Fatalf("administrator rejected: %d %s", w.Code, w.Body)
 	}
+	if checks.Load() != 0 {
+		t.Fatal("fresh session contacted UserInfo")
+	}
 	now := time.Now().Add(oidcCheckEvery + time.Second)
 	s.now = func() time.Time { return now }
 	if w := call(); w.Code != http.StatusForbidden {
 		t.Fatalf("removed group still grants admin: %d %s", w.Code, w.Body)
+	}
+	if w := call(); w.Code != http.StatusForbidden || checks.Load() != 1 {
+		t.Fatalf("expected cached demotion, status=%d UserInfo calls=%d", w.Code, checks.Load())
 	}
 	now = now.Add(oidcCheckEvery)
 	denied.Store(true)
