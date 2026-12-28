@@ -13,8 +13,10 @@ import {
 import {
   formatOffsetMinutes,
   formatRepeatMinutes,
+  formatSnoozeTime,
   reminderLabel,
   snoozeTargetISO,
+  tomorrowSnoozeLabel,
 } from "./taskActions";
 import type { Reminder } from "./schema";
 import { Badge } from "../../components/ui/Badge";
@@ -66,9 +68,9 @@ export function RemindersView({ now }: { now: Date }) {
 
   const snooze = useMutation({
     mutationFn: snoozeReminder,
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       refresh();
-      toast.success("提醒已推迟");
+      toast.success(`已推迟至 ${formatSnoozeTime(variables.until)}`);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -167,7 +169,11 @@ export function RemindersView({ now }: { now: Date }) {
       {items.length > 0 && (
         <Card className="overflow-hidden">
           {items.map((item) => {
+            const label = reminderLabel(item);
             const overdue = Boolean(item.nextFireAt && new Date(item.nextFireAt).getTime() < now.getTime());
+            const label15m = formatSnoozeTime(snoozeTargetISO("15m", item.nextFireAt, now), now);
+            const label1h = formatSnoozeTime(snoozeTargetISO("1h", item.nextFireAt, now), now);
+            const labelTomorrow = tomorrowSnoozeLabel(item.nextFireAt, now);
             const meta = [
               item.taskId ? "关联待办" : "独立提醒",
               item.kind === "relative" ? formatOffsetMinutes(item.offsetMinutes ?? 0) : "",
@@ -181,7 +187,7 @@ export function RemindersView({ now }: { now: Date }) {
                   <Bell size={14} />
                 </span>
                 <div className="nm">
-                  <b>{reminderLabel(item)}</b>
+                  <b>{label}</b>
                   <small>{meta}</small>
                 </div>
                 <div className="rt">
@@ -196,7 +202,8 @@ export function RemindersView({ now }: { now: Date }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    aria-label={`推迟 15 分钟：${reminderLabel(item)}`}
+                    title={`推迟至 ${label15m}`}
+                    aria-label={`推迟至 ${label15m}：${label}`}
                     disabled={snooze.isPending}
                     onClick={() =>
                       snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO("15m", item.nextFireAt) })
@@ -208,7 +215,8 @@ export function RemindersView({ now }: { now: Date }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    aria-label={`推迟 1 小时：${reminderLabel(item)}`}
+                    title={`推迟至 ${label1h}`}
+                    aria-label={`推迟至 ${label1h}：${label}`}
                     disabled={snooze.isPending}
                     onClick={() =>
                       snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO("1h", item.nextFireAt) })
@@ -220,20 +228,21 @@ export function RemindersView({ now }: { now: Date }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    aria-label={`推迟到明天：${reminderLabel(item)}`}
+                    title={`推迟至 ${labelTomorrow}`}
+                    aria-label={`推迟至 ${labelTomorrow}：${label}`}
                     disabled={snooze.isPending}
                     onClick={() =>
                       snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO("tomorrow", item.nextFireAt) })
                     }
                   >
-                    明天
+                    {labelTomorrow}
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     className="task-delete text-[var(--muted)] hover:text-[var(--danger)] focus-visible:text-[var(--danger)]"
-                    aria-label={`删除 ${reminderLabel(item)}`}
+                    aria-label={`删除 ${label}`}
                     onClick={(event) => deletion.request(item, event.currentTarget)}
                   >
                     <Trash2 size={14} />

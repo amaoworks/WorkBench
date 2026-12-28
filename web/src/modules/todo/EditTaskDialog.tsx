@@ -21,6 +21,7 @@ import {
   formatOffsetMinutes,
   formatRecurrence,
   formatRepeatMinutes,
+  formatSnoozeTime,
   mergeTaskDraft,
   snoozeTargetISO,
   taskDraft,
@@ -453,9 +454,9 @@ function TaskRemindersTab({ task }: { task: Task }) {
   });
   const snooze = useMutation({
     mutationFn: snoozeReminder,
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       refresh();
-      toast.success("提醒已推迟");
+      toast.success(`已推迟至 ${formatSnoozeTime(variables.until)}`);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -612,6 +613,8 @@ function ReminderItemRow({
         ? formatDateTime(item.at, { seconds: false })
         : "指定时间";
   const label = item.title || trigger;
+  const label15m = formatSnoozeTime(snoozeTargetISO("15m", item.nextFireAt));
+  const label1h = formatSnoozeTime(snoozeTargetISO("1h", item.nextFireAt));
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
       <div className="min-w-0 flex-1">
@@ -631,10 +634,26 @@ function ReminderItemRow({
         </p>
       </div>
       <div className="flex items-center gap-1">
-        <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`推迟 15 分钟：${label}`} onClick={() => onSnooze("15m")}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          title={`推迟至 ${label15m}`}
+          aria-label={`推迟至 ${label15m}：${label}`}
+          onClick={() => onSnooze("15m")}
+        >
           +15分
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} aria-label={`推迟 1 小时：${label}`} onClick={() => onSnooze("1h")}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          title={`推迟至 ${label1h}`}
+          aria-label={`推迟至 ${label1h}：${label}`}
+          onClick={() => onSnooze("1h")}
+        >
           +1时
         </Button>
         <Button

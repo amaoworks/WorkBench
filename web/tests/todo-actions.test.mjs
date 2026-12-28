@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { snoozeTargetISO } from "../src/modules/todo/taskActions.ts";
+import { formatSnoozeTime, snoozeTargetISO, tomorrowSnoozeLabel } from "../src/modules/todo/taskActions.ts";
 
 test("snoozeTargetISO advances from a future nextFireAt instead of pulling earlier", () => {
   const now = new Date("2026-12-28T11:40:00.000Z");
@@ -36,4 +36,27 @@ test("snoozeTargetISO tomorrow preset moves to 09:00 after max(now, nextFireAt)"
   assert.equal(fromFuture.getDate(), 31);
   assert.equal(fromFuture.getHours(), 9);
   assert.equal(fromFuture.getMinutes(), 0);
+});
+
+test("formatSnoozeTime formats same day, tomorrow, later this year, and next year clearly", () => {
+  const now = new Date(2026, 11, 28, 19, 40, 0, 0);
+
+  assert.equal(formatSnoozeTime(new Date(2026, 11, 28, 23, 5, 0, 0).toISOString(), now), "23:05");
+  assert.equal(formatSnoozeTime(new Date(2026, 11, 29, 9, 0, 0, 0).toISOString(), now), "明天 09:00");
+  assert.equal(formatSnoozeTime(new Date(2026, 11, 31, 9, 0, 0, 0).toISOString(), now), "12/31 09:00");
+  assert.equal(formatSnoozeTime(new Date(2027, 0, 1, 9, 0, 0, 0).toISOString(), now), "2027/1/1 09:00");
+});
+
+test("tomorrowSnoozeLabel reflects actual target date when reminder is already on a future date", () => {
+  const now = new Date(2026, 11, 28, 19, 40, 0, 0);
+  const todayLater = new Date(2026, 11, 28, 22, 0, 0, 0).toISOString();
+  const overdue = new Date(2026, 11, 26, 10, 0, 0, 0).toISOString();
+  const tomorrow = new Date(2026, 11, 29, 14, 0, 0, 0).toISOString();
+  const yearEnd = new Date(2026, 11, 31, 14, 0, 0, 0).toISOString();
+
+  assert.equal(tomorrowSnoozeLabel(null, now), "明天 09:00");
+  assert.equal(tomorrowSnoozeLabel(todayLater, now), "明天 09:00");
+  assert.equal(tomorrowSnoozeLabel(overdue, now), "明天 09:00");
+  assert.equal(tomorrowSnoozeLabel(tomorrow, now), "12/30 09:00");
+  assert.equal(tomorrowSnoozeLabel(yearEnd, now), "2027/1/1 09:00");
 });

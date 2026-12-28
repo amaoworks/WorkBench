@@ -24,6 +24,7 @@ import {
 import {
   emptyTaskDraft,
   formatRecurrence,
+  formatSnoozeTime,
   prepareTaskCreate,
   reminderLabel,
   snoozeTargetISO,
@@ -303,9 +304,9 @@ export default function TodoPage() {
 
   const snooze = useMutation({
     mutationFn: snoozeReminder,
-    onSuccess: () => {
+    onSuccess: (_data, variables) => {
       refresh();
-      toast.success("提醒已推迟");
+      toast.success(`已推迟至 ${formatSnoozeTime(variables.until)}`);
     },
     onError: (error) => toast.error(error.message),
   });

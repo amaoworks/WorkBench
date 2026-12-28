@@ -170,6 +170,8 @@ export function reminderLabel(reminder: Reminder): string {
   return reminder.title || reminder.taskTitle || "提醒";
 }
 
+const DAY_MS = 86_400_000;
+
 export function snoozeTargetISO(
   preset: "15m" | "1h" | "tomorrow",
   currentFireAt?: string | null,
@@ -182,6 +184,25 @@ export function snoozeTargetISO(
   const base = new Date(baseMs);
   const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 9, 0, 0, 0);
   return next.toISOString();
+}
+
+export function formatSnoozeTime(iso: string, now: Date = new Date()): string {
+  const target = new Date(iso);
+  if (!Number.isFinite(target.getTime())) return "";
+  const clock = `${String(target.getHours()).padStart(2, "0")}:${String(target.getMinutes()).padStart(2, "0")}`;
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  const diffDays = Math.round((targetStart - todayStart) / DAY_MS);
+  if (diffDays === 0) return clock;
+  if (diffDays === 1) return `明天 ${clock}`;
+  if (target.getFullYear() === now.getFullYear()) {
+    return `${target.getMonth() + 1}/${target.getDate()} ${clock}`;
+  }
+  return `${target.getFullYear()}/${target.getMonth() + 1}/${target.getDate()} ${clock}`;
+}
+
+export function tomorrowSnoozeLabel(currentFireAt?: string | null, now: Date = new Date()): string {
+  return formatSnoozeTime(snoozeTargetISO("tomorrow", currentFireAt, now), now);
 }
 
 type TodayItem = TodoToday["items"][number];

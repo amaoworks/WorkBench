@@ -74,23 +74,12 @@ export function Layout() {
   const sidebarKey = userStorageKey(user.id, "sidebar.collapsed.v1");
   const modules = useModules();
   const [aiOpen, setAIOpen] = useState(false);
-  const [savedCollapsed, setSavedCollapsed] = useState(() => readCollapsed(sidebarKey));
+  const [aiBusy, setAIBusy] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readCollapsed(sidebarKey));
   const settings = useSettings();
   const location = useLocation();
-  const isChartRoute = location.pathname === "/investment" && new URLSearchParams(location.search).get("tab") !== "monitor";
-  const [chartExpanded, setChartExpanded] = useState(false);
-  const [prevChartRoute, setPrevChartRoute] = useState(isChartRoute);
-  if (isChartRoute !== prevChartRoute) {
-    setPrevChartRoute(isChartRoute);
-    setChartExpanded(false);
-  }
-  const sidebarCollapsed = isChartRoute ? !chartExpanded : savedCollapsed;
   function toggleSidebar() {
-    if (isChartRoute) {
-      setChartExpanded((value) => !value);
-      return;
-    }
-    setSavedCollapsed((value) => {
+    setSidebarCollapsed((value) => {
       const next = !value;
       writeCollapsed(sidebarKey, next);
       return next;
@@ -231,12 +220,18 @@ export function Layout() {
 
   return (
     <ThemeContext.Provider value={dark ? "dark" : "light"}>
-      <div className="workbench-shell" data-has-mobile-subnav={hasMobileSubnav ? "true" : undefined}>
+      <div
+        className="workbench-shell"
+        data-sidebar-collapsed={sidebarCollapsed ? "true" : undefined}
+        data-has-mobile-subnav={hasMobileSubnav ? "true" : undefined}
+      >
         <Sidebar
           entries={entries}
           collapsed={sidebarCollapsed}
           onToggleCollapse={toggleSidebar}
-          onOpenAI={() => setAIOpen(true)}
+          aiOpen={aiOpen}
+          aiBusy={aiBusy}
+          onToggleAI={() => setAIOpen((value) => !value)}
         />
         <div className="workspace-content">
           <MobileTopBar title={mobileTitle} activeEntry={activeEntry} onOpenAI={() => setAIOpen(true)} />
@@ -268,6 +263,7 @@ export function Layout() {
         <AIPanel
           open={aiOpen}
           onClose={() => setAIOpen(false)}
+          onBusyChange={setAIBusy}
           context={context ? { route: location.pathname + location.search, label: context } : undefined}
         />
       </div>

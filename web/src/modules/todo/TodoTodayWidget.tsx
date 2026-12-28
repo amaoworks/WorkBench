@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bell, Repeat } from "lucide-react";
+import { Bell, ChevronDown, Repeat } from "lucide-react";
 import { toast } from "sonner";
 import type { Widget } from "../../shared/schema";
 import { Badge } from "../../components/ui/Badge";
@@ -15,6 +15,7 @@ import { completeTask, snoozeReminder, undoTaskCompletion, updateTask, useTodoTo
 import {
   applyWidgetCompletion,
   formatRecurrence,
+  formatSnoozeTime,
   reminderLabel,
   snoozeTargetISO,
   type WidgetCompletedEntry,
@@ -48,6 +49,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
   const client = useQueryClient();
   // Completed occurrences stay visible (struck through) until leaving the page so a misclick can be undone.
   const [recent, setDone] = useState<WidgetCompletedEntry[]>([]);
+  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
   const done = recent.filter((entry) => {
     if (entry.completionRevision) return true;
     return !today.data?.items.some((open) => open.id === entry.item.id && open.revision >= entry.task.revision);
@@ -97,8 +99,8 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
 
   const snooze = useMutation({
     mutationFn: snoozeReminder,
-    onSuccess: () => {
-      toast.success("提醒已推迟 1 小时");
+    onSuccess: (_data, variables) => {
+      toast.success(`已推迟至 ${formatSnoozeTime(variables.until)}`);
       return client.invalidateQueries({ queryKey: moduleQueryKey("todo") });
     },
     onError: (error) => toast.error(error.message),
@@ -134,15 +136,24 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
   const open = data.items.filter((item) => !closedOrdinaryIds.has(item.id));
   const openIds = new Set(open.map((item) => item.id));
 
-  // Fold task-linked today reminders onto their task row to avoid duplicating titles in two sections.
-  const taskReminder = new Map<string, Reminder>();
+  // Fold task-linked today reminders onto their task row while keeping every reminder accessible.
+  const taskReminders = new Map<string, Reminder[]>();
   const extraReminders: Reminder[] = [];
   for (const reminder of data.reminders) {
     if (reminder.taskId && openIds.has(reminder.taskId)) {
-      if (!taskReminder.has(reminder.taskId)) taskReminder.set(reminder.taskId, reminder);
+      const list = taskReminders.get(reminder.taskId);
+      if (list) list.push(reminder);
+      else taskReminders.set(reminder.taskId, [reminder]);
     } else {
       extraReminders.push(reminder);
     }
+  }
+  for (const list of taskReminders.values()) {
+    list.sort(
+      (a, b) =>
+        (a.nextFireAt ? Date.parse(a.nextFireAt) : Number.POSITIVE_INFINITY) -
+        (b.nextFireAt ? Date.parse(b.nextFireAt) : Number.POSITIVE_INFINITY),
+    );
   }
 
   const upcoming = data.upcomingRecurring.filter(
@@ -163,7 +174,10 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
           <ul className="ov-list" aria-label="今天要处理的任务">
             {open.map((item) => {
               const due = dueLabel(item);
-              const linkedReminder = taskReminder.get(item.id);
+              const linked = taskReminders.get(item.id) ?? [];
+              const firstReminder = linked[0];
+              const hasMore = linked.length > 1;
+              const expanded = hasMore && Boolean(expandedTasks[item.id]);
               return (
                 <li key={item.id} className="ov-item">
                   <TaskCheck
@@ -174,20 +188,75 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
                   />
                   <div className="ov-item-text">
                     <p className="ov-item-title">{item.title}</p>
-                    {(due || item.recurrence || linkedReminder?.nextFireAt) && (
-                      <p className="ov-note flex flex-wrap items-center gap-1">
+                    {(due || item.recurrence || firstReminder?.nextFireAt || hasMore) && (
+                      <div className="ov-note flex flex-wrap items-center gap-1">
                         {due && <Badge tone={due.tone}>{due.text}</Badge>}
                         {item.recurrence && <Badge tone="neutral">{formatRecurrence(item.recurrence)}</Badge>}
-                        {linkedReminder?.nextFireAt && (
+                        {firstReminder?.nextFireAt && (
                           <Badge tone="info">
                             <Bell size={10} aria-hidden="true" />
-                            {formatClock(linkedReminder.nextFireAt)}
+                            {formatClock(firstReminder.nextFireAt)}
                           </Badge>
                         )}
-                      </p>
+                        {hasMore && (
+                          <button
+                            type="button"
+                            className="ov-reminder-toggle focus-ring"
+                            aria-expanded={expanded}
+                            aria-label={
+                              expanded
+                                ? `收起 ${linked.length} 条提醒：${item.title}`
+                                : `展开全部 ${linked.length} 条提醒：${item.title}`
+                            }
+                            onClick={() =>
+                              setExpandedTasks((current) => ({ ...current, [item.id]: !current[item.id] }))
+                            }
+                          >
+                            <span>+{linked.length - 1}</span>
+                            <ChevronDown
+                              size={11}
+                              className={cn("transition-transform", expanded && "rotate-180")}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {expanded && (
+                      <ul className="ov-subreminders" aria-label={`${item.title} 的提醒`}>
+                        {linked.map((reminder) => {
+                          const note = reminder.title && reminder.title !== item.title ? reminder.title : "";
+                          const time = reminder.nextFireAt ? formatClock(reminder.nextFireAt) : "";
+                          return (
+                            <li key={reminder.id} className="ov-subreminder-row">
+                              <span className="ov-subreminder-meta">
+                                <Bell size={11} aria-hidden="true" />
+                                {time && <span className="tabular-nums">{time}</span>}
+                                {note && <span className="truncate text-[var(--muted)]">{note}</span>}
+                              </span>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={snooze.isPending}
+                                aria-label={`推迟 ${time || "提醒"} 1 小时：${note || item.title}`}
+                                onClick={() =>
+                                  snooze.mutate({
+                                    id: reminder.id,
+                                    revision: reminder.revision,
+                                    until: snoozeTargetISO("1h", reminder.nextFireAt),
+                                  })
+                                }
+                              >
+                                +1时
+                              </Button>
+                            </li>
+                          );
+                        })}
+                      </ul>
                     )}
                   </div>
-                  {linkedReminder && (
+                  {firstReminder && !expanded && (
                     <Button
                       type="button"
                       size="sm"
@@ -196,9 +265,9 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
                       aria-label={`推迟 1 小时：${item.title}`}
                       onClick={() =>
                         snooze.mutate({
-                          id: linkedReminder.id,
-                          revision: linkedReminder.revision,
-                          until: snoozeTargetISO("1h", linkedReminder.nextFireAt),
+                          id: firstReminder.id,
+                          revision: firstReminder.revision,
+                          until: snoozeTargetISO("1h", firstReminder.nextFireAt),
                         })
                       }
                     >

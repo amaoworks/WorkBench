@@ -192,10 +192,14 @@ html[data-motion="reduced"] *::after { animation-duration: 0.01ms !important; an
    3. Workspace Shell — Collapsible Left Sidebar + Framed Pane + Mobile Bottom Bar
    ========================================================================== */
 .workbench-shell {
+  --sidebar-current-w: var(--sidebar-w);
   display: flex;
   min-height: 100dvh;
   background: var(--frame);
   color: var(--ink);
+}
+.workbench-shell[data-sidebar-collapsed="true"] {
+  --sidebar-current-w: var(--sidebar-collapsed-w);
 }
 .brand-mark {
   display: grid;
@@ -353,21 +357,10 @@ html[data-motion="reduced"] *::after { animation-duration: 0.01ms !important; an
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.workspace-nav-group-row {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.workspace-nav-chevron {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 32px;
-  flex-shrink: 0;
-  border-radius: var(--radius-sm);
+.workspace-nav-caret {
   color: var(--muted);
+  flex-shrink: 0;
 }
-.workspace-nav-chevron:hover { background: var(--soft); color: var(--heading); }
 .workspace-subnav {
   margin: 2px 0 4px 16px;
   padding-left: 10px;
@@ -404,7 +397,21 @@ html[data-motion="reduced"] *::after { animation-duration: 0.01ms !important; an
 .workspace-sidebar.is-collapsed .workspace-sidebar-foot {
   align-items: center;
 }
+.workspace-ai-btn { position: relative; }
 .workspace-ai-btn .workspace-nav-icon { color: var(--brand); }
+.workspace-ai-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+  animation: nav-pending 1.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+.workspace-ai-dot.is-collapsed {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
 .workspace-kbd {
   padding: 2px 5px;
   border: 1px solid var(--border);
@@ -1289,19 +1296,44 @@ html [data-sonner-toaster][data-sonner-theme] {
 }
 
 /* ==========================================================================
-   6. AI Panel
+   6. AI Panel — Desktop Non-Modal Bottom-Left Window & Mobile Bottom Sheet
    ========================================================================== */
-.ai-panel {
+.ai-window {
   position: fixed;
-  inset: 0 0 0 auto;
-  z-index: 55;
-  width: min(420px, 100vw);
+  left: calc(var(--sidebar-current-w) + 12px);
+  bottom: 12px;
+  z-index: 25;
+  width: min(400px, calc(100vw - var(--sidebar-current-w) - 24px));
+  height: min(540px, calc(100dvh - 24px));
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: -6px 0 28px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--menu-shadow);
+  transition: left 0.16s ease, width 0.16s ease, height 0.16s ease;
+  animation: ai-window-in 0.14s ease-out;
 }
+.ai-window.is-expanded {
+  width: min(560px, calc(100vw - var(--sidebar-current-w) - 24px));
+  height: min(740px, calc(100dvh - 24px));
+}
+.ai-panel-mobile {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 55;
+  height: min(88dvh, calc(100dvh - 16px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-top: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@keyframes ai-window-in { from { opacity: 0; transform: translateY(6px); } }
 .ai-header {
   display: flex;
   align-items: center;
@@ -1518,6 +1550,51 @@ html [data-sonner-toaster][data-sonner-theme] {
 .ov-item-title { display: block; font-size: 13px; overflow-wrap: anywhere; color: var(--heading); text-decoration: none; }
 a.ov-item-title:hover { color: var(--brand); }
 .ov-item-title.is-done { color: var(--muted); text-decoration: line-through; }
+.ov-reminder-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: var(--radius-xs);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.12s, color 0.12s;
+}
+.ov-reminder-toggle:hover,
+.ov-reminder-toggle[aria-expanded="true"] {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ov-subreminders {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 2px 0 2px 8px;
+  border-left: 1px solid var(--border);
+}
+.ov-subreminder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.ov-subreminder-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink);
+}
+.ov-subreminder-meta > svg { color: var(--muted); flex-shrink: 0; }
 .ov-icon { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: var(--radius-sm); background: var(--soft); color: var(--muted); }
 .ov-icon-up { background: var(--ov-up-soft); color: var(--ov-up); }
 .ov-icon-down { background: var(--ov-down-soft); color: var(--ov-down); }

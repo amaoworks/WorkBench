@@ -11,13 +11,18 @@ export function Sidebar({
   entries,
   collapsed,
   onToggleCollapse,
-  onOpenAI,
+  aiOpen,
+  aiBusy,
+  onToggleAI,
 }: {
   entries: NavEntry[];
   collapsed: boolean;
   onToggleCollapse: () => void;
-  onOpenAI: () => void;
+  aiOpen: boolean;
+  aiBusy: boolean;
+  onToggleAI: () => void;
 }) {
+  const aiAriaLabel = aiOpen ? "收起 AI" : aiBusy ? "打开 AI（回复生成中）" : "打开 AI";
   return (
     <aside className={cn("workspace-sidebar", collapsed && "is-collapsed")} aria-label="侧边栏">
       <div className="workspace-sidebar-head">
@@ -59,11 +64,16 @@ export function Sidebar({
       <div className="workspace-sidebar-foot">
         <button
           type="button"
-          className={cn(collapsed ? "workspace-icon-btn" : "workspace-nav-btn", "workspace-ai-btn focus-ring")}
-          aria-label="打开 AI"
-          title={collapsed ? `问 AI (${aiShortcut.label})` : undefined}
+          className={cn(
+            collapsed ? "workspace-icon-btn" : "workspace-nav-btn",
+            "workspace-ai-btn focus-ring",
+            aiOpen && "is-active",
+          )}
+          aria-label={aiAriaLabel}
+          aria-expanded={aiOpen}
+          title={collapsed ? `${aiOpen ? "收起 AI" : "问 AI"} (${aiShortcut.label})` : undefined}
           aria-keyshortcuts={aiShortcut.ariaKeyShortcuts}
-          onClick={onOpenAI}
+          onClick={onToggleAI}
         >
           <span className="workspace-nav-icon" aria-hidden="true">
             <Sparkles size={16} />
@@ -71,9 +81,11 @@ export function Sidebar({
           {!collapsed && (
             <>
               <span className="workspace-nav-label">问 AI</span>
+              {!aiOpen && aiBusy && <span className="workspace-ai-dot" aria-hidden="true" />}
               <kbd className="workspace-kbd">{aiShortcut.label}</kbd>
             </>
           )}
+          {collapsed && !aiOpen && aiBusy && <span className="workspace-ai-dot is-collapsed" aria-hidden="true" />}
         </button>
         <UserMenu placement="up" compact={collapsed} />
       </div>
@@ -133,20 +145,31 @@ function SidebarGroupItem({ entry, collapsed }: { entry: NavEntry; collapsed: bo
   const location = useLocation();
   const inSection = location.pathname === entry.to || location.pathname.startsWith(`${entry.to}/`);
   const [expanded, setExpanded] = useState(inSection);
-  const [flyoutOpen, setFlyoutOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const [prevInSection, setPrevInSection] = useState(inSection);
+  const [prevCollapsed, setPrevCollapsed] = useState(collapsed);
   if (inSection !== prevInSection) {
     setPrevInSection(inSection);
     if (inSection) setExpanded(true);
   }
+  if (collapsed !== prevCollapsed) {
+    setPrevCollapsed(collapsed);
+    setPinned(false);
+    setHovered(false);
+  }
 
+  const flyoutOpen = pinned || hovered;
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLAnchorElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const leaveTimer = useRef<number | undefined>(undefined);
-  const pointer = useRef("mouse");
   const menuId = useId();
-  const closeFlyout = useCallback(() => setFlyoutOpen(false), []);
+  const subnavId = useId();
+  const closeFlyout = useCallback(() => {
+    setPinned(false);
+    setHovered(false);
+  }, []);
   useOutsideDismiss(flyoutOpen, root, closeFlyout);
   useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
 
@@ -160,52 +183,48 @@ function SidebarGroupItem({ entry, collapsed }: { entry: NavEntry; collapsed: bo
         onPointerEnter={(event) => {
           if (event.pointerType !== "mouse") return;
           window.clearTimeout(leaveTimer.current);
-          setFlyoutOpen(true);
+          setHovered(true);
         }}
         onPointerLeave={(event) => {
           if (event.pointerType !== "mouse") return;
-          leaveTimer.current = window.setTimeout(() => setFlyoutOpen(false), 140);
+          leaveTimer.current = window.setTimeout(() => setHovered(false), 140);
         }}
         onBlur={(event) => {
-          if (!root.current?.contains(event.relatedTarget as Node | null)) setFlyoutOpen(false);
+          if (!root.current?.contains(event.relatedTarget as Node | null)) closeFlyout();
         }}
       >
-        <Link
+        <button
           ref={trigger}
-          to={entry.to}
+          type="button"
           className={cn("workspace-nav-item-link is-collapsed focus-ring", (inSection || flyoutOpen) && "is-active")}
           title={entry.label}
           aria-label={entry.label}
           aria-haspopup="menu"
           aria-expanded={flyoutOpen}
           aria-controls={flyoutOpen ? menuId : undefined}
-          onPointerDown={(event) => {
-            pointer.current = event.pointerType;
-          }}
-          onClick={(event) => {
-            if ((pointer.current === "touch" || pointer.current === "pen") && !flyoutOpen) {
-              event.preventDefault();
-              setFlyoutOpen(true);
-              return;
-            }
-            setFlyoutOpen(false);
+          onClick={() => {
+            if (pinned) closeFlyout();
+            else setPinned(true);
           }}
           onKeyDown={(event) => {
-            pointer.current = "keyboard";
-            if (event.key === "ArrowRight" || event.key === "ArrowDown" || ((event.key === " " || event.key === "Enter") && event.altKey)) {
+            if (
+              event.key === "ArrowRight" ||
+              event.key === "ArrowDown" ||
+              (!pinned && (event.key === "Enter" || event.key === " "))
+            ) {
               event.preventDefault();
-              setFlyoutOpen(true);
+              setPinned(true);
               requestAnimationFrame(() => menu.current?.querySelector<HTMLElement>("[role='menuitem']")?.focus());
             } else if (event.key === "Escape" && flyoutOpen) {
               event.preventDefault();
-              setFlyoutOpen(false);
+              closeFlyout();
             }
           }}
         >
           <span className="workspace-nav-icon" aria-hidden="true">
             <Icon size={16} />
           </span>
-        </Link>
+        </button>
         {flyoutOpen && (
           <div
             ref={menu}
@@ -215,7 +234,7 @@ function SidebarGroupItem({ entry, collapsed }: { entry: NavEntry; collapsed: bo
             className="workspace-popover is-flyout"
             onKeyDown={(event) =>
               handleMenuKeys(event, menu.current, () => {
-                setFlyoutOpen(false);
+                closeFlyout();
                 trigger.current?.focus();
               })
             }
@@ -232,7 +251,7 @@ function SidebarGroupItem({ entry, collapsed }: { entry: NavEntry; collapsed: bo
                   tabIndex={-1}
                   className={cn("workspace-popover-item focus-ring", active && "is-active")}
                   aria-current={active ? "page" : undefined}
-                  onClick={() => setFlyoutOpen(false)}
+                  onClick={closeFlyout}
                 >
                   {SubIcon && <SubIcon size={15} aria-hidden="true" />}
                   <span>{item.label}</span>
@@ -247,28 +266,25 @@ function SidebarGroupItem({ entry, collapsed }: { entry: NavEntry; collapsed: bo
 
   return (
     <div className="workspace-nav-group">
-      <div className="workspace-nav-group-row">
-        <Link
-          to={entry.to}
-          className={cn("workspace-nav-item-link flex-1 focus-ring", inSection && "is-section-active")}
-        >
-          <span className="workspace-nav-icon" aria-hidden="true">
-            <Icon size={16} />
-          </span>
-          <span className="workspace-nav-label">{entry.label}</span>
-        </Link>
-        <button
-          type="button"
-          className="workspace-nav-chevron focus-ring"
-          aria-label={expanded ? `收起${entry.label}` : `展开${entry.label}`}
-          aria-expanded={expanded}
-          onClick={() => setExpanded((value) => !value)}
-        >
-          <ChevronDown size={14} className={cn("transition-transform", expanded && "rotate-180")} aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        type="button"
+        className={cn("workspace-nav-item-link focus-ring", inSection && (expanded ? "is-section-active" : "is-active"))}
+        aria-expanded={expanded}
+        aria-controls={subnavId}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        <span className="workspace-nav-icon" aria-hidden="true">
+          <Icon size={16} />
+        </span>
+        <span className="workspace-nav-label">{entry.label}</span>
+        <ChevronDown
+          size={14}
+          className={cn("workspace-nav-caret transition-transform", expanded && "rotate-180")}
+          aria-hidden="true"
+        />
+      </button>
       {expanded && (
-        <ul className="workspace-subnav" aria-label={entry.label}>
+        <ul id={subnavId} className="workspace-subnav" aria-label={entry.label}>
           {entry.menu.map((item) => {
             const SubIcon = item.icon;
             const active = matchesLocation(item.to, location.pathname, location.search);
