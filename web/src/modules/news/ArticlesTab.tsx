@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 import { BookOpen, Check, ExternalLink, Plus, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
@@ -61,14 +61,20 @@ function writeFilters(current: URLSearchParams, filters: ArticleFilters) {
   return next;
 }
 
-function useIsNarrowReader() {
-  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 1040px)").matches);
+function useIsNarrowReader(anchor: RefObject<HTMLDivElement | null>) {
+  const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth <= 820 : false));
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 1040px)");
-    const onChange = () => setNarrow(query.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
+    const target = anchor.current?.closest<HTMLElement>(".workspace-body") ?? anchor.current;
+    if (!target || typeof ResizeObserver === "undefined") return;
+    const update = (width: number) => setNarrow(width <= 820);
+    update(target.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) update(entry.contentRect.width);
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [anchor]);
   return narrow;
 }
 
@@ -91,7 +97,8 @@ export default function ArticlesTab({
     setSyncedQ(filters.q);
     setDraftQ(filters.q);
   }
-  const narrow = useIsNarrowReader();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const narrow = useIsNarrowReader(rootRef);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const articles = useArticles(filters);
   const sources = useSources();
@@ -142,7 +149,7 @@ export default function ArticlesTab({
   const allStatus = !filters.unread && !filters.starred && !filters.matched;
 
   return (
-    <>
+    <div ref={rootRef}>
       <PageHeader
         title="资讯"
         leading={nav}
@@ -280,7 +287,7 @@ export default function ArticlesTab({
           <ArticleReader article={activeArticle} syncArticle={syncArticle} />
         </Sheet>
       )}
-    </>
+    </div>
   );
 }
 

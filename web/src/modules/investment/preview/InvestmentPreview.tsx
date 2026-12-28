@@ -1,5 +1,5 @@
 import {
-  ArrowLeftRight, ArrowRight, Bell, Bookmark, ChevronUp, Eye, EyeOff, PanelRight, Pencil, X,
+  ArrowLeftRight, ArrowRight, Bell, Bookmark, ChevronUp, Eye, EyeOff, PanelRight, Pencil, Sparkles, X,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import {
@@ -11,7 +11,7 @@ import {
   type Bar, type Connection, type MarketStatus, type PreviewMarket, type Provider, type Resolution, type Session,
 } from "./market.js";
 
-import { isAIShortcut } from "../../../shared/keyboard";
+import { aiShortcut, isAIShortcut } from "../../../shared/keyboard";
 import { Button } from "../../../components/ui/Button";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { Notice } from "../../../components/ui/Notice";
@@ -480,10 +480,20 @@ export function InvestmentPreview() {
     document.documentElement.classList.toggle("dark", theme === "dark");
   }, [theme]);
 
+  const [hostAI, setHostAI] = useState({ show: false, open: false, busy: false });
+
   useEffect(() => {
-    const receiveTheme = (event: MessageEvent) => {
-      if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== "workbench.theme") return;
-      if (event.data.theme === "light" || event.data.theme === "dark") setTheme(event.data.theme);
+    const receiveHostMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== location.origin) return;
+      if (event.data?.type === "workbench.theme") {
+        if (event.data.theme === "light" || event.data.theme === "dark") setTheme(event.data.theme);
+      } else if (event.data?.type === "workbench.ai-state") {
+        setHostAI({
+          show: event.data.showTrigger === true,
+          open: event.data.open === true,
+          busy: event.data.busy === true,
+        });
+      }
     };
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (window.parent === window || !isAIShortcut(event)) return;
@@ -491,10 +501,13 @@ export function InvestmentPreview() {
       window.parent.postMessage({ type: "workbench.terminal.toggle-ai" }, location.origin);
     };
     window.addEventListener("keydown", onKey);
-    window.addEventListener("message", receiveTheme);
+    window.addEventListener("message", receiveHostMessage);
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "workbench.terminal.ai-sync" }, location.origin);
+    }
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("message", receiveTheme);
+      window.removeEventListener("message", receiveHostMessage);
     };
   }, []);
 
@@ -841,6 +854,26 @@ export function InvestmentPreview() {
           >
             <PanelRight size={15} />
           </button>
+          {hostAI.show && (
+            <>
+              <div className="tv-sep" />
+              <button
+                type="button"
+                className="tv-tool-btn tv-ai-btn"
+                title={`${hostAI.open ? "收起 AI" : "打开 AI"} (${aiShortcut.label})`}
+                aria-label={
+                  hostAI.open ? "收起 AI 工作区" : hostAI.busy ? "打开 AI 工作区（回复生成中）" : "打开 AI 工作区"
+                }
+                aria-expanded={hostAI.open}
+                aria-keyshortcuts={aiShortcut.ariaKeyShortcuts}
+                onClick={() => window.parent.postMessage({ type: "workbench.terminal.toggle-ai" }, location.origin)}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>AI</span>
+                {!hostAI.open && hostAI.busy && <span className="tv-ai-dot" aria-hidden="true" />}
+              </button>
+            </>
+          )}
         </div>
       </header>
 

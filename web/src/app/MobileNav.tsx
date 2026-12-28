@@ -9,10 +9,14 @@ import { UserMenu } from "./UserMenu";
 export function MobileTopBar({
   title,
   activeEntry,
+  aiOpen,
+  aiBusy,
   onOpenAI,
 }: {
   title: string;
   activeEntry?: NavEntry;
+  aiOpen: boolean;
+  aiBusy: boolean;
   onOpenAI: () => void;
 }) {
   const location = useLocation();
@@ -30,12 +34,14 @@ export function MobileTopBar({
         <div className="workspace-mobile-actions">
           <button
             type="button"
-            className="workspace-icon-btn focus-ring"
-            aria-label="打开 AI"
+            className={cn("workspace-icon-btn workspace-ai-btn focus-ring", aiOpen && "is-active")}
+            aria-label={aiBusy && !aiOpen ? "打开 AI（回复生成中）" : "打开 AI"}
+            aria-expanded={aiOpen}
             aria-keyshortcuts={aiShortcut.ariaKeyShortcuts}
             onClick={onOpenAI}
           >
             <Sparkles size={16} />
+            {!aiOpen && aiBusy && <span className="workspace-ai-dot is-collapsed" aria-hidden="true" />}
           </button>
           <UserMenu placement="down" compact />
         </div>

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { Aperture, ChevronDown, PanelLeftClose, PanelLeftOpen, Sparkles } from "lucide-react";
+import { Aperture, ChevronDown, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "../shared/cn";
-import { aiShortcut } from "../shared/keyboard";
 import { handleMenuKeys, matchesLocation, useOutsideDismiss, type NavEntry } from "./navigation";
 import { UserMenu } from "./UserMenu";
 
@@ -11,18 +10,11 @@ export function Sidebar({
   entries,
   collapsed,
   onToggleCollapse,
-  aiOpen,
-  aiBusy,
-  onToggleAI,
 }: {
   entries: NavEntry[];
   collapsed: boolean;
   onToggleCollapse: () => void;
-  aiOpen: boolean;
-  aiBusy: boolean;
-  onToggleAI: () => void;
 }) {
-  const aiAriaLabel = aiOpen ? "收起 AI" : aiBusy ? "打开 AI（回复生成中）" : "打开 AI";
   return (
     <aside className={cn("workspace-sidebar", collapsed && "is-collapsed")} aria-label="侧边栏">
       <div className="workspace-sidebar-head">
@@ -62,31 +54,6 @@ export function Sidebar({
       </nav>
 
       <div className="workspace-sidebar-foot">
-        <button
-          type="button"
-          className={cn(
-            collapsed ? "workspace-icon-btn" : "workspace-nav-btn",
-            "workspace-ai-btn focus-ring",
-            aiOpen && "is-active",
-          )}
-          aria-label={aiAriaLabel}
-          aria-expanded={aiOpen}
-          title={collapsed ? `${aiOpen ? "收起 AI" : "问 AI"} (${aiShortcut.label})` : undefined}
-          aria-keyshortcuts={aiShortcut.ariaKeyShortcuts}
-          onClick={onToggleAI}
-        >
-          <span className="workspace-nav-icon" aria-hidden="true">
-            <Sparkles size={16} />
-          </span>
-          {!collapsed && (
-            <>
-              <span className="workspace-nav-label">问 AI</span>
-              {!aiOpen && aiBusy && <span className="workspace-ai-dot" aria-hidden="true" />}
-              <kbd className="workspace-kbd">{aiShortcut.label}</kbd>
-            </>
-          )}
-          {collapsed && !aiOpen && aiBusy && <span className="workspace-ai-dot is-collapsed" aria-hidden="true" />}
-        </button>
         <UserMenu placement="up" compact={collapsed} />
       </div>
     </aside>

@@ -167,6 +167,15 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   color: var(--tv-brand);
 }
 .tv-tool-btn-icon { width: 26px; padding: 0; }
+.tv-ai-btn > svg { color: var(--tv-brand); }
+.tv-ai-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tv-brand);
+  animation: nav-pending 1.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
 
 .tv-symbol-trigger {
   font-weight: 700;

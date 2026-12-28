@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
+import { Sparkles } from "lucide-react";
+import { useAIWorkspace } from "../../shared/aiWorkspace";
 import { cn } from "../../shared/cn";
+import { aiShortcut } from "../../shared/keyboard";
 
 /**
  * Unified 48px workspace header bar. Keeps a concise title on the left (visually hidden when
@@ -18,7 +21,10 @@ export function PageHeader({
   srOnly?: boolean;
   className?: string;
 }) {
-  if (srOnly && !leading && !action) {
+  const ai = useAIWorkspace();
+  const showAI = Boolean(ai && !ai.mobile);
+
+  if (srOnly && !leading && !action && !showAI) {
     return (
       <header className="page-toolbar-empty">
         <h1 className="sr-only">{title}</h1>
@@ -31,7 +37,31 @@ export function PageHeader({
         <h1 className={srOnly ? "sr-only" : "page-bar-title"}>{title}</h1>
         {leading}
       </div>
-      {action && <div className="page-bar-actions">{action}</div>}
+      {(action || showAI) && (
+        <div className="page-bar-actions">
+          {action}
+          {showAI && ai && (
+            <>
+              {action && <span className="page-bar-sep" aria-hidden="true" />}
+              <button
+                type="button"
+                className={cn("page-bar-ai focus-ring", ai.open && "is-active")}
+                title={`${ai.open ? "收起 AI" : "打开 AI"} (${aiShortcut.label})`}
+                aria-label={
+                  ai.open ? "收起 AI 工作区" : ai.busy ? "打开 AI 工作区（回复生成中）" : "打开 AI 工作区"
+                }
+                aria-expanded={ai.open}
+                aria-keyshortcuts={aiShortcut.ariaKeyShortcuts}
+                onClick={ai.toggle}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>AI</span>
+                {!ai.open && ai.busy && <span className="workspace-ai-dot" aria-hidden="true" />}
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </header>
   );
 }

@@ -3,7 +3,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { Button, ButtonLink } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { Skeleton } from "../../components/ui/States";
+import { useAIWorkspace } from "../../shared/aiWorkspace";
 import { ThemeContext, type Theme } from "../../shared/theme";
 import { refreshSchwabToken, useMarketDataStatus, useRefreshInvestment, useSchwabSettings } from "./queries";
 import { SCHWAB_LOGIN_PATH } from "./schwabLogin";
@@ -84,14 +86,15 @@ function InvestmentChart() {
       </Notice>
     ) : null;
   const hasBanners = Boolean(futuReauthBanner || schwabErrorBanner);
+  const showTerminal = provider === "schwab" || provider === "futu";
 
-  return (
-    <div data-full-bleed="">
-      <h1 className="sr-only">投资</h1>
-      <section className="investment-view" aria-label="投资终端">
-        {market.isPending && <Skeleton className="investment-terminal" />}
-        {market.isError && (
-          <div className="investment-gate">
+  if (!showTerminal) {
+    return (
+      <div className="page">
+        <PageHeader title="投资" />
+        <section className="investment-gate" aria-label="投资终端">
+          {market.isPending && <Skeleton className="h-64 w-full" />}
+          {market.isError && (
             <Notice
               tone="danger"
               title="行情配置加载失败"
@@ -103,10 +106,8 @@ function InvestmentChart() {
             >
               {market.error.message}
             </Notice>
-          </div>
-        )}
-        {provider === "none" && reauthorizationRequired && (
-          <div className="investment-gate">
+          )}
+          {provider === "none" && reauthorizationRequired && (
             <Notice
               tone="warning"
               title="Schwab 授权已失效"
@@ -121,10 +122,8 @@ function InvestmentChart() {
                 </Button>
               }
             />
-          </div>
-        )}
-        {provider === "none" && !reauthorizationRequired && (
-          <div className="investment-gate">
+          )}
+          {provider === "none" && !reauthorizationRequired && (
             <Notice
               title="暂无行情源"
               action={
@@ -140,11 +139,17 @@ function InvestmentChart() {
                 </>
               }
             />
-          </div>
-        )}
-        {(provider === "schwab" || provider === "futu") && (
-          <InvestmentTerminal key={JSON.stringify([provider, symbol])} theme={theme} symbol={symbol} />
-        )}
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div data-full-bleed="">
+      <h1 className="sr-only">投资</h1>
+      <section className="investment-view" aria-label="投资终端">
+        <InvestmentTerminal key={JSON.stringify([provider, symbol])} theme={theme} symbol={symbol} />
         {hasBanners && (
           <div className="investment-banner space-y-2">
             {futuReauthBanner}
@@ -163,7 +168,9 @@ type TerminalLoad = "loading" | "slow" | "stalled" | "ready" | "failed";
 function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const client = useQueryClient();
+  const ai = useAIWorkspace();
   const themeRef = useRef(theme);
+  const aiStateRef = useRef({ showTrigger: false, open: false, busy: false });
   const [src] = useState(() => {
     const params = new URLSearchParams({ theme });
     if (symbol) params.set("symbol", symbol);
@@ -178,6 +185,16 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
     themeRef.current = theme;
     frame.current?.contentWindow?.postMessage({ type: "workbench.theme", theme }, window.location.origin);
   }, [theme]);
+
+  useEffect(() => {
+    const next = {
+      showTrigger: Boolean(ai && !ai.mobile),
+      open: Boolean(ai?.open),
+      busy: Boolean(ai?.busy),
+    };
+    aiStateRef.current = next;
+    frame.current?.contentWindow?.postMessage({ type: "workbench.ai-state", ...next }, window.location.origin);
+  }, [ai]);
 
   useEffect(() => {
     heardFromTerminal.current = false;
@@ -200,6 +217,13 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
       const type: unknown = event.data?.type;
       if (type === "workbench.terminal.toggle-ai") {
         window.dispatchEvent(new Event("workbench:toggle-ai"));
+        return;
+      }
+      if (type === "workbench.terminal.ai-sync") {
+        frame.current?.contentWindow?.postMessage(
+          { type: "workbench.ai-state", ...aiStateRef.current },
+          window.location.origin,
+        );
         return;
       }
       if (type === "workbench.terminal.progress" || type === "workbench.terminal.slow") {
@@ -237,6 +261,10 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
         src={src}
         onLoad={() => {
           frame.current?.contentWindow?.postMessage({ type: "workbench.theme", theme: themeRef.current }, window.location.origin);
+          frame.current?.contentWindow?.postMessage(
+            { type: "workbench.ai-state", ...aiStateRef.current },
+            window.location.origin,
+          );
         }}
       />
       {(load === "slow" || load === "stalled") && (

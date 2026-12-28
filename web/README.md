@@ -37,12 +37,12 @@ src/assets/fonts/       本地打包的 Outfit 标题字体（woff2 与 SIL OFL 
 
 - 图标使用 Lucide。标题使用 PageHeader，通用容器与交互复用共享 Card、Button、Dialog、Sheet、Tabs；按钮形式的站内跳转使用 ButtonLink。
 - 配色读取 `styles.css` 的语义变量，兼容明暗主题，尊重系统及工作空间的减少动态效果设置。默认 palette `default`（宝蓝），可选 `claude`（陶橙）；两套色板仅切换颜色变量，不改变字体、圆角与控件尺寸；主题默认跟随系统。标题字体 Outfit 随构建打包，不访问外部字体 CDN。
-- 桌面端使用可折叠左侧边栏（折叠状态由用户手动控制，声明子菜单的分组项仅展开或弹出菜单，点击子项跳转），移动端使用顶部精简栏（含子导航条）与底部常驻导航栏。`Ctrl+J`（macOS 上是 `⌘J`）切换 AI 助手（桌面端为贴靠左下角的非模态浮窗，支持最小化与扩大窗口；移动端为底部模态弹层）；账户菜单包含个人设置、仅管理员可见的后台设置，以及 password/oidc 模式下的退出登录；主题只在「个人设置 → 外观」切换。
+- 桌面端使用可折叠左侧边栏（折叠状态由用户手动控制，声明子菜单的分组项仅展开或弹出菜单，点击子项跳转），移动端使用顶部精简栏（含子导航条）与底部常驻导航栏。右上角「AI」入口或 `Ctrl+J`（macOS 上是 `⌘J`）切换 AI 工作区（桌面端在右侧展开可拖动调宽、收起与全屏的非模态 IDE 分栏，主区自动适应剩余宽度；移动端为底部模态弹层）；账户菜单包含个人设置、仅管理员可见的后台设置，以及 password/oidc 模式下的退出登录；主题只在「个人设置 → 外观」切换。
 - 删除确认使用共享 ConfirmDialog 与 useConfirmDelete，支持键盘操作，并按操作结果恢复焦点。
 - 个人设置 `/settings` 包含外观、业务、通知推送、开放接入、账户安全；后台设置 `/admin/settings` 包含用户管理、业务管理、AI 服务、通知服务、数据与运行。后台先检查角色再挂载管理查询。两页共用左侧吸顶分类与右侧分区布局，`?tab=` 定位分类，`?tab=modules&module=<id>` 打开各自作用范围的业务弹窗。旧 `/settings?tab=ai|users|data` 只为管理员重定向后台，个人投资链接仍指向本人授权。OAuth 外部应用授权确认页挂载在 `/oauth/authorize`。
 - 业务设置弹窗使用统一 Dialog 规范，支持 Escape、遮罩及关闭按钮，接入 `useReportDirty` 拦截未保存草稿关闭，并将焦点还给触发按钮。
 - 通知的查看、已读、归档使用共享 Button/ButtonLink 的 ghost 紧凑规格；业务只提供 actionRoute 和 actionLabel。
-- 宽度不超过 900px 时设置分类变为横向滚动胶囊，避免纵向溢出；新增页面检查桌面和窄屏宽度。
+- 主区宽度不超过 760px 时设置分类变为横向滚动胶囊，避免纵向溢出；新增页面检查宽屏、右侧 AI 分栏缩窄及移动窄屏宽度。
 - `/investment` 只显示图表，价格监控在 `/investment/monitor`。行情路由见[投资模块](../doc/modules/investment.md#行情来源与权限)。
 - 富途与 Schwab App 配置在 `/admin/settings?tab=modules&module=investment`，本人 OAuth 在 `/settings?tab=modules&module=investment`。只读行情不能启用账户、持仓、订单或交易；总览行情卡可显示本人自选及数据源，资产快照仍按券商授权状态展示。富途代码查询使用精确美股/ETF 代码，不提供全市场模糊搜索。
 

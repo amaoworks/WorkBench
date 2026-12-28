@@ -1,6 +1,19 @@
 import { isAIShortcut } from "../shared/keyboard";
+import { AIWorkspaceContext } from "../shared/aiWorkspace";
+import { cn } from "../shared/cn";
 import { unreadCountSchema, type WorkbenchModule } from "../shared/schema";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { Bell, CheckSquare2, LayoutDashboard } from "lucide-react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -53,6 +66,12 @@ function writeNavCache(key: string, items: CachedNav[]) {
     /* Private mode or a full quota only loses the first-paint hint. */
   }
 }
+const AI_DEFAULT_WIDTH = 380;
+const AI_MIN_WIDTH = 320;
+const AI_MAX_WIDTH = 680;
+const MAIN_MIN_WIDTH = 360;
+const MOBILE_BREAKPOINT = 960;
+
 function readCollapsed(key: string): boolean {
   try {
     return localStorage.getItem(key) === "1";
@@ -67,17 +86,125 @@ function writeCollapsed(key: string, collapsed: boolean) {
     /* Ignore storage errors. */
   }
 }
+function readAIWidth(key: string): number {
+  try {
+    const raw = Number(localStorage.getItem(key));
+    if (Number.isFinite(raw) && raw >= AI_MIN_WIDTH && raw <= AI_MAX_WIDTH) return Math.round(raw);
+  } catch {
+    /* Ignore storage errors. */
+  }
+  return AI_DEFAULT_WIDTH;
+}
+function writeAIWidth(key: string, width: number) {
+  try {
+    localStorage.setItem(key, String(Math.round(width)));
+  } catch {
+    /* Ignore storage errors. */
+  }
+}
 
 export function Layout() {
   const user = useCurrentUser();
   const navCacheKey = userStorageKey(user.id, `nav.${user.role}.v1`);
   const sidebarKey = userStorageKey(user.id, "sidebar.collapsed.v1");
+  const aiWidthKey = userStorageKey(user.id, "ai.width.v1");
   const modules = useModules();
   const [aiOpen, setAIOpen] = useState(false);
   const [aiBusy, setAIBusy] = useState(false);
+  const [aiFullscreen, setAIFullscreen] = useState(false);
+  const [aiWidth, setAIWidth] = useState(() => readAIWidth(aiWidthKey));
+  const [aiResizing, setAIResizing] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readCollapsed(sidebarKey));
   const settings = useSettings();
   const location = useLocation();
+  const isMobile = viewportWidth <= MOBILE_BREAKPOINT;
+
+  const [prevPathname, setPrevPathname] = useState(location.pathname);
+  if (location.pathname !== prevPathname) {
+    setPrevPathname(location.pathname);
+    if (aiFullscreen) setAIFullscreen(false);
+  }
+  if (isMobile && aiFullscreen) {
+    setAIFullscreen(false);
+  }
+
+  const sidebarWidth = sidebarCollapsed ? 56 : 216;
+  const maxAIWidth = Math.max(
+    AI_MIN_WIDTH,
+    Math.min(AI_MAX_WIDTH, Math.floor(viewportWidth * 0.55), viewportWidth - sidebarWidth - MAIN_MIN_WIDTH),
+  );
+  const effectiveAIWidth = Math.min(Math.max(aiWidth, AI_MIN_WIDTH), maxAIWidth);
+
+  const dragRef = useRef<{ startX: number; startWidth: number; latestWidth: number } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!aiResizing) return;
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const next = Math.min(Math.max(Math.round(drag.startWidth + (drag.startX - event.clientX)), AI_MIN_WIDTH), maxAIWidth);
+      drag.latestWidth = next;
+      setAIWidth(next);
+    };
+    const finish = () => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      setAIResizing(false);
+      if (drag) writeAIWidth(aiWidthKey, drag.latestWidth);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, [aiResizing, aiWidthKey, maxAIWidth]);
+
+  const startAIResize = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || isMobile || aiFullscreen) return;
+      event.preventDefault();
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        /* Fallback to window listeners. */
+      }
+      dragRef.current = { startX: event.clientX, startWidth: effectiveAIWidth, latestWidth: effectiveAIWidth };
+      setAIResizing(true);
+    },
+    [aiFullscreen, effectiveAIWidth, isMobile],
+  );
+
+  const stepAIWidth = useCallback(
+    (delta: number) => {
+      setAIWidth((current) => {
+        const next = Math.min(Math.max(Math.min(current, maxAIWidth) + delta, AI_MIN_WIDTH), maxAIWidth);
+        writeAIWidth(aiWidthKey, next);
+        return next;
+      });
+    },
+    [aiWidthKey, maxAIWidth],
+  );
+
+  const resetAIWidth = useCallback(() => {
+    const next = Math.min(AI_DEFAULT_WIDTH, maxAIWidth);
+    setAIWidth(next);
+    writeAIWidth(aiWidthKey, next);
+  }, [aiWidthKey, maxAIWidth]);
+
+  const toggleAI = useCallback(() => {
+    setAIOpen((value) => !value);
+  }, []);
+
   function toggleSidebar() {
     setSidebarCollapsed((value) => {
       const next = !value;
@@ -218,55 +345,83 @@ export function Layout() {
         : activeEntry?.label ?? "Workbench";
   const hasMobileSubnav = Boolean(activeEntry && !activeEntry.status && activeEntry.menu.length > 0);
 
+  const aiWorkspace = useMemo(
+    () => ({
+      open: aiOpen,
+      busy: aiBusy,
+      fullscreen: aiFullscreen,
+      mobile: isMobile,
+      toggle: toggleAI,
+    }),
+    [aiOpen, aiBusy, aiFullscreen, isMobile, toggleAI],
+  );
+
   return (
     <ThemeContext.Provider value={dark ? "dark" : "light"}>
-      <div
-        className="workbench-shell"
-        data-sidebar-collapsed={sidebarCollapsed ? "true" : undefined}
-        data-has-mobile-subnav={hasMobileSubnav ? "true" : undefined}
-      >
-        <Sidebar
-          entries={entries}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={toggleSidebar}
-          aiOpen={aiOpen}
-          aiBusy={aiBusy}
-          onToggleAI={() => setAIOpen((value) => !value)}
-        />
-        <div className="workspace-content">
-          <MobileTopBar title={mobileTitle} activeEntry={activeEntry} onOpenAI={() => setAIOpen(true)} />
-          <div className="workspace-body">
-            <main className="workspace-main">
-              <Suspense fallback={<PageSkeleton />}>
-                <Routes>
-                  <Route index element={<DashboardPage />} />
-                  <Route path="notifications" element={<NotificationsPage />} />
-                  <Route path="settings" element={<SettingsPage />} />
-                  <Route path="admin/settings" element={<AdminSettingsPage />} />
-                  {navigation.map((item) => {
-                    const Page = pageRegistry[item.pageKey];
-                    return Page ? <Route key={item.pageKey} path={item.route.replace(/^\//, "")} element={<Page />} /> : null;
-                  })}
-                  {navigation.flatMap((item) =>
-                    Object.entries(subpageRegistry[item.moduleId] ?? {}).map(([path, Page]) => (
-                      <Route key={`${item.pageKey}/${path}`} path={`${item.route.replace(/^\/|\/$/g, "")}/${path}`} element={<Page />} />
-                    )),
-                  )}
-                  <Route path="apps/:moduleId/:pageName" element={<ExternalPage />} />
-                  <Route path="*" element={<RouteFallback modules={modules} />} />
-                </Routes>
-              </Suspense>
-            </main>
+      <AIWorkspaceContext.Provider value={aiWorkspace}>
+        <div
+          className={cn(
+            "workbench-shell",
+            aiOpen && !isMobile && "has-ai-pane",
+            aiOpen && !isMobile && aiFullscreen && "is-ai-fullscreen",
+            aiResizing && "is-ai-resizing",
+          )}
+          data-sidebar-collapsed={sidebarCollapsed ? "true" : undefined}
+          data-has-mobile-subnav={hasMobileSubnav ? "true" : undefined}
+          style={!isMobile ? ({ "--ai-pane-w": `${effectiveAIWidth}px` } as CSSProperties) : undefined}
+        >
+          <Sidebar entries={entries} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} />
+          <div className="workspace-content">
+            <MobileTopBar
+              title={mobileTitle}
+              activeEntry={activeEntry}
+              aiOpen={aiOpen}
+              aiBusy={aiBusy}
+              onOpenAI={() => setAIOpen(true)}
+            />
+            <div className="workspace-body">
+              <main className="workspace-main">
+                <Suspense fallback={<PageSkeleton />}>
+                  <Routes>
+                    <Route index element={<DashboardPage />} />
+                    <Route path="notifications" element={<NotificationsPage />} />
+                    <Route path="settings" element={<SettingsPage />} />
+                    <Route path="admin/settings" element={<AdminSettingsPage />} />
+                    {navigation.map((item) => {
+                      const Page = pageRegistry[item.pageKey];
+                      return Page ? <Route key={item.pageKey} path={item.route.replace(/^\//, "")} element={<Page />} /> : null;
+                    })}
+                    {navigation.flatMap((item) =>
+                      Object.entries(subpageRegistry[item.moduleId] ?? {}).map(([path, Page]) => (
+                        <Route key={`${item.pageKey}/${path}`} path={`${item.route.replace(/^\/|\/$/g, "")}/${path}`} element={<Page />} />
+                      )),
+                    )}
+                    <Route path="apps/:moduleId/:pageName" element={<ExternalPage />} />
+                    <Route path="*" element={<RouteFallback modules={modules} />} />
+                  </Routes>
+                </Suspense>
+              </main>
+            </div>
+            <MobileBottomNav entries={entries} />
           </div>
-          <MobileBottomNav entries={entries} />
+          <AIPanel
+            open={aiOpen}
+            mobile={isMobile}
+            fullscreen={aiFullscreen}
+            width={effectiveAIWidth}
+            minWidth={AI_MIN_WIDTH}
+            maxWidth={maxAIWidth}
+            resizing={aiResizing}
+            onClose={() => setAIOpen(false)}
+            onToggleFullscreen={() => setAIFullscreen((value) => !value)}
+            onResizeStart={startAIResize}
+            onWidthStep={stepAIWidth}
+            onWidthReset={resetAIWidth}
+            onBusyChange={setAIBusy}
+            context={context ? { route: location.pathname + location.search, label: context } : undefined}
+          />
         </div>
-        <AIPanel
-          open={aiOpen}
-          onClose={() => setAIOpen(false)}
-          onBusyChange={setAIBusy}
-          context={context ? { route: location.pathname + location.search, label: context } : undefined}
-        />
-      </div>
+      </AIWorkspaceContext.Provider>
     </ThemeContext.Provider>
   );
 }
