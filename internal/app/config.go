@@ -13,26 +13,27 @@ import (
 )
 
 type Config struct {
-	WebhookAllowPrivate bool
-	ListenAddress       string
-	DataPath            string
-	DBDriver            string
-	DatabaseURL         string
-	AuthMode            auth.Mode
-	Password            string
-	OIDC                auth.OIDCConfig
-	PublicURL           string
-	AllowedHosts        []string
-	AllowInsecureHTTP   bool
-	CORSAllowOrigins    []string
-	OpenAIAPIKey        string
-	OpenAIBaseURL       string
-	OpenAIModel         string
-	AIRuntime           string
-	ShutdownGrace       time.Duration
-	LogLevel            string
-	FutuPrivateKeyFile  string
-	MobilePush          MobilePushDeployment
+	WebhookAllowPrivate  bool
+	ListenAddress        string
+	DataPath             string
+	DBDriver             string
+	DatabaseURL          string
+	AuthMode             auth.Mode
+	Password             string
+	OIDC                 auth.OIDCConfig
+	PublicURL            string
+	AllowedHosts         []string
+	AllowInsecureHTTP    bool
+	CORSAllowOrigins     []string
+	OpenAIAPIKey         string
+	OpenAIBaseURL        string
+	OpenAIModel          string
+	AIRuntime            string
+	AIRuntimeIdleTimeout time.Duration
+	ShutdownGrace        time.Duration
+	LogLevel             string
+	FutuPrivateKeyFile   string
+	MobilePush           MobilePushDeployment
 }
 
 func DefaultConfig() (Config, error) {

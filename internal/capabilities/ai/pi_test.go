@@ -28,7 +28,7 @@ data: [DONE]
 `
 
 func TestPiProviders(t *testing.T) {
-	r := NewRuntime("", nil)
+	r := NewRuntime("", nil, 0)
 	defer r.Close()
 	r.SetEnabled(true)
 	for _, tc := range []struct{ api, path, key, body, listing string }{
@@ -95,7 +95,7 @@ data: {"type":"message_stop"}
 func TestPiNestedDigestAndStrictArguments(t *testing.T) {
 	db := openAIDatabase(t)
 	seedUsers(t, db.SQL())
-	r := NewRuntime("", db.SQL())
+	r := NewRuntime("", db.SQL(), 0)
 	defer r.Close()
 	r.SetEnabled(true)
 	var bad atomic.Bool

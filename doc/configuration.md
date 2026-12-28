@@ -55,6 +55,8 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 | `-allowed-host` | `WORKBENCH_ALLOWED_HOSTS` | 参数可重复，环境变量用逗号分隔；存在参数时替代环境列表 |
 | `-allow-insecure-http` | `WORKBENCH_ALLOW_INSECURE_HTTP` | `false`；设为 `true` 时允许 password 模式通过非 loopback 的纯 HTTP 监听 |
 | `-webhook-allow-private` | `WORKBENCH_WEBHOOK_ALLOW_PRIVATE` | `false`；设为 `true` 时允许 Webhook 投递到 RFC 1918 / IPv6 ULA 私有地址（仍拦截回环与云元数据） |
+| — | `GOMEMLIMIT` | Go 运行时内存软限制。默认沿用 Go 设置，[低内存部署](deployment.md#低内存部署)采用 `192MiB` |
+| — | `WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT` | Pi 最后一个请求结束后的空闲退出时间，默认 `5m`。填写带单位的正时长，如 `60s` |
 | `-ai-runtime` | `WORKBENCH_AI_RUNTIME` | 可选；Pi AI Runtime 打包文件 `runtime.mjs` 路径，默认依次查找可执行文件同级 `ai-runtime/runtime.mjs` 与仓库 `ai-runtime/dist/runtime.mjs` |
 | — | `WORKBENCH_CORS_ALLOW_ORIGIN` | 空，同源访问；逗号分隔完整 HTTP/HTTPS origin，不接受 `*` |
 | — | `WORKBENCH_PASSWORD` | 兼容配置；仅在密码模式尚无凭据时显式提供初始密码，留空则自动生成 |
@@ -134,7 +136,7 @@ export WORKBENCH_DATA='./data/data.db'
 | 通知服务 | `notifications` | Telegram Bot 与飞书企业自建应用共享服务配置；接收目标可在用户管理分配或由用户自助绑定 |
 | 数据与运行 | `data` | 日志等级、数据库类型和部署参数；SQLite 全库在线备份，PostgreSQL 外部备份提示 |
 
-AI 服务共用一个接口协议、地址和 API Key（未启用 AI 时不启动 Node.js 运行时进程；空闲 5 分钟后自动回收）。点击「获取模型」读取该端点的模型列表，将所需模型添加到可用列表；也可手动输入模型 ID，最多添加 50 个。获取列表不保存配置；「测试连接」使用所选默认模型发起最小文本生成测试。默认模型用于新对话与资讯等自动任务，对话中可逐轮切换模型并沿用历史。旧配置缺省 `api` 时自动兼容为 `openai-responses`。
+AI 服务共用一个接口协议、地址和 API Key（未启用 AI 时不启动 Node.js 运行时进程；默认空闲 5 分钟后自动回收）。点击「获取模型」读取该端点的模型列表，将所需模型添加到可用列表；也可手动输入模型 ID，最多添加 50 个。获取列表不保存配置；「测试连接」使用所选默认模型发起最小文本生成测试。默认模型用于新对话与资讯等自动任务，对话中可逐轮切换模型并沿用历史。旧配置缺省 `api` 时自动兼容为 `openai-responses`。
 
 更换接口协议或接口地址后，获取模型、测试连接和保存均须重新填写该服务的 API Key；服务商返回的模型列表与已添加模型分开管理，获取失败不改动已保存配置。
 

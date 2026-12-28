@@ -10,7 +10,7 @@ import (
 )
 
 func TestWorkerLifecycle(t *testing.T) {
-	r := NewRuntime("", nil)
+	r := NewRuntime("", nil, 0)
 	defer r.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()

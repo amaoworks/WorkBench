@@ -173,7 +173,11 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 
 	hub := notifications.NewHub()
 	hub.SetUserDirectory(authService)
-	consumers := append(registry.Catalog().Consumers, hub.Consumer())
+	consumers := append(registry.Catalog().Consumers, hub.Consumer(), hub.ModuleConsumer([]string{
+		"todo.task.created", "todo.task.updated", "todo.task.completed", "todo.task.deleted",
+		"news.source.changed", "news.source.deleted", "news.rule.changed", "news.rule.deleted",
+		"news.article.changed", "news.article.analyzed", "news.articles.ingested", "news.digest.created", "news.settings.changed",
+	}))
 	enabled := func(id contracts.ModuleID) bool { return id == "core" || registry.IsEnabled(id) }
 	dispatcher, err := events.NewDispatcher(database.SQL(), eventStore, consumers, enabled, logger.With("component", "events"))
 	if err != nil {
@@ -265,7 +269,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	}
 	application.gateway = gateway
 	application.textAI = textAI
-	application.aiRuntime = ai.NewRuntime(application.config.AIRuntime, database.SQL())
+	application.aiRuntime = ai.NewRuntime(application.config.AIRuntime, database.SQL(), application.config.AIRuntimeIdleTimeout)
 	if err := application.loadSettings(ctx); err != nil {
 		_ = scheduled.Shutdown(context.Background())
 		return nil, err

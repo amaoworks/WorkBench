@@ -174,6 +174,22 @@ docker compose -f compose.image.yaml logs workbench
 
 GHCR 公共镜像允许匿名拉取；私有镜像需要先用有读取该包权限的凭据登录 `ghcr.io`。仓库公开并不自动使新建的 GHCR 包公开，首次发布后需核对 Package 的可见性和 Actions 访问权限。[GHCR 文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
+### 低内存部署
+
+使用内置 PostgreSQL 的小型实例可叠加[低内存配置](../deploy/compose.low-memory.yaml)。在原部署目录执行对应命令。切换配置会重建容器并短暂中断服务，保留现有数据卷。升级时沿用相同的文件组合。
+
+```bash
+# 源码部署
+docker compose -f compose.yaml -f deploy/compose.low-memory.yaml up -d --build
+
+# 发布镜像
+docker compose -f compose.image.yaml -f deploy/compose.low-memory.yaml up -d
+```
+
+该配置将 Go 运行时内存软限制设为 `192MiB`，Pi 空闲超时设为 `60s`。可在 `.env` 中覆盖这两项。PostgreSQL 使用 32 MB 共享缓冲区、2 MB 工作内存、32 MB 维护工作内存和 20 个连接上限，关闭 JIT。查询规划器使用 128 MB 缓存估计值。Workbench 仍使用最多 4 个业务连接和 1 个数据库锁连接。
+
+原生运行或使用外部数据库时可单独设置 `GOMEMLIMIT=192MiB` 和 `WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT=60s`。Go 软限制仅影响 Go 运行时管理的内存，Node.js 与数据库单独占用内存。若 GC 频繁且 CPU 占用上升，可提高软限制或移除配置。恢复默认 Compose 参数时，去掉第二个 `-f` 文件并清除对应环境变量，再执行部署命令。
+
 ### 反向代理也运行在 Docker 中
 
 将代理与 Workbench 接入同一个专用 Docker 网络，代理的上游使用 `http://workbench:8080`。代理容器里的 `127.0.0.1` 指向它自身，不能用于访问 Workbench。

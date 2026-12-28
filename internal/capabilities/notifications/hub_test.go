@@ -93,3 +93,26 @@ func TestHubStreamsEventsAndHeartbeat(t *testing.T) {
 		t.Fatal("SSE handler did not stop after disconnect")
 	}
 }
+
+func TestModuleChangesOnlyExposeTopicToOwner(t *testing.T) {
+	hub := NewHub()
+	owner, stop := hub.subscribe(contracts.LegacyUserID)
+	defer stop()
+	other, disconnect := hub.subscribe("other")
+	defer disconnect()
+	c := hub.ModuleConsumer([]string{"todo.task.created"})
+	e := contracts.Event{ID: "event", UserID: contracts.LegacyUserID, Topic: "todo.task.created", Payload: []byte(`{"title":"private"}`)}
+	if err := c.Handler(testContext(), e); err != nil {
+		t.Fatal(err)
+	}
+	if len(owner) != 1 || len(other) != 0 {
+		t.Fatal("incorrect recipients")
+	}
+	if got := <-owner; got.Type != "core.module.changed" || string(got.Data) != e.Topic {
+		t.Fatal(got)
+	}
+	e.UserID = "other"
+	if err := c.Handler(testContext(), e); err == nil || len(other) != 0 {
+		t.Fatal("accepted mismatched identity")
+	}
+}

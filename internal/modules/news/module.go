@@ -122,13 +122,16 @@ func (m *Module) Register(r contracts.ModuleRegistrar) error {
 		}
 	}
 	for _, job := range []struct {
-		id      string
-		timeout time.Duration
-		handler func(context.Context, contracts.JobRun) error
+		id                string
+		interval, timeout time.Duration
+		handler           func(context.Context, contracts.JobRun) error
 	}{
-		{"news.fetch", 3 * time.Minute, m.fetchJob}, {"news.process", 3 * time.Minute, m.processJob}, {"news.digest", 2 * time.Minute, m.digestJob},
+		{"news.fetch", time.Minute, 3 * time.Minute, m.fetchJob},
+		{"news.process", time.Minute, 3 * time.Minute, m.processJob},
+		{"news.digest", time.Minute, 2 * time.Minute, m.digestJob},
+		{"news.cleanup", 6 * time.Hour, 3 * time.Minute, m.cleanupJob},
 	} {
-		if err := r.Job(contracts.JobDefinition{ID: contracts.JobID(job.id), Module: "news", Schedule: contracts.ScheduleSpec{Kind: contracts.ScheduleInterval, Interval: time.Minute}, TimeZone: "UTC", Timeout: job.timeout, OverlapPolicy: contracts.OverlapSkip, MisfirePolicy: contracts.MisfireRunOnce, Retry: contracts.RetryPolicy{MaxAttempts: 3, InitialWait: time.Minute, MaxWait: 5 * time.Minute}, Handler: job.handler}); err != nil {
+		if err := r.Job(contracts.JobDefinition{ID: contracts.JobID(job.id), Module: "news", Schedule: contracts.ScheduleSpec{Kind: contracts.ScheduleInterval, Interval: job.interval}, TimeZone: "UTC", Timeout: job.timeout, OverlapPolicy: contracts.OverlapSkip, MisfirePolicy: contracts.MisfireRunOnce, Retry: contracts.RetryPolicy{MaxAttempts: 3, InitialWait: time.Minute, MaxWait: 5 * time.Minute}, Handler: job.handler}); err != nil {
 			return err
 		}
 	}

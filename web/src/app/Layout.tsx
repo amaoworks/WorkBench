@@ -221,7 +221,7 @@ export function Layout() {
   useNotificationStream();
   const unread = useQuery({
     queryKey: ["notifications", "count"],
-    refetchInterval: 60_000,
+    refetchInterval: 300_000, refetchOnWindowFocus: true,
     queryFn: () => apiValidated("/api/notifications/unread-count", unreadCountSchema),
   });
   useLayoutEffect(() => {

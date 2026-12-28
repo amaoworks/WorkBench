@@ -1,0 +1,20 @@
+services:
+  workbench:
+    environment:
+      GOMEMLIMIT: ${GOMEMLIMIT:-192MiB}
+      WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT: ${WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT:-60s}
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - max_connections=20
+      - -c
+      - jit=off

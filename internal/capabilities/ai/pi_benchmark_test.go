@@ -18,7 +18,7 @@ import (
 )
 
 func BenchmarkPiIPCPing(b *testing.B) {
-	r := NewRuntime("", nil)
+	r := NewRuntime("", nil, 0)
 	defer r.Close()
 	r.SetEnabled(true)
 	ping := func() {
@@ -34,7 +34,7 @@ func BenchmarkPiIPCPing(b *testing.B) {
 }
 
 func BenchmarkPiTextMock(b *testing.B) {
-	r := NewRuntime("", nil)
+	r := NewRuntime("", nil, 0)
 	defer r.Close()
 	r.SetEnabled(true)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -84,7 +84,7 @@ func BenchmarkPiStream(b *testing.B) {
 		}
 	}))
 	defer server.Close()
-	r := NewRuntime("", nil)
+	r := NewRuntime("", nil, 0)
 	defer r.Close()
 	r.SetEnabled(true)
 	p := &PiProvider{Runtime: r, Endpoint: Endpoint{"openai-completions", server.URL, "key"}, Profiles: map[string]string{"default": "mock"}}

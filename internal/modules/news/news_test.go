@@ -418,15 +418,18 @@ func TestRetentionPreservesFavorites(t *testing.T) {
 	}
 	later := m.now().Add(100 * 24 * time.Hour)
 	m.now = func() time.Time { return later }
-	s, _ := m.Settings(ctx)
-	if err := m.cleanup(ctx, s); err != nil {
+	if err := m.cleanupJob(ctx, contracts.JobRun{}); err != nil {
 		t.Fatal(err)
 	}
 	firstArticle(t, m)
 	if err := m.q.SetArticleStarred(ctx, newssqlc.SetArticleStarredParams{UserID: contracts.UserID(ctx), ID: id, Starred: 0}); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.cleanup(ctx, s); err != nil {
+	if err := m.processJob(ctx, contracts.JobRun{}); err != nil {
+		t.Fatal(err)
+	}
+	firstArticle(t, m)
+	if err := m.cleanupJob(ctx, contracts.JobRun{}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := m.q.ListAllArticles(ctx, contracts.UserID(ctx))

@@ -41,6 +41,18 @@ func (h *Hub) Consumer() contracts.EventConsumer {
 		}}
 }
 
+// Module changes carry only the registered topic, never private event payloads.
+func (h *Hub) ModuleConsumer(topics []string) contracts.EventConsumer {
+	return contracts.EventConsumer{ID: "core.module_sse", Module: "core", Topics: topics, SkipBackfill: true,
+		Handler: func(ctx context.Context, event contracts.Event) error {
+			if event.UserID == "" || contracts.UserID(ctx) != event.UserID {
+				return contracts.ErrUnauthenticated
+			}
+			h.Send(event.UserID, StreamEvent{ID: string(event.ID), Type: "core.module.changed", Data: []byte(event.Topic)})
+			return nil
+		}}
+}
+
 // Send only addresses streams belonging to the event recipient.
 func (h *Hub) Send(userID string, event StreamEvent) {
 	if userID == "" {

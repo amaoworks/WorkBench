@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { isIP } from "node:net";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +9,26 @@ import { defineConfig, type Plugin } from "vite";
 
 const webDir = dirname(fileURLToPath(import.meta.url));
 const chartDir = resolve(webDir, "../internal/modules/investment/chart");
+
+function compressAssets(): Plugin {
+	return {
+		name: "workbench-compress-assets",
+		apply: "build",
+		writeBundle(options) {
+			const directory = resolve(options.dir!, "assets");
+			for (const file of readdirSync(directory)) {
+				if (!/\.(js|css)$/.test(file)) continue;
+				const path = resolve(directory, file);
+				const input = readFileSync(path);
+				if (input.length < 1024) continue;
+				writeFileSync(path + ".gz", gzipSync(input, { level: 9 }));
+				writeFileSync(path + ".br", brotliCompressSync(input, {
+					params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
+				}));
+			}
+		},
+	};
+}
 
 function protectInvestmentPreviewEntry(): Plugin {
 	return {
@@ -106,7 +128,7 @@ const publicURLValue = process.env.WORKBENCH_DEV_PUBLIC_URL?.trim();
 const publicURL = publicURLValue ? parseOrigin("WORKBENCH_DEV_PUBLIC_URL", publicURLValue) : undefined;
 
 export default defineConfig({
-	plugins: [react(), tailwindcss(), chartAssetReloadPlugin(chartDir), protectInvestmentPreviewEntry()],
+	plugins: [react(), tailwindcss(), chartAssetReloadPlugin(chartDir), protectInvestmentPreviewEntry(), compressAssets()],
 	server: {
 		fs: { allow: [webDir, chartDir] },
 		host: devHost,

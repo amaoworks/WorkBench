@@ -124,6 +124,10 @@ func (m *Module) settingsState(ctx context.Context, q *newssqlc.Queries) (newssq
 	if err != nil {
 		return newssqlc.NewsSetting{}, err
 	}
+	state, err := q.GetSettings(ctx, id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return state, err
+	}
 	if err := q.EnsureSettings(ctx, id); err != nil {
 		return newssqlc.NewsSetting{}, err
 	}

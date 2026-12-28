@@ -69,6 +69,12 @@ func parseOptions(args []string, getenv func(string) string, output io.Writer) (
 		listenAddress = net.JoinHostPort(host, strconv.Itoa(number))
 	}
 	flags.StringVar(&opt.config.ListenAddress, "listen", listenAddress, "HTTP listen address")
+	if raw := getenv("WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT"); raw != "" {
+		opt.config.AIRuntimeIdleTimeout, err = time.ParseDuration(raw)
+		if err != nil || opt.config.AIRuntimeIdleTimeout <= 0 {
+			return options{}, errors.New("WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT must be a positive duration")
+		}
+	}
 	flags.StringVar(&opt.config.AIRuntime, "ai-runtime", getenv("WORKBENCH_AI_RUNTIME"), "Pi runtime bundle path")
 	flags.StringVar(&opt.config.DataPath, "data", envDefault("WORKBENCH_DATA", config.DataPath), "SQLite database path")
 	flags.StringVar(&opt.config.DBDriver, "db-driver", envDefault("WORKBENCH_DB_DRIVER", config.DBDriver), "database driver: sqlite or postgres")

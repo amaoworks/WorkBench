@@ -65,3 +65,20 @@ func TestEmbeddedInvestmentTerminalIsServed(t *testing.T) {
 		t.Fatalf("embedded terminal: status=%d body=%q", terminal.Code, terminal.Body.String())
 	}
 }
+
+func TestHashedAssetEncodingAndCaching(t *testing.T) {
+	const name = "assets/index-abc123_X.js"
+	files := fstest.MapFS{name: {Data: []byte("original")}, name + ".gz": {Data: []byte("gzip")}, name + ".br": {Data: []byte("br")}}
+	h := &Handler{assets: files, files: http.FileServer(http.FS(files))}
+	for _, tc := range []struct{ accept, encoding, body string }{
+		{"", "", "original"}, {"gzip, br", "br", "br"}, {"gzip;q=0.8,br;q=0.2", "gzip", "gzip"}, {"br;q=0, *;q=0.5", "gzip", "gzip"}, {"gzip;q=0", "", "original"},
+	} {
+		r := httptest.NewRequest("GET", "/"+name, nil)
+		r.Header.Set("Accept-Encoding", tc.accept)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 200 || w.Header().Get("Content-Encoding") != tc.encoding || w.Body.String() != tc.body || !strings.Contains(w.Header().Get("Content-Type"), "javascript") || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") || w.Header().Get("Vary") != "Accept-Encoding" {
+			t.Fatalf("%q: %d %v %s", tc.accept, w.Code, w.Header(), w.Body)
+		}
+	}
+}

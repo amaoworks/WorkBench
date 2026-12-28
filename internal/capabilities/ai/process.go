@@ -30,8 +30,11 @@ type Runtime struct {
 	queries         *dbsqlc.Queries
 }
 
-func NewRuntime(path string, db *sql.DB) *Runtime {
-	r := &Runtime{path: path, idle: 5 * time.Minute, chat: make(chan struct{}, 4), text: make(chan struct{}, 4)}
+func NewRuntime(path string, db *sql.DB, idle time.Duration) *Runtime {
+	if idle <= 0 {
+		idle = 5 * time.Minute
+	}
+	r := &Runtime{path: path, idle: idle, chat: make(chan struct{}, 4), text: make(chan struct{}, 4)}
 	if db != nil {
 		r.queries = dbsqlc.New(db)
 	}

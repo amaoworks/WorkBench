@@ -196,7 +196,7 @@ func TestTurnProviderSnapshotSurvivesSettingsChange(t *testing.T) {
 
 func modelProvider(t *testing.T, e ai.Endpoint, profiles map[string]string) *ai.PiProvider {
 	t.Helper()
-	r := ai.NewRuntime("", nil)
+	r := ai.NewRuntime("", nil, 0)
 	t.Cleanup(r.Close)
 	r.SetEnabled(true)
 	e.API = "openai-responses"

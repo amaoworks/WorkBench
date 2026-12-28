@@ -21,7 +21,7 @@ func seedUsers(t testing.TB, db *sql.DB) {
 func TestDailyUsageScopeAndPrice(t *testing.T) {
 	db := openAIDatabase(t)
 	seedUsers(t, db.SQL())
-	r := NewRuntime("", db.SQL())
+	r := NewRuntime("", db.SQL(), 0)
 	req := request{Endpoint: Endpoint{API: "openai-responses"}, Model: "custom"}
 	price := .000123
 	for _, id := range []string{"owner", "owner", "other"} {

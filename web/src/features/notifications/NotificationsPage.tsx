@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useCursorPages } from "../../shared/liveQueries";
+import { useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Archive, ArrowUpRight, Check, CheckCheck } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -25,25 +26,23 @@ export default function NotificationsPage() {
   const source = params.get("source");
   const modules = useModules();
 
-  const notifications = useInfiniteQuery({
+  const notifications = useCursorPages({
     queryKey: ["notifications", "list", unreadOnly ? "unread" : "all", source ?? "all-sources"],
-    queryFn: async ({ pageParam }) => {
+    fetchPage: async (pageParam) => {
       const query = new URLSearchParams({ limit: "50" });
       if (unreadOnly) query.set("unread", "true");
       if (source) query.set("source", source);
       if (pageParam) query.set("cursor", pageParam);
       return notificationsPageSchema.parse(await api(`/api/notifications?${query}`));
     },
-    refetchInterval: unreadOnly ? 60_000 : false,
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.nextCursor,
+    refetchInterval: 300_000,
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["notifications"] });
   const onError = (error: Error) => toast.error(error.message);
   const scope = source ? `?source=${encodeURIComponent(source)}` : "";
   const unread = useQuery({
-    refetchInterval: source ? 60_000 : false,
+    refetchInterval: source ? 300_000 : false, refetchOnWindowFocus: true,
     queryKey: source ? ["notifications", "count", source] : ["notifications", "count"],
     queryFn: () => apiValidated("/api/notifications/unread-count" + scope, unreadCountSchema),
   });

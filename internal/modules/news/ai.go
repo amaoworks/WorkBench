@@ -2,6 +2,7 @@ package news
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -217,17 +218,24 @@ func (m *Module) processUser(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err = m.cleanup(ctx, s); err != nil {
-		return err
-	}
-	if !s.AutoAI {
+	if !s.AutoAI || s.DailyAILimit == 0 {
 		return nil
 	}
 	ids, err := m.q.ListAICandidates(ctx, newssqlc.ListAICandidatesParams{UserID: contracts.UserID(ctx), AiAttemptedAt: m.now().Add(-15 * time.Minute).UnixMilli()})
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
+	if len(ids) == 0 {
+		return nil
+	}
+	calls, err := m.q.GetAIUsage(ctx, newssqlc.GetAIUsageParams{UserID: contracts.UserID(ctx), Day: m.usageDay(s)})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if calls >= s.DailyAILimit {
+		return nil
+	}
+	for _, id := range ids[:min(int64(len(ids)), s.DailyAILimit-calls)] {
 		_, err = m.Analyze(ctx, id)
 		if errors.Is(err, ErrAILimit) || errors.Is(err, contracts.ErrAIUnavailable) {
 			break
@@ -238,6 +246,16 @@ func (m *Module) processUser(ctx context.Context) error {
 	}
 	return nil
 }
+func (m *Module) cleanupJob(ctx context.Context, _ contracts.JobRun) error {
+	return m.forActiveUsers(ctx, func(ctx context.Context) error {
+		s, err := m.Settings(ctx)
+		if err != nil {
+			return err
+		}
+		return m.cleanup(ctx, s)
+	})
+}
+
 func (m *Module) cleanup(ctx context.Context, s Settings) error {
 	if _, err := contracts.RequireUserID(ctx); err != nil {
 		return err

@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCursorPages } from "../../shared/liveQueries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiValidated } from "../../shared/api";
 import type { Widget } from "../../shared/schema";
 import { moduleQueryKey } from "../../shared/queryKeys";
@@ -12,9 +13,11 @@ export function usePriceMonitor() {
   return useQuery({ queryKey: investmentKey("monitor"), queryFn: () => apiValidated(MONITOR, priceMonitorSchema), refetchInterval: 15_000 });
 }
 export function usePriceHistory() {
-  return useInfiniteQuery({ queryKey: investmentKey("price-history"), initialPageParam: "",
-    queryFn: ({ pageParam }) => apiValidated(`${MONITOR}/history?cursor=${encodeURIComponent(pageParam)}`, priceHistorySchema),
-    getNextPageParam: (page) => page.nextCursor || undefined, refetchInterval: 30_000 });
+  return useCursorPages({
+    queryKey: investmentKey("price-history"),
+    fetchPage: (pageParam) => apiValidated(`${MONITOR}/history?cursor=${encodeURIComponent(pageParam)}`, priceHistorySchema),
+    refetchInterval: 60_000,
+  });
 }
 export function savePriceRule({ id, ...input }: PriceRuleInput & { id?: string }) {
   return apiValidated(`${MONITOR}/rules${id ? `/${encodeURIComponent(id)}` : ""}`, priceRuleSchema, { method: id ? "PUT" : "POST", body: JSON.stringify(input) });

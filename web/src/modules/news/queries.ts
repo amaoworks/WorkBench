@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { liveQuery, useCursorPages } from "../../shared/liveQueries";
+import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { api, apiValidated } from "../../shared/api";
 import { moduleQueryKey } from "../../shared/queryKeys";
 import {
@@ -14,7 +15,7 @@ const BASE = "/api/modules/news";
 const newsKey = (...parts: readonly unknown[]) => moduleQueryKey("news", ...parts);
 
 export function useSources(enabled = true) {
-  return useQuery({ queryKey: newsKey("sources"), enabled, queryFn: () => apiValidated(`${BASE}/sources`, sourcesResponseSchema), refetchInterval: 30_000 });
+  return useQuery({ queryKey: newsKey("sources"), enabled, queryFn: () => apiValidated(`${BASE}/sources`, sourcesResponseSchema), ...liveQuery("news.source", "news.articles") });
 }
 export function saveSource(input: SourceInput & { id?: string }) {
   const { id, ...body } = input;
@@ -25,7 +26,7 @@ export function refreshSource(id: string) { return apiValidated(`${BASE}/sources
 export function refreshAllSources() { return apiValidated(`${BASE}/refresh`, refreshAllSchema, { method: "POST", body: "{}" }); }
 
 export function useRules(enabled = true) {
-  return useQuery({ queryKey: newsKey("rules"), enabled, queryFn: () => apiValidated(`${BASE}/rules`, rulesResponseSchema) });
+  return useQuery({ queryKey: newsKey("rules"), ...liveQuery("news.rule"), enabled, queryFn: () => apiValidated(`${BASE}/rules`, rulesResponseSchema) });
 }
 export function saveRule(input: RuleInput & { id?: string }) {
   const { id, ...body } = input;
@@ -34,15 +35,14 @@ export function saveRule(input: RuleInput & { id?: string }) {
 export function deleteRule(id: string) { return api(`${BASE}/rules/${encodeURIComponent(id)}`, { method: "DELETE" }); }
 
 export function useTopics() {
-  return useQuery({ queryKey: newsKey("topics"), queryFn: () => apiValidated(`${BASE}/topics`, topicsSchema), refetchInterval: 30_000 });
+  return useQuery({ queryKey: newsKey("topics"), queryFn: () => apiValidated(`${BASE}/topics`, topicsSchema), ...liveQuery("news.rule", "news.source", "news.articles") });
 }
 
 export type ArticleFilters = { q: string; sourceId: string; topic: string; unread: boolean; starred: boolean; matched: boolean };
 export function useArticles(filters: ArticleFilters) {
-  return useInfiniteQuery({
+  return useCursorPages({
     queryKey: newsKey("articles", filters),
-    initialPageParam: "",
-    queryFn: ({ pageParam }) => {
+    fetchPage: (pageParam) => {
       const params = new URLSearchParams({ limit: "30", view: "compact" });
       if (filters.q) params.set("q", filters.q);
       if (filters.sourceId) params.set("sourceId", filters.sourceId);
@@ -53,8 +53,7 @@ export function useArticles(filters: ArticleFilters) {
       if (pageParam) params.set("cursor", pageParam);
       return apiValidated(`${BASE}/articles?${params}`, compactArticlesSchema);
     },
-    getNextPageParam: (page) => page.nextCursor || undefined,
-    refetchInterval: 30_000
+    ...liveQuery("news.article", "news.articles", "news.rule", "news.source", "news.settings"),
   });
 }
 export function useArticle(id: string | null) {
@@ -93,17 +92,16 @@ export function updateArticle(id: string, patch: { read?: boolean; starred?: boo
 export function analyzeArticle(id: string) { return apiValidated(`${BASE}/articles/${encodeURIComponent(id)}/analyze`, articleSchema, { method: "POST", body: "{}" }); }
 
 export function useNewsSettings(enabled = true) {
-  return useQuery({ queryKey: newsKey("settings"), enabled, queryFn: () => apiValidated(`${BASE}/settings`, settingsSchema) });
+  return useQuery({ queryKey: newsKey("settings"), ...liveQuery("news.settings"), enabled, queryFn: () => apiValidated(`${BASE}/settings`, settingsSchema) });
 }
 export function saveNewsSettings(input: NewsSettings) { return apiValidated(`${BASE}/settings`, settingsSchema, { method: "PUT", body: JSON.stringify(input) }); }
-export function useNewsStats() { return useQuery({ queryKey: newsKey("stats"), queryFn: () => apiValidated(`${BASE}/stats`, statsSchema), refetchInterval: 30_000 }); }
+export function useNewsStats() { return useQuery({ queryKey: newsKey("stats"), queryFn: () => apiValidated(`${BASE}/stats`, statsSchema), ...liveQuery("news.article", "news.articles", "news.source", "news.digest", "news.settings") }); }
 
 export function useDigests() {
-  return useInfiniteQuery({
-    queryKey: newsKey("digests"), initialPageParam: "",
-    queryFn: ({ pageParam }) => apiValidated(`${BASE}/digests?limit=20${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`, digestsResponseSchema),
-    getNextPageParam: (page) => page.nextCursor || undefined,
-    refetchInterval: 30_000
+  return useCursorPages({
+    queryKey: newsKey("digests"),
+    fetchPage: (pageParam) => apiValidated(`${BASE}/digests?limit=20${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`, digestsResponseSchema),
+    ...liveQuery("news.digest")
   });
 }
 export function createDigest(input: DigestInput) { return apiValidated(`${BASE}/digests`, digestSchema, { method: "POST", body: JSON.stringify(input) }); }
@@ -120,6 +118,6 @@ export function useNewsBrief(widget: Widget, symbols: readonly string[]) {
   return useQuery({
     queryKey: newsKey("widget", widget.id, list), ...(list ? {} : widgetSeed(widget, newsBriefSchema)),
     queryFn: () => apiValidated(`${widget.dataRoute}${list ? `?symbols=${encodeURIComponent(list)}` : ""}`, newsBriefSchema),
-    placeholderData: (previous) => previous, refetchInterval: 120_000
+    placeholderData: (previous) => previous, ...liveQuery("news.article", "news.articles", "news.rule", "news.source", "news.digest")
   });
 }

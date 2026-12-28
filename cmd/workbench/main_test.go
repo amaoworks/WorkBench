@@ -138,3 +138,21 @@ func TestPostgresDeploymentConfiguration(t *testing.T) {
 		t.Fatal("SQLite silently accepted a PostgreSQL URL")
 	}
 }
+
+func TestRuntimeIdleTimeout(t *testing.T) {
+	for _, value := range []string{"45s", "0s", "-1m", "bad"} {
+		opt, err := parseOptions(nil, func(key string) string {
+			if key == "WORKBENCH_AI_RUNTIME_IDLE_TIMEOUT" {
+				return value
+			}
+			return ""
+		}, io.Discard)
+		if value == "45s" {
+			if err != nil || opt.config.AIRuntimeIdleTimeout.String() != value {
+				t.Fatal(opt.config.AIRuntimeIdleTimeout, err)
+			}
+		} else if err == nil {
+			t.Fatalf("accepted %q", value)
+		}
+	}
+}

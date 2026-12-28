@@ -1,3 +1,4 @@
+import { liveQuery, useCursorPages } from "../../shared/liveQueries";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, apiValidated } from "../../shared/api";
 import type { Widget } from "../../shared/schema";
@@ -32,17 +33,15 @@ function taskSearch(filters: TaskFilters) {
 }
 
 export function useTasks(filters: TaskFilters, enabled = true) {
-  return useInfiniteQuery({
+  return useCursorPages({
     queryKey: todoKey("tasks", filters),
     enabled,
-    initialPageParam: "",
-    queryFn: async ({ pageParam }) => {
+    fetchPage: async (pageParam) => {
       const params = taskSearch(filters);
       if (pageParam) params.set("cursor", pageParam);
       return apiValidated(`/api/modules/todo/tasks?${params}`, tasksResponseSchema);
     },
-    getNextPageParam: (page) => page.nextCursor,
-    refetchInterval: 30_000,
+    ...liveQuery("todo.task"),
   });
 }
 
@@ -52,7 +51,7 @@ export function useTaskCounts(filters: Omit<TaskFilters, "view">) {
   return useQuery({
     queryKey: todoKey("counts", filters, browserTimeZone()),
     queryFn: () => apiValidated(`/api/modules/todo/tasks/counts?${params}`, taskCountsSchema),
-    refetchInterval: 30_000,
+    ...liveQuery("todo.task"),
   });
 }
 
@@ -199,7 +198,7 @@ export function useReminders(
       if (taskId) params.set("taskId", taskId);
       return apiValidated(`/api/modules/todo/reminders?${params}`, remindersResponseSchema);
     },
-    refetchInterval: 30_000,
+    ...liveQuery("todo.task"), refetchInterval: 60_000,
   });
 }
 
@@ -251,7 +250,7 @@ export function useTodoToday(widget: Widget) {
     queryKey: todoKey("widget", widget.id, tz),
     ...(seed.initialData?.timeZone === tz ? seed : {}),
     queryFn: () => apiValidated(`${widget.dataRoute}?tz=${encodeURIComponent(tz)}`, todoTodaySchema),
-    refetchInterval: 120_000,
+    ...liveQuery("todo.task"), refetchInterval: 120_000,
   });
 }
 
@@ -266,6 +265,6 @@ export function useTodoAgenda() {
   return useQuery({
     queryKey: todoKey("agenda", tz),
     queryFn: () => apiValidated(`/api/modules/todo/widget/today?tz=${encodeURIComponent(tz)}`, todoTodaySchema),
-    refetchInterval: 30_000,
+    ...liveQuery("todo.task"),
   });
 }
