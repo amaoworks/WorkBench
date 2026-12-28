@@ -1,16 +1,17 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { Archive, Bell, CheckCheck } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Archive, ArrowUpRight, Check, CheckCheck } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { api, apiValidated } from "../../shared/api";
 import { notificationsPageSchema, unreadCountSchema, type Notification } from "../../shared/schema";
 import { Button, ButtonLink } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
-import { Skeleton } from "../../components/ui/States";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
-import { cn } from "../../shared/cn";
 import { PageHeader } from "../../components/ui/PageHeader";
-import { toast } from "sonner";
+import { Skeleton } from "../../components/ui/States";
+import { Tabs } from "../../components/ui/Tabs";
+import { cn } from "../../shared/cn";
 import { formatDateTime } from "../../shared/format";
 import { useModules } from "../../shared/modules";
 import { notificationDayGroup, useLocalNow } from "./notificationTime";
@@ -23,6 +24,7 @@ export default function NotificationsPage() {
   const unreadOnly = params.get("filter") === "unread";
   const source = params.get("source");
   const modules = useModules();
+
   const notifications = useInfiniteQuery({
     queryKey: ["notifications", "list", unreadOnly ? "unread" : "all", source ?? "all-sources"],
     queryFn: async ({ pageParam }) => {
@@ -36,6 +38,7 @@ export default function NotificationsPage() {
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor,
   });
+
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["notifications"] });
   const onError = (error: Error) => toast.error(error.message);
   const scope = source ? `?source=${encodeURIComponent(source)}` : "";
@@ -45,6 +48,7 @@ export default function NotificationsPage() {
     queryFn: () => apiValidated("/api/notifications/unread-count" + scope, unreadCountSchema),
   });
   const unreadCount = unread.data?.count ?? items0Unread(notifications.data);
+
   const markAll = useMutation({
     mutationFn: () => api("/api/notifications/read-all" + scope, { method: "PUT", body: "{}" }),
     onSuccess: refresh,
@@ -60,8 +64,9 @@ export default function NotificationsPage() {
     onSuccess: refresh,
     onError,
   });
+
   const sourceName = (id: string) => modules.data?.items.find((item) => item.id === id)?.name ?? PLATFORM_SOURCES[id] ?? id;
-  const items = notifications.data?.pages.flatMap((page) => page.items).filter(item => !unreadOnly || isUnread(item)) ?? [];
+  const items = notifications.data?.pages.flatMap((page) => page.items).filter((item) => !unreadOnly || isUnread(item)) ?? [];
   const sources = [
     ...new Set([
       ...(modules.data?.items.map((item) => item.id) ?? []),
@@ -73,6 +78,7 @@ export default function NotificationsPage() {
   const groups = ["今天", "昨天", "更早"]
     .map((label) => ({ label, items: items.filter((item) => notificationDayGroup(item.createdAt, now) === label) }))
     .filter((group) => group.items.length > 0);
+
   const nextParams = (next: { filter?: string | null; source?: string | null }) => {
     const value = new URLSearchParams(params);
     for (const [key, entry] of Object.entries(next)) {
@@ -85,23 +91,42 @@ export default function NotificationsPage() {
     const query = nextParams(next).toString();
     return query ? `/notifications?${query}` : "/notifications";
   };
+
   return (
-    <div className="page notifications-page">
-      <PageHeader title="通知" />
-      <div className="filter-toolbar">
-        <nav className="rtabs" aria-label="通知筛选">
-          <Link to={link({ filter: null })} className={cn("rtab sm focus-ring", !unreadOnly && "is-active")} aria-current={!unreadOnly ? "page" : undefined}>
-            全部
-          </Link>
-          <Link to={link({ filter: "unread" })} className={cn("rtab sm focus-ring", unreadOnly && "is-active")} aria-current={unreadOnly ? "page" : undefined}>
-            未读
-          </Link>
-        </nav>
-        {(source || sources.length > 1) && <span className="filter-sep" aria-hidden="true" />}
-        {(source || sources.length > 1) && (
+    <div className="page page-constrained notifications-page">
+      <PageHeader
+        title="通知"
+        leading={
+          <Tabs
+            label="通知筛选"
+            value={unreadOnly ? "unread" : "all"}
+            items={[
+              { id: "all", label: "全部", to: link({ filter: null }) },
+              { id: "unread", label: "未读", count: unreadCount, to: link({ filter: "unread" }) },
+            ]}
+          />
+        }
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={markAll.isPending || unreadCount === 0}
+            title={unreadCount === 0 ? "没有未读通知" : undefined}
+            onClick={() => markAll.mutate()}
+          >
+            <CheckCheck size={14} />
+            {source ? "本来源已读" : "全部已读"}
+          </Button>
+        }
+      />
+
+      {(source || sources.length > 1) && (
+        <div className="filter-toolbar">
           <div className="chip-row" role="group" aria-label="来源">
             <button
-              type="button" className={cn("chip focus-ring", !source && "is-active")} aria-pressed={!source}
+              type="button"
+              className={cn("chip focus-ring", !source && "is-active")}
+              aria-pressed={!source}
               onClick={() => setParams(nextParams({ source: null }), { replace: true })}
             >
               全部来源
@@ -118,23 +143,13 @@ export default function NotificationsPage() {
               </button>
             ))}
           </div>
-        )}
-        <Button
-          className="ml-auto"
-          variant="secondary"
-          size="sm"
-          disabled={markAll.isPending || unreadCount === 0}
-          title={unreadCount === 0 ? "没有未读通知" : undefined}
-          onClick={() => markAll.mutate()}
-        >
-          <CheckCheck size={15} />
-          {source ? "本来源已读" : "全部已读"}
-        </Button>
-      </div>
+        </div>
+      )}
+
       {notifications.isLoading && (
-        <Card className="space-y-3 p-4">
-          <Skeleton className="h-20" />
-          <Skeleton className="h-20" />
+        <Card className="space-y-2 p-3">
+          <Skeleton className="h-14" />
+          <Skeleton className="h-14" />
         </Card>
       )}
       {notifications.isError && (
@@ -156,14 +171,15 @@ export default function NotificationsPage() {
           />
         </Card>
       )}
+
       <div className="notification-groups">
         {groups.map((group) => (
-          <section key={group.label} aria-label={group.label}>
+          <section key={group.label} className="todo-group" aria-label={group.label}>
             <h2 className="group-title">
               {group.label}
               <span>{group.items.length}</span>
             </h2>
-            <Card className="divide-y divide-[var(--hair)]">
+            <div className="divide-y divide-[var(--hair)]">
               {group.items.map((item) => (
                 <NotificationRow
                   key={item.id}
@@ -173,13 +189,14 @@ export default function NotificationsPage() {
                   onArchive={() => archive.mutate(item.id)}
                 />
               ))}
-            </Card>
+            </div>
           </section>
         ))}
       </div>
+
       {notifications.hasNextPage && (
-        <div className="mt-5 flex justify-center">
-          <Button variant="secondary" disabled={notifications.isFetchingNextPage} onClick={() => notifications.fetchNextPage()}>
+        <div className="mt-4 flex justify-center">
+          <Button variant="secondary" size="sm" disabled={notifications.isFetchingNextPage} onClick={() => notifications.fetchNextPage()}>
             {notifications.isFetchingNextPage ? "加载中…" : "加载更多"}
           </Button>
         </div>
@@ -192,50 +209,58 @@ function isUnread(item: Notification) {
   return !item.readAt && (!item.expiresAt || Date.parse(item.expiresAt) > Date.now());
 }
 
-function NotificationRow({ item, source, onRead, onArchive }: { item: Notification; source: string; onRead: () => void; onArchive: () => void }) {
+function NotificationRow({
+  item,
+  source,
+  onRead,
+  onArchive,
+}: {
+  item: Notification;
+  source: string;
+  onRead: () => void;
+  onArchive: () => void;
+}) {
+  const unread = isUnread(item);
   return (
-    <div className={cn("notification-row flex gap-3 px-5 py-4", isUnread(item) && "notification-unread")}>
-      <div className={cn("icon-tile mt-0.5", severityClass[item.severity])}>
-        <Bell size={17} />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="notification-heading">
-          <div>
-            <p className="font-medium break-words">
-              {isUnread(item) && <span className="unread-dot" aria-label="未读" />}
-              {item.title}
-            </p>
-            <p className="mt-1 text-sm text-[var(--muted)] break-words">{item.content}</p>
-          </div>
-          <span className="notification-meta">
-            <span className="notification-source">{source}</span>
+    <div className={cn("notification-row", unread && "notification-unread")}>
+      <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", dotTone(item.severity, unread))} aria-hidden="true" />
+      <div className="notification-row-main">
+        <div className="notification-row-head">
+          <p className="notification-row-title m-0">{item.title}</p>
+          <span className="notification-row-meta">
+            <span>{source}</span>
+            <span aria-hidden="true">·</span>
             <time dateTime={item.createdAt}>{formatDateTime(item.createdAt, { seconds: false })}</time>
           </span>
         </div>
-        <div className="notification-actions mt-3 flex flex-wrap gap-2">
-          {item.actionRoute && (
-            <ButtonLink to={item.actionRoute} onClick={isUnread(item) ? onRead : undefined} variant="ghost" size="sm">
-              {item.actionLabel ?? "查看"}
-            </ButtonLink>
-          )}
-          {isUnread(item) && (
-            <Button onClick={onRead} variant="ghost" size="sm">
-              标为已读
-            </Button>
-          )}
-          <Button onClick={onArchive} variant="ghost" size="sm">
-            <Archive size={13} />
-            归档
+        {item.content && <p className="notification-row-body m-0">{item.content}</p>}
+      </div>
+      <div className="notification-row-actions">
+        {item.actionRoute && (
+          <ButtonLink to={item.actionRoute} onClick={unread ? onRead : undefined} variant="ghost" size="sm">
+            {item.actionLabel ?? "查看"}
+            <ArrowUpRight size={13} />
+          </ButtonLink>
+        )}
+        {unread && (
+          <Button onClick={onRead} variant="ghost" size="icon" aria-label={`标为已读：${item.title}`} title="标为已读">
+            <Check size={14} />
           </Button>
-        </div>
+        )}
+        <Button onClick={onArchive} variant="ghost" size="icon" aria-label={`归档：${item.title}`} title="归档">
+          <Archive size={14} />
+        </Button>
       </div>
     </div>
   );
 }
 
-const severityClass = { info: "status-info", success: "status-success", warning: "status-warning", error: "status-error" };
+function dotTone(severity: Notification["severity"], unread: boolean) {
+  if (severity === "error") return "bg-[var(--danger)]";
+  if (severity === "warning") return "bg-[var(--warning)]";
+  return unread ? "bg-[var(--brand)]" : "bg-[var(--border)]";
+}
 
-/** Fallback before the unread-count query answers: unread rows among what is loaded. */
 function items0Unread(data: InfiniteData<{ items: Notification[] }> | undefined) {
   return data?.pages.reduce((sum, page) => sum + page.items.filter(isUnread).length, 0) ?? 0;
 }

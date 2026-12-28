@@ -42,7 +42,7 @@ function RecipientForm({ value, userId }: { value: TelegramRecipient; userId?: s
     }}>
       <div className="control-heading"><h3>{userId ? "Telegram 接收目标" : "个人推送"}</h3></div>
       {!userId && !value.configured && (
-        <Notice title="Telegram 推送未就绪">{value.chatId ? "联系管理员检查服务和接收目标。" : "联系管理员分配接收目标。"}</Notice>
+        <Notice title="Telegram 推送未就绪">{value.chatId ? "需管理员检查服务" : "需管理员分配"}</Notice>
       )}
       <fieldset className="form-fields" disabled={busy}>
         <Field label="Chat ID" meta={!userId ? <Badge>管理员分配</Badge> : undefined}>

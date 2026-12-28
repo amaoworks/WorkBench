@@ -14,7 +14,7 @@ Workbench 技术文档索引：
 | [安全边界](security.md) | 鉴权模式、请求保护、凭据与外部服务处理 |
 | [用户与权限](multi-user.md) | 管理员、个人数据隔离、券商连接和单用户升级 |
 | [文案与文档规范](copywriting-guidelines.md) | 界面文案与技术文档编写规范 |
-| [前端界面规范](frontend-guidelines.md) | 顶部导航、通用组件、页面状态、控件、主题、可达性与响应式约定 |
+| [前端界面规范](frontend-guidelines.md) | 侧边栏与底栏导航、通用组件、页面状态、控件、主题、可达性与响应式约定 |
 | [Todo](modules/todo.md) | 待办、独立与关联提醒、原生周期、完成记录、AI Tool 和代码入口 |
 | [Investment](modules/investment.md) | Schwab / 富途行情、个人持仓与订单、Lightweight Charts 终端与 Schwab 监控规则 |
 | [投资终端优化清单](modules/investment-terminal-optimization.md) | Lightweight Charts 终端与 TradingView 体验差距分析及分阶段优化项 |

@@ -14,16 +14,16 @@ import { useModules } from "../shared/modules";
 import { AIPanel } from "../features/ai/AIPanel";
 import { useNotificationStream } from "../features/notifications/useNotificationStream";
 import { useSettings } from "../features/settings/queries";
-import { TopNav } from "./TopNav";
+import { Sidebar } from "./Sidebar";
+import { MobileBottomNav, MobileTopBar } from "./MobileNav";
 import { matchesLocation, type NavEntry } from "./navigation";
+import { pageRegistry, iconRegistry, menuRegistry, subpageRegistry } from "../modules/registry";
+import { ExternalPage } from "./ExternalPage";
 
 const DashboardPage = lazy(() => import("../features/dashboard/DashboardPage"));
 const NotificationsPage = lazy(() => import("../features/notifications/NotificationsPage"));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage"));
 const AdminSettingsPage = lazy(() => import("../features/settings/AdminSettingsPage"));
-
-import { pageRegistry, iconRegistry, menuRegistry, subpageRegistry } from "../modules/registry";
-import { ExternalPage } from "./ExternalPage";
 
 const available = (item: WorkbenchModule) =>
   item.enabled && (item.kind === "external" || (item.observedEnabled === true && !item.pending && !item.lastError));
@@ -38,7 +38,9 @@ function readNavCache(key: string): CachedNav[] | null {
     if (!Array.isArray(value)) return null;
     return value.filter(
       (item): item is CachedNav =>
-        typeof item === "object" && item !== null && ["pageKey", "label", "route", "icon", "moduleId"].every((key) => typeof (item as Record<string, unknown>)[key] === "string"),
+        typeof item === "object" &&
+        item !== null &&
+        ["pageKey", "label", "route", "icon", "moduleId"].every((k) => typeof (item as Record<string, unknown>)[k] === "string"),
     );
   } catch {
     return null;
@@ -51,14 +53,50 @@ function writeNavCache(key: string, items: CachedNav[]) {
     /* Private mode or a full quota only loses the first-paint hint. */
   }
 }
+function readCollapsed(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+function writeCollapsed(key: string, collapsed: boolean) {
+  try {
+    localStorage.setItem(key, collapsed ? "1" : "0");
+  } catch {
+    /* Ignore storage errors. */
+  }
+}
 
 export function Layout() {
   const user = useCurrentUser();
   const navCacheKey = userStorageKey(user.id, `nav.${user.role}.v1`);
+  const sidebarKey = userStorageKey(user.id, "sidebar.collapsed.v1");
   const modules = useModules();
   const [aiOpen, setAIOpen] = useState(false);
+  const [savedCollapsed, setSavedCollapsed] = useState(() => readCollapsed(sidebarKey));
   const settings = useSettings();
   const location = useLocation();
+  const isChartRoute = location.pathname === "/investment" && new URLSearchParams(location.search).get("tab") !== "monitor";
+  const [chartExpanded, setChartExpanded] = useState(false);
+  const [prevChartRoute, setPrevChartRoute] = useState(isChartRoute);
+  if (isChartRoute !== prevChartRoute) {
+    setPrevChartRoute(isChartRoute);
+    setChartExpanded(false);
+  }
+  const sidebarCollapsed = isChartRoute ? !chartExpanded : savedCollapsed;
+  function toggleSidebar() {
+    if (isChartRoute) {
+      setChartExpanded((value) => !value);
+      return;
+    }
+    setSavedCollapsed((value) => {
+      const next = !value;
+      writeCollapsed(sidebarKey, next);
+      return next;
+    });
+  }
+
   const theme = settings.data?.appearance.theme ?? "system";
   const motion = settings.data?.appearance.motion ?? "full";
   const palette = settings.data?.appearance.palette ?? "default";
@@ -73,7 +111,6 @@ export function Layout() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (root.classList.contains("dark") === dark) return;
-    // Switch every color in the same frame instead of letting per-element transitions trail behind.
     root.classList.add("theme-switching");
     root.classList.toggle("dark", dark);
     const frame = requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("theme-switching")));
@@ -94,9 +131,8 @@ export function Layout() {
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-  // Ctrl+J (⌘J on macOS) toggles the AI panel from anywhere, including inside text fields.
   useEffect(() => {
-    const toggle = () => setAIOpen(value => !value);
+    const toggle = () => setAIOpen((value) => !value);
     const onKey = (event: KeyboardEvent) => {
       if (!isAIShortcut(event)) return;
       event.preventDefault();
@@ -109,14 +145,21 @@ export function Layout() {
       window.removeEventListener("workbench:toggle-ai", toggle);
     };
   }, []);
+
   const [navCache] = useState(() => readNavCache(navCacheKey));
-  // Every enabled module keeps its slot; only the ready ones get routes.
   const moduleNav = useMemo(
     () =>
       modules.data?.items
         .filter((item) => item.enabled)
         .flatMap((item) =>
-          item.navigation.map((nav) => ({ ...nav, icon: item.icon, moduleId: item.id, moduleName: item.name, status: moduleNavStatus(item), error: item.lastError })),
+          item.navigation.map((nav) => ({
+            ...nav,
+            icon: item.icon,
+            moduleId: item.id,
+            moduleName: item.name,
+            status: moduleNavStatus(item),
+            error: item.lastError,
+          })),
         )
         .sort((a, b) => a.order - b.order) ?? [],
     [modules.data],
@@ -124,8 +167,12 @@ export function Layout() {
   const navigation = useMemo(() => moduleNav.filter((item) => !item.status), [moduleNav]);
   useEffect(() => {
     if (!modules.data) return;
-    writeNavCache(navCacheKey, moduleNav.map(({ pageKey, label, route, icon, moduleId, order }) => ({ pageKey, label, route, icon, moduleId, order })));
+    writeNavCache(
+      navCacheKey,
+      moduleNav.map(({ pageKey, label, route, icon, moduleId, order }) => ({ pageKey, label, route, icon, moduleId, order })),
+    );
   }, [modules.data, moduleNav, navCacheKey]);
+
   const entries = useMemo<NavEntry[]>(() => {
     const moduleEntries: NavEntry[] = modules.data
       ? moduleNav.map((item) => ({
@@ -135,11 +182,15 @@ export function Layout() {
           icon: iconRegistry[item.icon] ?? CheckSquare2,
           menu: item.status ? [] : (menuRegistry[item.moduleId] ?? []),
           status: item.status,
-          statusText: item.status === "error" ? `${item.moduleName}运行异常${item.error ? `：${item.error}` : ""}` : item.status ? `${item.moduleName}正在启动，稍后可用` : undefined,
+          statusText:
+            item.status === "error"
+              ? `${item.moduleName}运行异常${item.error ? `：${item.error}` : ""}`
+              : item.status
+                ? `${item.moduleName}正在启动`
+                : undefined,
         }))
       : navCache && navCache.length > 0
-        ? // Before the first /api/modules response: last known modules, in grey, until it arrives.
-          navCache.map((item) => ({
+        ? navCache.map((item) => ({
             key: item.pageKey,
             label: item.label,
             to: item.route,
@@ -155,38 +206,64 @@ export function Layout() {
       { key: "notifications", label: "通知", to: "/notifications", icon: Bell, badge: unread.data?.count, menu: [] },
     ];
   }, [modules.data, moduleNav, navCache, unread.data?.count]);
-  // Settings lives in the account menu rather than the top bar, so name it here for the AI context.
-  const context = location.pathname === "/settings" ? "个人设置"
-    : location.pathname === "/admin/settings" ? "后台设置" : pageContext(entries, location.pathname, location.search);
+
+  const activeEntry = useMemo(
+    () =>
+      entries
+        .filter((item) => !item.status)
+        .reverse()
+        .find((item) => (item.to === "/" ? location.pathname === "/" : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))),
+    [entries, location.pathname],
+  );
+  const context =
+    location.pathname === "/settings"
+      ? "个人设置"
+      : location.pathname === "/admin/settings"
+        ? "后台设置"
+        : pageContext(activeEntry, location.pathname, location.search);
+  const mobileTitle =
+    location.pathname === "/settings"
+      ? "个人设置"
+      : location.pathname === "/admin/settings"
+        ? "后台设置"
+        : activeEntry?.label ?? "Workbench";
+  const hasMobileSubnav = Boolean(activeEntry && !activeEntry.status && activeEntry.menu.length > 0);
+
   return (
     <ThemeContext.Provider value={dark ? "dark" : "light"}>
-      <div className="workbench-shell min-h-screen">
-        <TopNav
+      <div className="workbench-shell" data-has-mobile-subnav={hasMobileSubnav ? "true" : undefined}>
+        <Sidebar
           entries={entries}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={toggleSidebar}
           onOpenAI={() => setAIOpen(true)}
         />
-        <div className="workspace-body">
-          <main className="workspace-main mx-auto w-full">
-            <Suspense fallback={<PageSkeleton />}>
-              <Routes>
-                <Route index element={<DashboardPage />} />
-                <Route path="notifications" element={<NotificationsPage />} />
-                <Route path="settings" element={<SettingsPage />} />
-                <Route path="admin/settings" element={<AdminSettingsPage />} />
-                {navigation.map((item) => {
-                  const Page = pageRegistry[item.pageKey];
-                  return Page ? <Route key={item.pageKey} path={item.route.replace(/^\//, "")} element={<Page />} /> : null;
-                })}
-                {navigation.flatMap((item) =>
-                  Object.entries(subpageRegistry[item.moduleId] ?? {}).map(([path, Page]) => (
-                    <Route key={`${item.pageKey}/${path}`} path={`${item.route.replace(/^\/|\/$/g, "")}/${path}`} element={<Page />} />
-                  )),
-                )}
-                <Route path="apps/:moduleId/:pageName" element={<ExternalPage />} />
-                <Route path="*" element={<RouteFallback modules={modules} />} />
-              </Routes>
-            </Suspense>
-          </main>
+        <div className="workspace-content">
+          <MobileTopBar title={mobileTitle} activeEntry={activeEntry} onOpenAI={() => setAIOpen(true)} />
+          <div className="workspace-body">
+            <main className="workspace-main">
+              <Suspense fallback={<PageSkeleton />}>
+                <Routes>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                  <Route path="admin/settings" element={<AdminSettingsPage />} />
+                  {navigation.map((item) => {
+                    const Page = pageRegistry[item.pageKey];
+                    return Page ? <Route key={item.pageKey} path={item.route.replace(/^\//, "")} element={<Page />} /> : null;
+                  })}
+                  {navigation.flatMap((item) =>
+                    Object.entries(subpageRegistry[item.moduleId] ?? {}).map(([path, Page]) => (
+                      <Route key={`${item.pageKey}/${path}`} path={`${item.route.replace(/^\/|\/$/g, "")}/${path}`} element={<Page />} />
+                    )),
+                  )}
+                  <Route path="apps/:moduleId/:pageName" element={<ExternalPage />} />
+                  <Route path="*" element={<RouteFallback modules={modules} />} />
+                </Routes>
+              </Suspense>
+            </main>
+          </div>
+          <MobileBottomNav entries={entries} />
         </div>
         <AIPanel
           open={aiOpen}
@@ -198,8 +275,7 @@ export function Layout() {
   );
 }
 
-function pageContext(entries: NavEntry[], pathname: string, search: string) {
-  const entry = entries.filter((item) => !item.status).reverse().find((item) => (item.to === "/" ? pathname === "/" : pathname === item.to || pathname.startsWith(`${item.to}/`)));
+function pageContext(entry: NavEntry | undefined, pathname: string, search: string) {
   if (!entry) return undefined;
   const sub = entry.menu.find((item) => matchesLocation(item.to, pathname, search));
   return sub && sub.label !== entry.label ? `${entry.label} · ${sub.label}` : entry.label;
@@ -207,62 +283,64 @@ function pageContext(entries: NavEntry[], pathname: string, search: string) {
 
 function PageSkeleton() {
   return (
-    <div className="space-y-4" aria-busy="true" aria-label="页面加载中">
-      <Skeleton className="h-9 w-48" />
-      <Skeleton className="h-72" />
+    <div className="space-y-4 p-5" aria-busy="true" aria-label="页面加载中">
+      <Skeleton className="h-8 w-44" />
+      <Skeleton className="h-64" />
     </div>
   );
 }
 
-/**
- * Routes are built from /api/modules, so a direct visit to a module page lands here until the module list
- * arrives or while the module is still starting. Explain which state it is instead of a dead end.
- */
 function RouteFallback({ modules }: { modules: ReturnType<typeof useModules> }) {
   const { pathname } = useLocation();
   const isAdmin = useIsAdmin();
   if (modules.isPending) return <PageSkeleton />;
   if (modules.isError)
     return (
-      <Notice tone="danger" title="业务列表加载失败" action={<Button variant="secondary" onClick={() => modules.refetch()}>重试</Button>}>
-        {modules.error.message}
-      </Notice>
+      <div className="p-5">
+        <Notice tone="danger" title="业务列表加载失败" action={<Button variant="secondary" size="sm" onClick={() => modules.refetch()}>重试</Button>}>
+          {modules.error.message}
+        </Notice>
+      </div>
     );
   const owner = modules.data.items.find((item) =>
     item.navigation.some((nav) => pathname === nav.route || pathname.startsWith(`${nav.route.replace(/\/$/, "")}/`)),
   );
   const settingsLink = isAdmin ? (
-    <ButtonLink variant="secondary" to="/admin/settings?tab=modules">业务管理</ButtonLink>
+    <ButtonLink variant="secondary" size="sm" to="/admin/settings?tab=modules">业务管理</ButtonLink>
   ) : undefined;
   if (owner && !owner.enabled)
     return (
-      <Notice title={`${owner.name}未启用`} action={settingsLink}>
-        {isAdmin ? null : "联系管理员启用。"}
-      </Notice>
+      <div className="p-5">
+        <Notice title={`${owner.name}未启用`} action={settingsLink}>
+          {isAdmin ? null : "需管理员启用"}
+        </Notice>
+      </div>
     );
   if (owner?.lastError)
     return (
-      <Notice tone="danger" title={`${owner.name}运行异常`} action={settingsLink}>
-        {isAdmin ? owner.lastError : "联系管理员检查业务状态。"}
-      </Notice>
+      <div className="p-5">
+        <Notice tone="danger" title={`${owner.name}运行异常`} action={settingsLink}>
+          {isAdmin ? owner.lastError : "需管理员检查"}
+        </Notice>
+      </div>
     );
   if (owner && (owner.pending || (owner.kind === "builtin" && owner.observedEnabled !== true)))
     return (
-      <div className="space-y-4" aria-busy="true">
-        <Notice title={`${owner.name}正在启动`}>启动完成后页面会自动打开。</Notice>
-        <Skeleton className="h-72" />
+      <div className="space-y-4 p-5" aria-busy="true">
+        <Notice title={`${owner.name}正在启动`} />
+        <Skeleton className="h-64" />
       </div>
     );
   if (owner)
     return (
-      <Notice tone="warning" title="页面暂不可用" action={settingsLink}>
-        刷新或更新后重试。
-      </Notice>
+      <div className="p-5">
+        <Notice tone="warning" title="页面暂不可用" action={settingsLink} />
+      </div>
     );
   return (
     <div className="py-20 text-center">
-      <h1 className="text-xl font-semibold">页面不存在</h1>
-      <ButtonLink className="mt-6" variant="secondary" to="/">
+      <h1 className="text-lg font-semibold text-[var(--heading)]">页面不存在</h1>
+      <ButtonLink className="mt-5" variant="secondary" size="sm" to="/">
         返回总览
       </ButtonLink>
     </div>

@@ -1,6 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, Clock, Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -37,18 +36,19 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { Field } from "../../components/ui/Field";
 import { Notice } from "../../components/ui/Notice";
 import { Select } from "../../components/ui/Select";
+import { Sheet } from "../../components/ui/Sheet";
 import { Skeleton } from "../../components/ui/States";
+import { Tabs } from "../../components/ui/Tabs";
 import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
 import { TodoDeadline } from "./TodoDeadline";
 import { APIError } from "../../shared/api";
-import { cn } from "../../shared/cn";
 import { formatDateTime } from "../../shared/format";
 
 const PRIORITIES: readonly { value: TaskPriority; label: string }[] = [
   { value: "none", label: "无优先级" },
-  { value: "low", label: "低优先级" },
-  { value: "medium", label: "中优先级" },
-  { value: "high", label: "高优先级" },
+  { value: "low", label: "低" },
+  { value: "medium", label: "中" },
+  { value: "high", label: "高" },
 ];
 
 const REPEAT_MODES = [
@@ -71,15 +71,15 @@ const OFFSET_PRESETS = [
   { value: "-1440", label: "提前 1 天" },
   { value: "-4320", label: "提前 3 天" },
   { value: "-10080", label: "提前 7 天" },
-  { value: "custom", label: "自定义提前" },
+  { value: "custom", label: "自定义" },
 ] as const;
 
 const REPEAT_MINUTES_PRESETS = [
-  { value: "0", label: "单次提醒" },
+  { value: "0", label: "单次" },
   { value: "60", label: "每小时" },
   { value: "1440", label: "每天" },
   { value: "10080", label: "每周" },
-  { value: "custom", label: "自定义间隔" },
+  { value: "custom", label: "自定义" },
 ] as const;
 
 const DRAFT_LABELS: Record<TaskDraftField, string> = {
@@ -101,7 +101,7 @@ function validateDraft(draft: TaskDraft) {
   const amount = Array.from(draft.amount.trim()).length > 40 ? "金额不能超过 40 个字符" : undefined;
   const recurrence =
     draft.recurrence && !draft.dueAt
-      ? "重复待办必须设置截止时间"
+      ? "重复待办须设置截止时间"
       : draft.recurrence && (draft.recurrence.every < 1 || draft.recurrence.every > 10000)
         ? "重复间隔须为 1–10000"
         : undefined;
@@ -116,6 +116,7 @@ function draftValueLabel(field: TaskDraftField, draft: TaskDraft) {
 }
 
 type DialogTab = "basic" | "reminders" | "completions";
+const FORM_ID = "todo-edit-form";
 
 export function EditTaskDialog({
   task,
@@ -207,234 +208,224 @@ export function EditTaskDialog({
     }
   }
 
-  return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="command-overlay z-40" />
-        <Dialog.Content
-          className="module-settings-dialog z-50 p-5"
-          style={{ maxWidth: 580 }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            onCloseAutoFocus();
-          }}
+  const footer =
+    tab === "basic" ? (
+      <>
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          取消
+        </Button>
+        <Button
+          type="submit"
+          form={FORM_ID}
+          size="sm"
+          disabled={errors.invalid || blocked || needsLatest || conflicts.length > 0 || !draft.title.trim()}
         >
-          <div className="flex items-center justify-between gap-2">
-            <Dialog.Title className="font-semibold">编辑待办</Dialog.Title>
-            {base.recurrence && (
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                disabled={blocked}
-                onClick={() => togglePause.mutate()}
-              >
-                {base.pausedAt ? <Play size={14} /> : <Pause size={14} />}
-                {base.pausedAt ? "恢复周期" : "暂停周期"}
-              </Button>
-            )}
-          </div>
-          <Dialog.Description className="sr-only">编辑待办内容、提醒和完成记录</Dialog.Description>
+          {pending ? "保存中…" : "保存"}
+        </Button>
+      </>
+    ) : undefined;
 
-          <div className="rtabs mt-3" role="tablist" aria-label="编辑分区">
-            {(
-              [
-                { id: "basic", label: "基本信息" },
-                { id: "reminders", label: "提醒" },
-                { id: "completions", label: "完成记录" },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                className={cn("rtab sm focus-ring", tab === item.id && "is-active")}
-                onClick={() => setTab(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title="待办详情"
+      description="编辑待办、提醒与完成记录"
+      width="md"
+      headerExtra={
+        base.recurrence ? (
+          <Button type="button" size="sm" variant="secondary" disabled={blocked} onClick={() => togglePause.mutate()}>
+            {base.pausedAt ? <Play size={13} /> : <Pause size={13} />}
+            {base.pausedAt ? "恢复周期" : "暂停周期"}
+          </Button>
+        ) : undefined
+      }
+      footer={footer}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        onCloseAutoFocus();
+      }}
+    >
+      <Tabs
+        variant="underline"
+        label="详情分区"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: "basic", label: "基本信息" },
+          { id: "reminders", label: "提醒" },
+          { id: "completions", label: "完成记录" },
+        ]}
+      />
 
-          {tab === "basic" && (
-            <form className="mt-4 space-y-4" onSubmit={submit}>
-              {needsLatest && (
-                <Notice
-                  tone="warning"
-                  title="待办已在其他设备更新"
-                  action={
-                    <Button type="button" size="sm" variant="secondary" disabled={blocked} onClick={readLatest}>
-                      {latest.isPending ? "读取中…" : "读取最新"}
-                    </Button>
-                  }
-                />
-              )}
-              {latest.isError && (
-                <Notice tone="danger" title="读取失败">
-                  {latest.error.message}
-                </Notice>
-              )}
-              {latest.isSuccess && !needsLatest && (
-                <Notice tone={conflicts.length ? "warning" : "info"} title={conflicts.length ? "存在冲突字段" : "最新内容已合并"} />
-              )}
-              <fieldset disabled={blocked} className="min-w-0 space-y-4">
-                <Field label="标题" error={errors.title}>
-                  <input
-                    className="ui-input"
-                    value={draft.title}
-                    onChange={(event) => changeDraft("title", event.target.value)}
-                    autoFocus
-                  />
-                </Field>
-                <Field label="备注" error={errors.description}>
-                  <textarea
-                    className="ui-input min-h-20 resize-y"
-                    value={draft.description}
-                    onChange={(event) => changeDraft("description", event.target.value)}
-                  />
-                </Field>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="截止时间">
-                    <TodoDeadline
-                      value={draft.dueAt ?? ""}
-                      onChange={(value) => changeDraft("dueAt", value ? new Date(value).toISOString() : null)}
-                    />
-                  </Field>
-                  <Field label="金额" error={errors.amount}>
-                    <input
-                      className="ui-input"
-                      value={draft.amount}
-                      onChange={(event) => changeDraft("amount", limitRunes(event.target.value, 40))}
-                      placeholder="CNY 68.00"
-                    />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="优先级">
-                    <Select
-                      value={draft.priority}
-                      onValueChange={(value) => changeDraft("priority", value as TaskPriority)}
-                      options={PRIORITIES}
-                    />
-                  </Field>
-                  <Field label="分类">
-                    <input
-                      className="ui-input"
-                      value={draft.category}
-                      onChange={(event) => changeDraft("category", limitRunes(event.target.value, 40))}
-                    />
-                  </Field>
-                </div>
-
-                <div className="space-y-3 border-t border-[var(--hair)] pt-3">
-                  <Field label="重复方式" error={errors.recurrence}>
-                    <Select
-                      value={draft.recurrence?.mode ?? "none"}
-                      onValueChange={(value) => changeRepeatMode(value as "none" | "fixed" | "after_completion")}
-                      options={REPEAT_MODES}
-                    />
-                  </Field>
-                  {draft.recurrence && (
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <Field label="每">
-                        <input
-                          type="number"
-                          min={1}
-                          max={10000}
-                          className="ui-input"
-                          value={draft.recurrence.every}
-                          onChange={(event) => patchRecurrence({ every: Math.max(1, event.target.valueAsNumber || 1) })}
-                        />
-                      </Field>
-                      <Field label="单位">
-                        <Select
-                          value={draft.recurrence.unit}
-                          onValueChange={(value) => patchRecurrence({ unit: value as Recurrence["unit"] })}
-                          options={REPEAT_UNITS}
-                        />
-                      </Field>
-                      {draft.recurrence.mode === "fixed" && (draft.recurrence.unit === "month" || draft.recurrence.unit === "year") && (
-                        <Field label="基准日">
-                          <input
-                            type="number"
-                            min={1}
-                            max={31}
-                            className="ui-input"
-                            value={draft.recurrence.anchorDay ?? 1}
-                            onChange={(event) =>
-                              patchRecurrence({ anchorDay: Math.min(31, Math.max(1, event.target.valueAsNumber || 1)) })
-                            }
-                          />
-                        </Field>
-                      )}
-                      <Field label="时区">
-                        <input
-                          className="ui-input"
-                          value={draft.recurrence.timeZone}
-                          onChange={(event) => patchRecurrence({ timeZone: event.target.value.trim() })}
-                          placeholder="Asia/Shanghai"
-                        />
-                      </Field>
-                    </div>
-                  )}
-                </div>
-
-                {conflicts.map((field) => (
-                  <fieldset key={field} className="min-w-0 space-y-2 border-t border-[var(--border)] pt-2">
-                    <legend className="text-sm font-semibold">{DRAFT_LABELS[field]}冲突</legend>
-                    <p className="whitespace-pre-wrap break-words text-sm">草稿：{draftValueLabel(field, draft)}</p>
-                    <p className="whitespace-pre-wrap break-words text-sm">最新：{draftValueLabel(field, remote)}</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => setConflicts((current) => current.filter((key) => key !== field))}
-                      >
-                        保留草稿
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => {
-                          changeDraft(field, remote[field]);
-                          setConflicts((current) => current.filter((key) => key !== field));
-                        }}
-                      >
-                        使用最新
-                      </Button>
-                    </div>
-                  </fieldset>
-                ))}
-              </fieldset>
-              <div className="flex justify-end gap-2">
-                <Dialog.Close asChild>
-                  <Button type="button" variant="secondary">
-                    取消
-                  </Button>
-                </Dialog.Close>
-                <Button disabled={errors.invalid || blocked || needsLatest || conflicts.length > 0 || !draft.title.trim()}>
-                  {pending ? "保存中…" : "保存"}
+      {tab === "basic" && (
+        <form id={FORM_ID} className="mt-4 space-y-3.5" onSubmit={submit}>
+          {needsLatest && (
+            <Notice
+              tone="warning"
+              title="待办已在其他设备更新"
+              action={
+                <Button type="button" size="sm" variant="secondary" disabled={blocked} onClick={readLatest}>
+                  {latest.isPending ? "读取中…" : "读取最新"}
                 </Button>
-              </div>
-            </form>
-          )}
-
-          {tab === "reminders" && <TaskRemindersTab task={base} />}
-          {tab === "completions" && (
-            <TaskCompletionsTab
-              task={base}
-              onUndone={(restored) => {
-                setBase(restored);
-                setDraft(taskDraft(restored));
-              }}
+              }
             />
           )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          {latest.isError && (
+            <Notice tone="danger" title="读取失败">
+              {latest.error.message}
+            </Notice>
+          )}
+          {latest.isSuccess && !needsLatest && (
+            <Notice tone={conflicts.length ? "warning" : "info"} title={conflicts.length ? "存在冲突字段" : "最新内容已合并"} />
+          )}
+          <fieldset disabled={blocked} className="min-w-0 space-y-3.5">
+            <Field label="标题" error={errors.title}>
+              <input
+                className="ui-input"
+                value={draft.title}
+                onChange={(event) => changeDraft("title", event.target.value)}
+                autoFocus
+              />
+            </Field>
+            <Field label="备注" error={errors.description}>
+              <textarea
+                className="ui-input min-h-20 resize-y"
+                value={draft.description}
+                onChange={(event) => changeDraft("description", event.target.value)}
+              />
+            </Field>
+            <div className="field-pair">
+              <Field label="截止时间">
+                <TodoDeadline
+                  value={draft.dueAt ?? ""}
+                  onChange={(value) => changeDraft("dueAt", value ? new Date(value).toISOString() : null)}
+                />
+              </Field>
+              <Field label="金额" error={errors.amount}>
+                <input
+                  className="ui-input"
+                  value={draft.amount}
+                  onChange={(event) => changeDraft("amount", limitRunes(event.target.value, 40))}
+                  placeholder="CNY 68.00"
+                />
+              </Field>
+            </div>
+            <div className="field-pair">
+              <Field label="优先级">
+                <Select
+                  value={draft.priority}
+                  onValueChange={(value) => changeDraft("priority", value as TaskPriority)}
+                  options={PRIORITIES}
+                />
+              </Field>
+              <Field label="分类">
+                <input
+                  className="ui-input"
+                  value={draft.category}
+                  onChange={(event) => changeDraft("category", limitRunes(event.target.value, 40))}
+                />
+              </Field>
+            </div>
+
+            <div className="space-y-3 border-t border-[var(--hair)] pt-3">
+              <Field label="重复" error={errors.recurrence}>
+                <Select
+                  value={draft.recurrence?.mode ?? "none"}
+                  onValueChange={(value) => changeRepeatMode(value as "none" | "fixed" | "after_completion")}
+                  options={REPEAT_MODES}
+                />
+              </Field>
+              {draft.recurrence && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <Field label="间隔">
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      className="ui-input"
+                      value={draft.recurrence.every}
+                      onChange={(event) => patchRecurrence({ every: Math.max(1, event.target.valueAsNumber || 1) })}
+                    />
+                  </Field>
+                  <Field label="单位">
+                    <Select
+                      value={draft.recurrence.unit}
+                      onValueChange={(value) => patchRecurrence({ unit: value as Recurrence["unit"] })}
+                      options={REPEAT_UNITS}
+                    />
+                  </Field>
+                  {draft.recurrence.mode === "fixed" && (draft.recurrence.unit === "month" || draft.recurrence.unit === "year") && (
+                    <Field label="基准日">
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        className="ui-input"
+                        value={draft.recurrence.anchorDay ?? 1}
+                        onChange={(event) =>
+                          patchRecurrence({ anchorDay: Math.min(31, Math.max(1, event.target.valueAsNumber || 1)) })
+                        }
+                      />
+                    </Field>
+                  )}
+                  <Field label="时区">
+                    <input
+                      className="ui-input"
+                      value={draft.recurrence.timeZone}
+                      onChange={(event) => patchRecurrence({ timeZone: event.target.value.trim() })}
+                      placeholder="Asia/Shanghai"
+                    />
+                  </Field>
+                </div>
+              )}
+            </div>
+
+            {conflicts.map((field) => (
+              <fieldset key={field} className="min-w-0 space-y-2 border-t border-[var(--border)] pt-2">
+                <legend className="text-[13px] font-semibold">{DRAFT_LABELS[field]}冲突</legend>
+                <p className="whitespace-pre-wrap break-words text-[13px]">草稿：{draftValueLabel(field, draft)}</p>
+                <p className="whitespace-pre-wrap break-words text-[13px]">最新：{draftValueLabel(field, remote)}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setConflicts((current) => current.filter((key) => key !== field))}
+                  >
+                    保留草稿
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      changeDraft(field, remote[field]);
+                      setConflicts((current) => current.filter((key) => key !== field));
+                    }}
+                  >
+                    使用最新
+                  </Button>
+                </div>
+              </fieldset>
+            ))}
+          </fieldset>
+        </form>
+      )}
+
+      {tab === "reminders" && <TaskRemindersTab task={base} />}
+      {tab === "completions" && (
+        <TaskCompletionsTab
+          task={base}
+          onUndone={(restored) => {
+            setBase(restored);
+            setDraft(taskDraft(restored));
+          }}
+        />
+      )}
+    </Sheet>
   );
 }
 
@@ -478,7 +469,8 @@ function TaskRemindersTab({ task }: { task: Task }) {
   });
   const deletion = useConfirmDelete<Reminder>({
     title: "删除提醒",
-    description: (item) => `确定删除“${item.title || (item.kind === "relative" ? formatOffsetMinutes(item.offsetMinutes ?? 0) : "此提醒")}”吗？`,
+    description: (item) =>
+      `确定删除“${item.title || (item.kind === "relative" ? formatOffsetMinutes(item.offsetMinutes ?? 0) : "此提醒")}”吗？`,
     onConfirm: async (item) => {
       await remove.mutateAsync({ id: item.id, revision: item.revision });
     },
@@ -508,8 +500,8 @@ function TaskRemindersTab({ task }: { task: Task }) {
 
   return (
     <div ref={container} tabIndex={-1} className="mt-4 space-y-4">
-      <form className="space-y-3 rounded-xl border border-[var(--card-border)] p-3" onSubmit={submit}>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <form className="space-y-3 rounded-[var(--radius)] border border-[var(--border)] p-3" onSubmit={submit}>
+        <div className="field-pair">
           <Field label="触发方式">
             <Select
               value={kind}
@@ -542,11 +534,11 @@ function TaskRemindersTab({ task }: { task: Task }) {
             />
           </Field>
         )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="field-pair">
           <Field label="重复">
             <Select value={repeatPreset} onValueChange={setRepeatPreset} options={REPEAT_MINUTES_PRESETS} />
           </Field>
-          <Field label="提醒文案">
+          <Field label="文案">
             <input
               className="ui-input"
               value={title}
@@ -583,7 +575,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
       )}
       {reminders.data && items.length === 0 && <EmptyState title="暂无提醒" />}
       {items.length > 0 && (
-        <ul className="divide-y divide-[var(--hair)]">
+        <ul className="divide-y divide-[var(--hair)] rounded-[var(--radius)] border border-[var(--border)]">
           {items.map((item) => (
             <ReminderItemRow
               key={item.id}
@@ -619,21 +611,21 @@ function ReminderItemRow({
         : "指定时间";
   const label = item.title || trigger;
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+    <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-[var(--heading)]">
-          <Bell size={14} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
+        <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-[var(--heading)]">
+          <Bell size={13} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
           <span>{label}</span>
           {item.title && <Badge tone="neutral">{trigger}</Badge>}
           {item.repeatMinutes && <Badge tone="info">{formatRepeatMinutes(item.repeatMinutes)}</Badge>}
           {!item.nextFireAt && item.lastFiredAt && <Badge tone="neutral">已触发</Badge>}
         </div>
-        <p className="mt-0.5 text-xs text-[var(--muted)]">
+        <p className="mt-0.5 text-[11.5px] text-[var(--muted)]">
           {item.nextFireAt
-            ? `下次：${formatDateTime(item.nextFireAt, { seconds: false })}`
+            ? `下次 ${formatDateTime(item.nextFireAt, { seconds: false })}`
             : item.lastFiredAt
-              ? `上次：${formatDateTime(item.lastFiredAt, { seconds: false })}`
-              : "待设置截止时间"}
+              ? `上次 ${formatDateTime(item.lastFiredAt, { seconds: false })}`
+              : "待设截止时间"}
         </p>
       </div>
       <div className="flex items-center gap-1">
@@ -651,7 +643,7 @@ function ReminderItemRow({
           aria-label={`删除提醒 ${label}`}
           onClick={(event) => onDelete(event.currentTarget)}
         >
-          <Trash2 size={15} />
+          <Trash2 size={14} />
         </Button>
       </div>
     </li>
@@ -683,19 +675,19 @@ function TaskCompletionsTab({ task, onUndone }: { task: Task; onUndone: (restore
       )}
       {completions.data && items.length === 0 && <EmptyState title="暂无完成记录" />}
       {items.length > 0 && (
-        <ul className="divide-y divide-[var(--hair)]">
+        <ul className="divide-y divide-[var(--hair)] rounded-[var(--radius)] border border-[var(--border)]">
           {items.map((entry, index) => {
             const canUndo = Boolean(task.recurrence) && index === 0 && entry.taskRevision === task.revision;
             return (
-              <li key={entry.taskRevision} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <li key={entry.taskRevision} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--heading)]">
-                    <Clock size={14} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
+                  <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--heading)]">
+                    <Clock size={13} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
                     <span>{formatDateTime(entry.completedAt, { seconds: false })}</span>
                     {entry.amount && <Badge tone="neutral">{entry.amount}</Badge>}
                   </div>
                   {(entry.scheduledDueAt || entry.note) && (
-                    <p className="mt-0.5 text-xs text-[var(--muted)]">
+                    <p className="mt-0.5 text-[11.5px] text-[var(--muted)]">
                       {[
                         entry.scheduledDueAt ? `原定 ${formatDateTime(entry.scheduledDueAt, { seconds: false })}` : "",
                         entry.note ?? "",

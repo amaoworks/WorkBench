@@ -1,30 +1,26 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import { Suspense, useCallback, useMemo, useRef, useState } from "react";
+import * as RadixDialog from "@radix-ui/react-dialog";
+import { Suspense, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Settings2, X } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { adminSettingsRegistry, settingsRegistry } from "../../modules/registry";
 import type { WorkbenchModule } from "../../shared/schema";
 import { ExternalSettingsFrame } from "../../components/ExternalFrame";
-import { useSettings } from "./queries";
+import { ThemeContext } from "../../shared/theme";
 import { Notice } from "../../components/ui/Notice";
 import { Skeleton } from "../../components/ui/States";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { SettingsDialogContext, type SettingsDialogControl } from "../../shared/settingsDialog";
 import { useIsAdmin } from "../../shared/auth";
+import { cn } from "../../shared/cn";
 
 export function ModuleSettingsDialog({ module, scope = "personal" }: {
   module: WorkbenchModule; scope?: "personal" | "admin";
 }) {
   const isAdmin = useIsAdmin();
   const Settings = (scope === "admin" ? adminSettingsRegistry : settingsRegistry)[module.id];
-  const settings = useSettings();
-  const theme =
-    settings.data?.appearance.theme === "dark" ||
-    (settings.data?.appearance.theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-      ? "dark"
-      : "light";
+  const theme = useContext(ThemeContext);
   const [params, setParams] = useSearchParams();
   const open = params.get("module") === module.id && (params.get("tab") ?? "modules") === "modules";
   const setOpen = useCallback((next: boolean) => {
@@ -57,30 +53,30 @@ export function ModuleSettingsDialog({ module, scope = "personal" }: {
   if (scope === "admin" && !isAdmin) return null;
   if (module.kind === "external" ? scope !== "admin" || !module.settingsEntry : !Settings) return null;
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => (next ? setOpen(true) : control.requestClose())}>
-      <Dialog.Trigger asChild>
-        <Button variant="secondary" aria-label={`${module.name}设置`}>
-          <Settings2 size={16} aria-hidden="true" />
+    <RadixDialog.Root open={open} onOpenChange={(next) => (next ? setOpen(true) : control.requestClose())}>
+      <RadixDialog.Trigger asChild>
+        <Button variant="secondary" size="sm" aria-label={`${module.name}设置`}>
+          <Settings2 size={14} aria-hidden="true" />
           设置
         </Button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="command-overlay z-40" />
-        <Dialog.Content
-          className={`module-settings-dialog z-50${module.kind === "external" ? " is-external" : ""}`}
+      </RadixDialog.Trigger>
+      <RadixDialog.Portal>
+        <RadixDialog.Overlay className="ui-overlay" />
+        <RadixDialog.Content
+          className={cn("ui-dialog", module.kind === "external" ? "ui-dialog-lg" : "ui-dialog-md")}
           aria-describedby={undefined}
         >
-          <div className="module-settings-header">
-            <div>
-              <Dialog.Title>{module.name}设置</Dialog.Title>
+          <div className="ui-dialog-header">
+            <RadixDialog.Title className="ui-dialog-title">{module.name}设置</RadixDialog.Title>
+            <div className="ui-dialog-header-actions">
+              <RadixDialog.Close asChild>
+                <Button variant="ghost" size="icon" aria-label="关闭业务设置">
+                  <X size={16} />
+                </Button>
+              </RadixDialog.Close>
             </div>
-            <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="关闭业务设置">
-                <X size={18} />
-              </Button>
-            </Dialog.Close>
           </div>
-          <div className="module-settings-body">
+          <div className="ui-dialog-body">
             {!module.enabled && module.kind === "external" && (
               <Notice title="业务已停用" className="mb-4" />
             )}
@@ -123,8 +119,8 @@ export function ModuleSettingsDialog({ module, scope = "personal" }: {
               setOpen(false);
             }}
           />
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
   );
 }

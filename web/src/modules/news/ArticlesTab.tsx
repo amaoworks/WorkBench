@@ -1,13 +1,15 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, ExternalLink, Plus, RefreshCw, Search, Sparkles, Star } from "lucide-react";
+import { BookOpen, Check, ExternalLink, Plus, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
 import { toast } from "sonner";
-import { Button, ButtonAnchor } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
+import { Button, ButtonAnchor } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { Select } from "../../components/ui/Select";
+import { Sheet } from "../../components/ui/Sheet";
 import { Skeleton } from "../../components/ui/States";
 import {
   analyzeArticle,
@@ -59,6 +61,17 @@ function writeFilters(current: URLSearchParams, filters: ArticleFilters) {
   return next;
 }
 
+function useIsNarrowReader() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 1040px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 1040px)");
+    const onChange = () => setNarrow(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
+
 export default function ArticlesTab({
   nav,
   notices,
@@ -78,13 +91,17 @@ export default function ArticlesTab({
     setSyncedQ(filters.q);
     setDraftQ(filters.q);
   }
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const narrow = useIsNarrowReader();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const articles = useArticles(filters);
   const sources = useSources();
   const topics = useTopics();
   const syncArticle = useSyncArticle(filters);
   const filtered = filtersActive(filters);
   const items = articles.data?.pages.flatMap((page) => page.items) ?? [];
+
+  const activeArticle =
+    items.find((item) => item.id === selectedId) ?? (!narrow ? (items[0] ?? null) : null);
 
   const sourceOptions = [
     { value: "", label: "全部订阅源" },
@@ -126,107 +143,143 @@ export default function ArticlesTab({
 
   return (
     <>
-      <div className="toolbar news-toolbar">
-        {nav}
-        <div className="news-toolbar-actions">
+      <PageHeader
+        title="资讯"
+        leading={nav}
+        action={
           <Button type="button" size="sm" variant="secondary" disabled={refreshAll.isPending} onClick={() => refreshAll.mutate()}>
-            <RefreshCw size={15} />
+            <RefreshCw size={14} />
             {refreshAll.isPending ? "刷新中…" : "刷新"}
           </Button>
-        </div>
-      </div>
+        }
+      />
       {notices}
       {!filtered && <LatestBriefStrip onOpenDigests={onOpenDigests} />}
-      <section className="sec" aria-labelledby="news-articles-heading">
-        <h2 id="news-articles-heading" className="sr-only">全部文章</h2>
-        <div className="news-controls">
-          <form onSubmit={submit} className="news-filter-bar">
-            <label className="news-search">
-              <span className="sr-only">搜索资讯</span>
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" size={16} />
-              <input
-                value={draftQ}
-                onChange={(event) => setDraftQ(event.target.value)}
-                placeholder="搜索标题或内容"
-                className="ui-input w-full pl-9!"
-              />
-            </label>
-            <Select
-              aria-label="订阅源"
-              className="news-filter-select"
-              value={filters.sourceId}
-              onValueChange={(sourceId) => updateImmediate({ sourceId })}
-              options={sourceOptions}
+
+      <div className="news-controls">
+        <form onSubmit={submit} className="news-filter-bar">
+          <label className="news-search">
+            <span className="sr-only">搜索资讯</span>
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" size={14} />
+            <input
+              value={draftQ}
+              onChange={(event) => setDraftQ(event.target.value)}
+              placeholder="搜索标题或内容…"
+              className="ui-input w-full pl-8! pr-7!"
             />
-            <Select
-              aria-label="话题"
-              className="news-filter-select"
-              value={filters.topic}
-              onValueChange={(topic) => updateImmediate({ topic })}
-              options={topicOptions}
-            />
-            <Button size="sm" variant="secondary">搜索</Button>
-          </form>
-          <div className="chip-row news-status-row" role="group" aria-label="筛选文章">
-            <FilterChip
-              label="全部"
-              pressed={allStatus}
-              onChange={() => updateImmediate({ unread: false, starred: false, matched: false })}
-            />
-            <FilterChip label="未读" pressed={filters.unread} onChange={(unread) => updateImmediate({ unread })} />
-            <FilterChip label="收藏" pressed={filters.starred} onChange={(starred) => updateImmediate({ starred })} />
-            <FilterChip label="已匹配" pressed={filters.matched} onChange={(matched) => updateImmediate({ matched })} />
-            {filtered && (
-              <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={clearFilters}>
-                清除筛选
-              </Button>
+            {draftQ && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                className="focus-ring absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--muted)] hover:text-[var(--heading)]"
+                onClick={() => {
+                  setDraftQ("");
+                  if (filters.q) commit({ ...filters, q: "" });
+                }}
+              >
+                <X size={13} />
+              </button>
             )}
-          </div>
-        </div>
-        {topics.isError && <Notice tone="danger" title="话题读取失败">{topics.error.message}</Notice>}
-        {articles.isPending && (
-          <div className="space-y-2">
-            <Skeleton className="h-16 rounded-xl" />
-            <Skeleton className="h-16 rounded-xl" />
-            <Skeleton className="h-16 rounded-xl" />
-          </div>
-        )}
-        {articles.isError && (
-          <Notice tone="danger" title="资讯读取失败">
-            {articles.error.message}
-          </Notice>
-        )}
-        {articles.data && items.length === 0 && (
-          <ArticlesEmpty
-            noSources={sources.data?.items.length === 0}
-            filtered={filtered}
-            refreshing={refreshAll.isPending}
-            onAddSource={onAddSource}
-            onClearFilters={clearFilters}
-            onRefresh={() => refreshAll.mutate()}
+          </label>
+          <Select
+            aria-label="订阅源"
+            className="news-filter-select"
+            value={filters.sourceId}
+            onValueChange={(sourceId) => updateImmediate({ sourceId })}
+            options={sourceOptions}
           />
-        )}
-        {items.length > 0 && (
-          <div className="ui-card news-list">
+          <Select
+            aria-label="话题"
+            className="news-filter-select"
+            value={filters.topic}
+            onValueChange={(topic) => updateImmediate({ topic })}
+            options={topicOptions}
+          />
+        </form>
+        <div className="chip-row" role="group" aria-label="筛选文章">
+          <FilterChip
+            label="全部"
+            pressed={allStatus}
+            onChange={() => updateImmediate({ unread: false, starred: false, matched: false })}
+          />
+          <FilterChip label="未读" pressed={filters.unread} onChange={(unread) => updateImmediate({ unread })} />
+          <FilterChip label="收藏" pressed={filters.starred} onChange={(starred) => updateImmediate({ starred })} />
+          <FilterChip label="已匹配" pressed={filters.matched} onChange={(matched) => updateImmediate({ matched })} />
+          {filtered && (
+            <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>
+              清除
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {topics.isError && <Notice className="mb-3" tone="danger" title="话题读取失败">{topics.error.message}</Notice>}
+      {articles.isPending && (
+        <div className="space-y-2">
+          <Skeleton className="h-14" />
+          <Skeleton className="h-14" />
+          <Skeleton className="h-14" />
+        </div>
+      )}
+      {articles.isError && (
+        <Notice tone="danger" title="资讯读取失败">
+          {articles.error.message}
+        </Notice>
+      )}
+      {articles.data && items.length === 0 && (
+        <ArticlesEmpty
+          noSources={sources.data?.items.length === 0}
+          filtered={filtered}
+          refreshing={refreshAll.isPending}
+          onAddSource={onAddSource}
+          onClearFilters={clearFilters}
+          onRefresh={() => refreshAll.mutate()}
+        />
+      )}
+
+      {items.length > 0 && (
+        <div className="news-split">
+          <div className="news-split-list" role="region" aria-label="文章列表">
             {items.map((article) => (
               <ArticleRow
                 key={article.id}
                 article={article}
+                selected={activeArticle?.id === article.id}
                 syncArticle={syncArticle}
-                expanded={expanded === article.id}
-                onToggle={() => setExpanded((current) => (current === article.id ? null : article.id))}
+                onSelect={() => setSelectedId(article.id)}
               />
             ))}
+            {articles.hasNextPage && (
+              <div className="flex justify-center border-t border-[var(--hair)] p-3">
+                <Button variant="secondary" size="sm" disabled={articles.isFetchingNextPage} onClick={() => articles.fetchNextPage()}>
+                  {articles.isFetchingNextPage ? "加载中…" : "加载更多"}
+                </Button>
+              </div>
+            )}
           </div>
-        )}
-        {articles.hasNextPage && (
-          <div className="mt-4 flex justify-center">
-            <Button variant="secondary" disabled={articles.isFetchingNextPage} onClick={() => articles.fetchNextPage()}>
-              {articles.isFetchingNextPage ? "加载中…" : "加载更多"}
-            </Button>
+          <div className="news-split-reader" role="region" aria-label="文章阅读">
+            {activeArticle ? (
+              <ArticleReader article={activeArticle} syncArticle={syncArticle} />
+            ) : (
+              <EmptyState icon={<BookOpen size={20} />} title="选择文章" />
+            )}
           </div>
-        )}
-      </section>
+        </div>
+      )}
+
+      {narrow && activeArticle && (
+        <Sheet
+          open
+          onOpenChange={(open) => {
+            if (!open) setSelectedId(null);
+          }}
+          title={activeArticle.sourceName}
+          width="lg"
+          bodyClassName="p-0"
+        >
+          <ArticleReader article={activeArticle} syncArticle={syncArticle} />
+        </Sheet>
+      )}
     </>
   );
 }
@@ -241,12 +294,12 @@ function LatestBriefStrip({ onOpenDigests }: { onOpenDigests: () => void }) {
     <section className="ui-card news-brief-strip" aria-label="最新简报">
       <div className="news-brief-strip-head">
         <span className="news-brief-mark" aria-hidden="true">
-          <Sparkles size={15} />
+          <Sparkles size={13} />
         </span>
         <div className="min-w-0 flex-1">
-          <b className="block truncate text-sm font-semibold text-[var(--heading)]">{digest.title}</b>
-          <span className="block truncate text-xs text-[var(--muted)]">
-            {digest.aiUsed ? "AI 摘要" : "按规则整理"} · {digest.items.length} 篇 · {formatRelative(digest.createdAt)}
+          <b className="block truncate text-[13px] font-semibold text-[var(--heading)]">{digest.title}</b>
+          <span className="block truncate text-[11.5px] text-[var(--muted)]">
+            {digest.aiUsed ? "AI" : "规则"} · {digest.items.length} 篇 · {formatRelative(digest.createdAt)}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -254,7 +307,7 @@ function LatestBriefStrip({ onOpenDigests }: { onOpenDigests: () => void }) {
             {open ? "收起" : "展开"}
           </Button>
           <Button type="button" size="sm" variant="ghost" onClick={onOpenDigests}>
-            全部简报
+            简报
           </Button>
         </div>
       </div>
@@ -277,7 +330,7 @@ function SourceMark({ name }: { name: string }) {
   let hue = 0;
   for (const char of name) hue = (hue * 31 + char.charCodeAt(0)) % 360;
   return (
-    <span className="news-mark" style={{ backgroundColor: `hsl(${hue} 55% 42%)` }} aria-hidden="true">
+    <span className="news-mark" style={{ backgroundColor: `hsl(${hue} 52% 42%)` }} aria-hidden="true">
       {letter}
     </span>
   );
@@ -303,8 +356,8 @@ function ArticlesEmpty({
       <EmptyState
         title="暂无订阅源"
         action={
-          <Button onClick={onAddSource}>
-            <Plus size={15} />
+          <Button size="sm" onClick={onAddSource}>
+            <Plus size={14} />
             添加订阅源
           </Button>
         }
@@ -313,10 +366,10 @@ function ArticlesEmpty({
   if (filtered)
     return (
       <EmptyState
-        icon={<Search size={22} />}
+        icon={<Search size={20} />}
         title="无匹配资讯"
         action={
-          <Button variant="secondary" onClick={onClearFilters}>
+          <Button size="sm" variant="secondary" onClick={onClearFilters}>
             清除筛选
           </Button>
         }
@@ -326,8 +379,8 @@ function ArticlesEmpty({
     <EmptyState
       title="暂无资讯"
       action={
-        <Button variant="secondary" disabled={refreshing} onClick={onRefresh}>
-          <RefreshCw size={15} />
+        <Button size="sm" variant="secondary" disabled={refreshing} onClick={onRefresh}>
+          <RefreshCw size={14} />
           {refreshing ? "刷新中…" : "刷新"}
         </Button>
       }
@@ -343,38 +396,38 @@ function FilterChip({ label, pressed, onChange }: { label: string; pressed: bool
   );
 }
 
-function ArticleRow({ article, expanded, onToggle, syncArticle }: {
-  article: ArticleSummary; expanded: boolean; onToggle: () => void; syncArticle: ReturnType<typeof useSyncArticle>;
+function ArticleRow({
+  article,
+  selected,
+  onSelect,
+  syncArticle,
+}: {
+  article: ArticleSummary;
+  selected: boolean;
+  onSelect: () => void;
+  syncArticle: ReturnType<typeof useSyncArticle>;
 }) {
-  const detail = useArticle(expanded ? article.id : null);
-  const refresh = useRefreshNews();
   const update = useMutation({
     mutationFn: (patch: { read?: boolean; starred?: boolean }) => updateArticle(article.id, patch),
     onSuccess: syncArticle,
     onError: (error) => toast.error(error.message),
   });
-  const analyze = useMutation({
-    mutationFn: () => analyzeArticle(article.id),
-    onSuccess: async result => {
-      await syncArticle(result);
-      toast.success("AI 分析已完成");
-    },
-    onError: (error) => {
-      void refresh();
-      toast.error(error.message);
-    },
-  });
-  const shown = detail.data;
-  const externalURL = shown && safeExternalURL(shown.url);
-  const hasAIContent = Boolean(shown?.summary || shown?.translatedContent);
 
   return (
-    <article id={`article-${article.id}`} className={cn("news-row", !article.read && "is-unread", expanded && "is-open")}>
+    <article
+      id={`article-${article.id}`}
+      className={cn("news-row", !article.read && "is-unread", selected && "is-selected")}
+    >
       <div className="news-row-main">
-        <button type="button" className="news-row-toggle focus-ring" onClick={onToggle} aria-expanded={expanded}>
+        <button
+          type="button"
+          className="news-row-toggle focus-ring"
+          aria-current={selected ? "true" : undefined}
+          onClick={onSelect}
+        >
           <span className="news-title-line">
-            {!article.read && <span className="unread-dot news-unread-dot" aria-hidden="true" />}
-            <span className={cn("news-title", expanded && "is-expanded")} title={article.translatedTitle || article.title}>
+            {!article.read && <span className="unread-dot" aria-hidden="true" />}
+            <span className="news-title" title={article.translatedTitle || article.title}>
               {article.translatedTitle || article.title}
             </span>
             {article.matched && <Badge tone="info" className="shrink-0">匹配</Badge>}
@@ -403,105 +456,171 @@ function ArticleRow({ article, expanded, onToggle, syncArticle }: {
             disabled={update.isPending}
             onClick={() => update.mutate({ starred: !article.starred })}
           >
-            <Star size={16} fill={article.starred ? "currentColor" : "none"} />
-          </Button>
-          <Button size="icon" variant="ghost" className="text-[var(--muted)]" aria-label={expanded ? "收起" : "展开"} onClick={onToggle}>
-            {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            <Star size={14} fill={article.starred ? "currentColor" : "none"} />
           </Button>
         </div>
       </div>
-      {expanded && (
-        <div className="news-detail">
-          <div className="news-detail-inner">
-            <div className="space-y-1">
-              {article.translatedTitle && article.translatedTitle !== article.title && (
-                <p className="break-words text-sm text-[var(--muted)]">{article.title}</p>
-              )}
-              <p className="news-note">
-                {article.sourceName} · {article.topic || "未分类"} · {formatDateTime(article.publishedAt, { seconds: false })}
-              </p>
-            </div>
-            {detail.isPending && <Skeleton className="h-24" />}
-            {detail.isError && (
-              <Notice tone="danger" title="资讯详情读取失败">
-                {detail.error.message}
-              </Notice>
-            )}
-            {shown && (
+    </article>
+  );
+}
+
+function ArticleReader({
+  article,
+  syncArticle,
+}: {
+  article: ArticleSummary;
+  syncArticle: ReturnType<typeof useSyncArticle>;
+}) {
+  const detail = useArticle(article.id);
+  const refresh = useRefreshNews();
+  const update = useMutation({
+    mutationFn: (patch: { read?: boolean; starred?: boolean }) => updateArticle(article.id, patch),
+    onSuccess: syncArticle,
+    onError: (error) => toast.error(error.message),
+  });
+  const analyze = useMutation({
+    mutationFn: () => analyzeArticle(article.id),
+    onSuccess: async (result) => {
+      await syncArticle(result);
+      toast.success("AI 分析已完成");
+    },
+    onError: (error) => {
+      void refresh();
+      toast.error(error.message);
+    },
+  });
+
+  const shown = detail.data;
+  const externalURL = shown && safeExternalURL(shown.url);
+  const hasAIContent = Boolean(shown?.summary || shown?.translatedContent);
+
+  return (
+    <>
+      <div className="news-reader-head">
+        <div className="news-detail-actions">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={update.isPending}
+            onClick={() => update.mutate({ read: !article.read })}
+          >
+            <Check size={13} />
+            {article.read ? "标为未读" : "标为已读"}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={update.isPending}
+            onClick={() => update.mutate({ starred: !article.starred })}
+          >
+            <Star size={13} fill={article.starred ? "currentColor" : "none"} />
+            {article.starred ? "已收藏" : "收藏"}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={analyze.isPending || shown?.aiStatus === "running"}
+            onClick={() => analyze.mutate()}
+          >
+            <Sparkles size={13} />
+            {analyze.isPending || shown?.aiStatus === "running" ? "分析中…" : shown?.aiStatus === "error" ? "重试分析" : "AI 分析"}
+          </Button>
+        </div>
+        {externalURL && (
+          <ButtonAnchor variant="ghost" size="sm" href={externalURL} target="_blank" rel="noopener noreferrer">
+            原文
+            <ExternalLink size={13} />
+          </ButtonAnchor>
+        )}
+      </div>
+      <div className="news-reader-body">
+        <header className="space-y-1.5">
+          <h2 className="m-0 break-words text-[17px] font-semibold leading-snug text-[var(--heading)]">
+            {article.translatedTitle || article.title}
+          </h2>
+          {article.translatedTitle && article.translatedTitle !== article.title && (
+            <p className="m-0 break-words text-[13px] text-[var(--muted)]">{article.title}</p>
+          )}
+          <div className="news-meta-line pt-0.5">
+            <SourceMark name={article.sourceName} />
+            <span>{article.sourceName}</span>
+            {article.topic && (
               <>
-                {shown.summary && (
-                  <section className="news-summary">
-                    <h3 className="text-xs font-semibold text-[var(--muted)]">摘要</h3>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--heading)]">{shown.summary}</p>
-                  </section>
-                )}
-                {shown.translatedContent && (
-                  <section>
-                    <h3 className="text-xs font-semibold text-[var(--muted)]">译文</h3>
-                    <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--ink)]">{shown.translatedContent}</p>
-                  </section>
-                )}
-                {shown.content && (
-                  hasAIContent ? (
-                    <details className="news-original">
-                      <summary className="focus-ring">展开原文</summary>
-                      <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--muted)]">{shown.content}</p>
-                    </details>
-                  ) : (
-                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--ink)]">{shown.content}</p>
-                  )
-                )}
-                {shown.origins.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted)]">
-                    <span>订阅源</span>
-                    {shown.origins.map((origin, index) => {
-                      const href = safeExternalURL(origin.url);
-                      return (
-                        <span key={`${origin.sourceId}-${index}`} className="break-all">
-                          {href ? (
-                            <a className="text-[var(--brand)] hover:underline" href={href} target="_blank" rel="noopener noreferrer">
-                              {origin.sourceName}
-                              <ExternalLink className="ml-0.5 inline" size={12} aria-hidden="true" />
-                            </a>
-                          ) : (
-                            origin.sourceName
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-                {shown.aiStatus === "running" && <Badge>AI 分析中…</Badge>}
-                {shown.aiStatus === "error" && (
-                  <Notice tone="danger" title="AI 分析失败">
-                    {shown.aiError}
-                  </Notice>
-                )}
-                <div className="news-detail-actions">
-                  <Button size="sm" variant="secondary" disabled={update.isPending} onClick={() => update.mutate({ read: !article.read })}>
-                    {article.read ? "标为未读" : "标为已读"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={analyze.isPending || shown.aiStatus === "running"}
-                    onClick={() => analyze.mutate()}
-                  >
-                    <Sparkles size={14} />
-                    {analyze.isPending ? "分析中…" : shown.aiStatus === "error" ? "重试分析" : "AI 分析"}
-                  </Button>
-                  {externalURL && (
-                    <ButtonAnchor className="ml-auto" variant="secondary" size="sm" href={externalURL} target="_blank" rel="noopener noreferrer">
-                      查看原文
-                      <ExternalLink size={14} />
-                    </ButtonAnchor>
-                  )}
-                </div>
+                <span aria-hidden="true">·</span>
+                <span className="news-tag">{article.topic}</span>
               </>
             )}
+            <span aria-hidden="true">·</span>
+            <time dateTime={article.publishedAt}>{formatDateTime(article.publishedAt, { seconds: false })}</time>
+            {article.matched && <Badge tone="info">匹配</Badge>}
           </div>
-        </div>
-      )}
-    </article>
+        </header>
+
+        {detail.isPending && <Skeleton className="h-32" />}
+        {detail.isError && (
+          <Notice tone="danger" title="资讯详情读取失败">
+            {detail.error.message}
+          </Notice>
+        )}
+        {shown && (
+          <>
+            {shown.aiStatus === "error" && (
+              <Notice tone="danger" title="AI 分析失败">
+                {shown.aiError}
+              </Notice>
+            )}
+            {shown.summary && (
+              <section className="news-summary">
+                <h3 className="m-0 text-[11.5px] font-semibold text-[var(--muted)]">摘要</h3>
+                <p className="mt-1 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-[var(--heading)]">
+                  {shown.summary}
+                </p>
+              </section>
+            )}
+            {shown.translatedContent && (
+              <section>
+                <h3 className="m-0 text-[11.5px] font-semibold text-[var(--muted)]">译文</h3>
+                <p className="mt-1.5 whitespace-pre-wrap break-words text-[14px] leading-relaxed text-[var(--ink)]">
+                  {shown.translatedContent}
+                </p>
+              </section>
+            )}
+            {shown.content &&
+              (hasAIContent ? (
+                <details className="news-original">
+                  <summary className="focus-ring">展开原文</summary>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-[var(--muted)]">
+                    {shown.content}
+                  </p>
+                </details>
+              ) : (
+                <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-[var(--ink)]">
+                  {shown.content}
+                </p>
+              ))}
+            {shown.origins.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--hair)] pt-3 text-[12px] text-[var(--muted)]">
+                <span>订阅源</span>
+                {shown.origins.map((origin, index) => {
+                  const href = safeExternalURL(origin.url);
+                  return (
+                    <span key={`${origin.sourceId}-${index}`} className="break-all">
+                      {href ? (
+                        <a className="text-[var(--brand)] hover:underline" href={href} target="_blank" rel="noopener noreferrer">
+                          {origin.sourceName}
+                          <ExternalLink className="ml-0.5 inline" size={11} aria-hidden="true" />
+                        </a>
+                      ) : (
+                        origin.sourceName
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

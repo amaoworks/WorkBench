@@ -79,7 +79,7 @@ export function ModulesPanel({ scope = "personal" }: { scope?: "personal" | "adm
             )}
             {module.kind === "external" && module.connectionNote && <p className="text-sm text-[var(--muted)]">{module.connectionNote}</p>}
             {!management && !module.enabled && !isAdmin && (
-              <p className="mt-2 text-sm text-[var(--muted)]">联系管理员启用。</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">需管理员启用</p>
             )}
           </div>
           {management && module.kind === "external" ? (
@@ -100,11 +100,12 @@ export function ModulesPanel({ scope = "personal" }: { scope?: "personal" | "adm
                 <ModuleSettingsDialog module={module} scope={management ? "admin" : "personal"} />
               )}
               {!management && !module.enabled && isAdmin && (
-                <ButtonLink variant="secondary" to="/admin/settings?tab=modules">业务管理</ButtonLink>
+                <ButtonLink variant="secondary" size="sm" to="/admin/settings?tab=modules">业务管理</ButtonLink>
               )}
               {management && module.kind === "builtin" && module.lastError && (
                 <Button
                   variant="secondary"
+                  size="sm"
                   disabled={toggle.isPending}
                   onClick={() => toggle.mutate({ id: module.id, enabled: module.enabled })}
                 >

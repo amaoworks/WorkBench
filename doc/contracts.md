@@ -12,7 +12,7 @@ Migrations() MigrationSet
 Register(ModuleRegistrar) error
 ```
 
-Manifest 声明 ID、显示名称、业务版本、契约版本、图标和导航。当前契约版本为 1。顶部导航的下拉菜单（`menu`）和子页面（`subpages`）属于前端 `ModuleUI`，不进入 Manifest，也不改变契约版本；子页面路径不能与后端已注册的页面或资源路径冲突。`Migrations` 提供本模块的 `fs.FS`、SQLite `Dir` 和 PostgreSQL `PostgresDir`，数据库层按当前驱动选择目录；`Register` 调用 `Handle`、`Consume`、`Job`、`Tool`、`Widget` 声明资源。
+Manifest 声明 ID、显示名称、业务版本、契约版本、图标和导航。当前契约版本为 1。侧栏与移动端子导航菜单（`menu`）和子页面（`subpages`）属于前端 `ModuleUI`，不进入 Manifest，也不改变契约版本；子页面路径不能与后端已注册的页面或资源路径冲突。`Migrations` 提供本模块的 `fs.FS`、SQLite `Dir` 和 PostgreSQL `PostgresDir`，数据库层按当前驱动选择目录；`Register` 调用 `Handle`、`Consume`、`Job`、`Tool`、`Widget` 声明资源。
 
 资源声明含模块归属，名称以模块 ID 为前缀，注册时检查有效性和重复项。认证后请求携带 `contracts.Principal`（用户、角色和会话标识）；私有服务调用 `RequireUserID`，缺失身份返回错误。后台业务通过注入的 `UserDirectory` 枚举有效用户，不能把无身份上下文当作全量权限。App 负责构造模块与所需服务。内置注册表在构建程序时确定；已保存的外部模块记录在运行时恢复，并通过 HTTP 协议管理。当前不开放通过网址新增外部模块。
 
@@ -70,7 +70,7 @@ Telegram、飞书、微信 ClawBot、移动推送与 Webhook 各自使用独立 
 
 [WidgetDefinition](../internal/contracts/widget.go) 声明 ID、模块、schemaVersion、标题、widgetKind、dataRoute、尺寸和默认顺序。尺寸为 small/medium/large。导航用 `pageKey` 关联页面。
 
-前端 [ModuleUI](../web/src/modules/registry.ts) 提供 pages、widgets，以及可选的 `widgetMeta`（总览卡片图标和排序）、icons、settings（个人业务配置）、adminSettings（后台共享业务配置）、menu（顶部导航下拉项）和 subpages（子页面）。后端只能通过这些稳定标识选择本地编译的组件。Widget 接收 `{ widget }`，两类业务设置均接收 `{ enabled }`。`settings` 在 `/settings` 装配，`adminSettings` 仅在管理员路由 `/admin/settings` 装配；界面入口拆分不改变 API、配置归属或后端权限。
+前端 [ModuleUI](../web/src/modules/registry.ts) 提供 pages、widgets，以及可选的 `widgetMeta`（总览卡片图标和排序）、icons、settings（个人业务配置）、adminSettings（后台共享业务配置）、menu（侧栏与移动端子导航项）和 subpages（子页面）。后端只能通过这些稳定标识选择本地编译的组件。Widget 接收 `{ widget }`，两类业务设置均接收 `{ enabled }`。`settings` 在 `/settings` 装配，`adminSettings` 仅在管理员路由 `/admin/settings` 装配；界面入口拆分不改变 API、配置归属或后端权限。
 
 Dashboard 保存完整的 Widget 配置集合，包含 ID、visible、size、order；目录查询保留停用业务以便编辑偏好，展示查询只返回启用且可见的卡片。
 

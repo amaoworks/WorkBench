@@ -19,6 +19,7 @@ import {
 import type { Reminder } from "./schema";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { Card } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
@@ -30,7 +31,7 @@ import { cn } from "../../shared/cn";
 import { formatDateTime } from "../../shared/format";
 
 const REPEAT_PRESETS = [
-  { value: "0", label: "单次提醒" },
+  { value: "0", label: "单次" },
   { value: "60", label: "每小时" },
   { value: "1440", label: "每天" },
   { value: "10080", label: "每周" },
@@ -104,17 +105,23 @@ export function RemindersView({ now }: { now: Date }) {
   const items = reminders.data?.items ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <form onSubmit={submit} className="composer">
-        <Bell size={18} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
-        <input
-          ref={titleInput}
-          aria-label="提醒内容"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          placeholder="添加独立提醒"
-          className="composer-input"
-        />
+        <div className="composer-main">
+          <Bell size={15} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
+          <input
+            ref={titleInput}
+            aria-label="提醒内容"
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="添加独立提醒…"
+            className="composer-input"
+          />
+          <Button size="sm" disabled={create.isPending || !title.trim() || !at}>
+            <Plus size={14} />
+            添加
+          </Button>
+        </div>
         <div className="composer-opts">
           <TodoDeadline label="提醒时间" value={at} onChange={setAt} />
           <Select
@@ -124,10 +131,6 @@ export function RemindersView({ now }: { now: Date }) {
             onValueChange={setRepeatPreset}
             options={REPEAT_PRESETS}
           />
-          <Button size="sm" disabled={create.isPending || !title.trim() || !at}>
-            <Plus size={15} />
-            添加
-          </Button>
         </div>
       </form>
 
@@ -147,8 +150,8 @@ export function RemindersView({ now }: { now: Date }) {
 
       {reminders.isPending && (
         <div className="space-y-2">
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
+          <Skeleton className="h-11" />
+          <Skeleton className="h-11" />
         </div>
       )}
       {reminders.isError && (
@@ -156,9 +159,13 @@ export function RemindersView({ now }: { now: Date }) {
           {reminders.error.message}
         </Notice>
       )}
-      {reminders.data && items.length === 0 && <EmptyState title="暂无提醒" />}
+      {reminders.data && items.length === 0 && (
+        <Card>
+          <EmptyState title="暂无提醒" />
+        </Card>
+      )}
       {items.length > 0 && (
-        <div>
+        <Card className="overflow-hidden">
           {items.map((item) => {
             const overdue = Boolean(item.nextFireAt && new Date(item.nextFireAt).getTime() < now.getTime());
             const meta = [
@@ -171,7 +178,7 @@ export function RemindersView({ now }: { now: Date }) {
             return (
               <div key={item.id} className="trow task-row">
                 <span className="ic-circ" aria-hidden="true">
-                  <Bell size={16} />
+                  <Bell size={14} />
                 </span>
                 <div className="nm">
                   <b>{reminderLabel(item)}</b>
@@ -223,13 +230,13 @@ export function RemindersView({ now }: { now: Date }) {
                     aria-label={`删除 ${reminderLabel(item)}`}
                     onClick={(event) => deletion.request(item, event.currentTarget)}
                   >
-                    <Trash2 size={16} />
+                    <Trash2 size={14} />
                   </Button>
                 </div>
               </div>
             );
           })}
-        </div>
+        </Card>
       )}
       <ConfirmDialog {...deletion.dialogProps} />
     </div>

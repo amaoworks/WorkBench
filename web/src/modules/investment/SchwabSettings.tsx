@@ -60,13 +60,11 @@ export function SchwabAppSection({
       </Field>
       {dirty && initial.configured && (
         <Notice tone="warning" title="共享应用变更">
-          保存后所有用户需重新授权。
+          保存后需重新授权
         </Notice>
       )}
       {initial.callbackUrl && !initial.callbackUrl.startsWith("https://") && (
-        <Notice tone="danger" title="回调地址无效">
-          回调地址须为 HTTPS。
-        </Notice>
+        <Notice tone="danger" title="回调地址须为 HTTPS" />
       )}
     </section>
   );
@@ -111,18 +109,20 @@ export function SchwabConnectionSection({ initial, canManageApp }: { initial: Se
         </Badge>
       )}
       {initial.reauthorizationRequired && (
-        <Notice tone="warning" title="Schwab 授权已失效">
-          账户与交易已暂停。
-        </Notice>
+        <Notice tone="warning" title="Schwab 授权已失效" />
       )}
       {!initial.configured && (
         <Notice
           title="Schwab 应用未配置"
-          action={canManageApp ? (
-            <ButtonLink to="/admin/settings?tab=modules&module=investment" variant="secondary">后台设置</ButtonLink>
-          ) : undefined}
+          action={
+            canManageApp ? (
+              <ButtonLink to="/admin/settings?tab=modules&module=investment" variant="secondary" size="sm">
+                后台设置
+              </ButtonLink>
+            ) : undefined
+          }
         >
-          {canManageApp ? null : "联系管理员配置应用。"}
+          {canManageApp ? null : "需管理员配置"}
         </Notice>
       )}
       {!initial.connected && !initial.reauthorizationRequired && initial.configured && (
@@ -136,6 +136,7 @@ export function SchwabConnectionSection({ initial, canManageApp }: { initial: Se
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
+          size="sm"
           variant={initial.reauthorizationRequired ? "primary" : "secondary"}
           disabled={busy || !initial.configured}
           onClick={() => {
@@ -144,12 +145,13 @@ export function SchwabConnectionSection({ initial, canManageApp }: { initial: Se
         >
           {initial.reauthorizationRequired ? "重新授权" : "登录 Schwab"}
         </Button>
-        <Button type="button" variant="secondary" disabled={busy || !initial.connected} onClick={() => token.mutate()}>
+        <Button type="button" size="sm" variant="secondary" disabled={busy || !initial.connected} onClick={() => token.mutate()}>
           {token.isPending ? "刷新中…" : "刷新令牌"}
         </Button>
         <Button
           ref={disconnectButton}
           type="button"
+          size="sm"
           variant="secondary"
           disabled={busy || !initial.connected}
           onClick={() => setConfirmDisconnect(true)}
@@ -160,7 +162,7 @@ export function SchwabConnectionSection({ initial, canManageApp }: { initial: Se
       <ConfirmDialog
         open={confirmDisconnect}
         title="断开 Schwab？"
-        description="断开后账户与交易将暂停；富途已启用时仍可看盘。"
+        description="断开后账户与交易将暂停。"
         busy={disconnect.isPending}
         confirmLabel="断开"
         busyLabel="断开中…"

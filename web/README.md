@@ -5,7 +5,7 @@ React + TypeScript 前端，使用 Vite、Tailwind CSS、Radix UI、Lucide、Rea
 ## 目录与归属
 
 ```text
-src/app/                 登录、应用装配、顶部导航外壳、路由兜底、主题
+src/app/                 登录、应用装配、可折叠侧栏与移动底栏外壳、路由兜底、主题
 src/features/ai/         平台 AI 对话面板
 src/features/dashboard/ 总览及布局配置
 src/features/notifications/ 通知列表与 SSE
@@ -25,7 +25,7 @@ src/assets/fonts/       本地打包的 Outfit 标题字体（woff2 与 SIL OFL 
 
 ## 模块注册和缓存
 
-`src/modules/<id>/<id>.module.ts` 声明 pages、widgets，以及可选的 `widgetMeta`（总览卡片图标和排序）、icons、settings、adminSettings、`menu`（顶部导航下拉项；目前只有投资声明，空菜单渲染为普通链接）和 `subpages`（挂在 `${route}/${path}` 下的子页面）。共用的导航类型与匹配规则在 `src/app/navigation.ts`。Registry 自动收集声明，组件按需加载。后端 `pageKey/widgetKind` 只映射到已编译的本地注册项；Shell 和总览不包含业务组件实现。外部模块不进入该注册表，页面为 `/apps/{id}/{pageName}`，由通用 iframe 容器加载 `/modules/{id}/ui/*` 与设置 `/modules/{id}/settings/*`。未知图标回退到宿主默认图标。
+`src/modules/<id>/<id>.module.ts` 声明 pages、widgets，以及可选的 `widgetMeta`（总览卡片图标和排序）、icons、settings、adminSettings、`menu`（侧栏与移动端子导航项；目前只有投资声明，空菜单渲染为普通链接）和 `subpages`（挂在 `${route}/${path}` 下的子页面）。共用的导航类型与匹配规则在 `src/app/navigation.ts`。Registry 自动收集声明，组件按需加载。后端 `pageKey/widgetKind` 只映射到已编译的本地注册项；Shell 和总览不包含业务组件实现。外部模块不进入该注册表，页面为 `/apps/{id}/{pageName}`，由通用 iframe 容器加载 `/modules/{id}/ui/*` 与设置 `/modules/{id}/settings/*`。未知图标回退到宿主默认图标。
 
 `settings` 声明个人业务配置，`adminSettings` 声明管理员共享业务配置，均接收 `{ enabled: boolean }`，停用时不发起业务查询。Registry 分别装配到个人设置和后台设置，弹窗由平台管理；没有对应配置组件时不显示设置按钮。管理员自己的授权与偏好仍在个人设置中。
 
@@ -35,13 +35,13 @@ src/assets/fonts/       本地打包的 Outfit 标题字体（woff2 与 SIL OFL 
 
 完整的组件选型、状态、可达性与响应式要求见[前端界面规范](../doc/frontend-guidelines.md)。
 
-- 图标使用 Lucide。标题使用 PageHeader，卡片和按钮使用共享 Card、Button；按钮形式的站内跳转使用 ButtonLink。
-- 配色读取 `styles.css` 的语义变量，兼容明暗主题，尊重系统及工作空间的减少动态效果设置。默认 palette `default`（宝蓝），可选 `claude`（陶橙）；主题默认跟随系统。标题字体 Outfit 随构建打包，不访问外部字体 CDN。
-- 外壳是顶部导航，不使用侧栏和页脚。`Ctrl+J`（macOS 上是 `⌘J`）打开或关闭 AI 面板；头像菜单包含个人设置、仅管理员可见的后台设置，以及 password 模式下的退出登录；主题只在「个人设置 → 外观」切换。
+- 图标使用 Lucide。标题使用 PageHeader，通用容器与交互复用共享 Card、Button、Dialog、Sheet、Tabs；按钮形式的站内跳转使用 ButtonLink。
+- 配色读取 `styles.css` 的语义变量，兼容明暗主题，尊重系统及工作空间的减少动态效果设置。默认 palette `default`（宝蓝），可选 `claude`（陶橙）；两套色板仅切换颜色变量，不改变字体、圆角与控件尺寸；主题默认跟随系统。标题字体 Outfit 随构建打包，不访问外部字体 CDN。
+- 桌面端使用可折叠左侧边栏（进入 `/investment` 图表页自动收起），移动端使用顶部精简栏（含子导航条）与底部常驻导航栏。`Ctrl+J`（macOS 上是 `⌘J`）打开或关闭 AI 面板；账户菜单包含个人设置、仅管理员可见的后台设置，以及 password/oidc 模式下的退出登录；主题只在「个人设置 → 外观」切换。
 - 删除确认使用共享 ConfirmDialog 与 useConfirmDelete，支持键盘操作，并按操作结果恢复焦点。
 - 个人设置 `/settings` 包含外观、业务、通知推送、开放接入、账户安全；后台设置 `/admin/settings` 包含用户管理、业务管理、AI 服务、通知服务、数据与运行。后台先检查角色再挂载管理查询。两页共用左侧吸顶分类与右侧分区布局，`?tab=` 定位分类，`?tab=modules&module=<id>` 打开各自作用范围的业务弹窗。旧 `/settings?tab=ai|users|data` 只为管理员重定向后台，个人投资链接仍指向本人授权。OAuth 外部应用授权确认页挂载在 `/oauth/authorize`。
-- 业务设置弹窗最大宽度 480px，支持 Escape、遮罩及关闭按钮，接入 `useReportDirty` 拦截未保存草稿关闭，并将焦点还给触发按钮。
-- 通知的查看、已读、归档使用共享 Button/ButtonLink 的 ghost、sm 规格；业务只提供 actionRoute 和 actionLabel。
+- 业务设置弹窗使用统一 Dialog 规范，支持 Escape、遮罩及关闭按钮，接入 `useReportDirty` 拦截未保存草稿关闭，并将焦点还给触发按钮。
+- 通知的查看、已读、归档使用共享 Button/ButtonLink 的 ghost 紧凑规格；业务只提供 actionRoute 和 actionLabel。
 - 宽度不超过 900px 时设置分类变为横向滚动胶囊，避免纵向溢出；新增页面检查桌面和窄屏宽度。
 - `/investment` 只显示图表，价格监控在 `/investment/monitor`。行情路由见[投资模块](../doc/modules/investment.md#行情来源与权限)。
 - 富途与 Schwab App 配置在 `/admin/settings?tab=modules&module=investment`，本人 OAuth 在 `/settings?tab=modules&module=investment`。只读行情不能启用账户、持仓、订单或交易；总览行情卡可显示本人自选及数据源，资产快照仍按券商授权状态展示。富途代码查询使用精确美股/ETF 代码，不提供全市场模糊搜索。

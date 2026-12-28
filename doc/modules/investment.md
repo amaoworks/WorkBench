@@ -130,12 +130,12 @@ Schwab 授权有效的用户可展开「交易面板」，切换账户并查看�
 
 ### 持仓与订单子页面
 
-前端 `investment.module.ts` 通过 `subpages` 注册了三个页面，入口在顶部导航「投资」的下拉菜单中，菜单项包括 图表（`/investment`）、价格监控（`/investment/monitor`）、持仓、订单。
+前端 `investment.module.ts` 通过 `subpages` 注册了三个页面，入口在侧边栏「投资」分组（收起时以侧向菜单弹出，移动端在顶栏下方平铺），菜单项包括 图表（`/investment`）、价格监控（`/investment/monitor`）、持仓、订单。
 
-- `/investment/monitor`（`MonitorPage`）：价格监控规则与触发记录；`/investment?tab=monitor` 重定向到这里，站内通知的 `actionRoute` 仍可使用旧地址。
+- `/investment/monitor`（`MonitorPage`）：价格监控规则表格、弹窗编辑与触发记录；`/investment?tab=monitor` 重定向到这里，站内通知的 `actionRoute` 仍可使用旧地址。
 
-- `/investment/positions`（`PositionsPage`）：显示账户总值、持仓市值、现金、今日盈亏和持仓盈亏，下面是持仓表，列出代码、数量、均价、现价、市值、今日盈亏、持仓盈亏和占比。有多个账户时可以切换账户。点击代码会在交易终端中打开对应标的。每 30 秒刷新一次。
-- `/investment/orders`（`OrdersPage`）：页头提供「交易终端」入口。按最近 1、7、30、90 天（`?range=`）和 全部/working/filled/canceled（`?status=`）筛选委托。条件单和组合单会按 `childOrderStrategies` 展开。页面只读，改单和撤单仍在交易终端中操作。
+- `/investment/positions`（`PositionsPage`）：顶部汇总条显示账户总值、持仓市值、现金、今日盈亏和持仓盈亏，下方持仓表支持按代码、市值、今日盈亏、持仓盈亏排序，列出代码、数量、均价、现价、市值、今日盈亏、持仓盈亏和占比。有多个账户时可在页头切换账户。点击代码会在交易终端中打开对应标的。每 30 秒刷新一次。
+- `/investment/orders`（`OrdersPage`）：页头按最近 1、7、30、90 天（`?range=`）切换时间范围，下方按 全部/working/filled/canceled（`?status=`）筛选委托。条件单和组合单会按 `childOrderStrategies` 展开。页面只读，改单和撤单仍在交易终端中操作。
 - 两个页面分别读取 `/api/modules/investment/positions` 和 `/api/modules/investment/orders?days=1|7|30|90&status=all|working|filled|canceled&tz=`，使用模块的 Zod schema 校验。`BrokerGate` 处理未配置、读取失败和需要重新授权的状态；页面提供手动刷新、重试和最近更新时间。
 - 持仓现价来自行情报价，缺失数值返回 `null` 并显示 `—`；账户标识使用 Schwab 哈希，界面仅显示掩码标签。订单达到 500 条时按时间拆分读取并去重，无法完整读取时返回错误。多腿订单按买卖方向、腿比例和实际成交计算净价，同时展示每腿委托数量、成交数量与均价；成交比例不匹配时不显示组合净价。止损限价单同时显示限价和触发价。
 - 子页面不能命名为 `terminal`，因为后端已经占用 `/investment/terminal*`。Vite 同时代理终端资源和 `/api` WebSocket。

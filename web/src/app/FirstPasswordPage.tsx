@@ -84,10 +84,6 @@ export function FirstPasswordPage() {
                 <Check size={13} />
                 大小写字母、数字、符号四选三
               </span>
-              <span className={changed && newPassword !== "" ? "satisfied" : ""}>
-                <Check size={13} />
-                不同于当前密码
-              </span>
             </div>
           </fieldset>
           {change.isError && (

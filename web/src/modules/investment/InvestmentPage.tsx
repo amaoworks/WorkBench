@@ -13,7 +13,6 @@ import { chartSymbolCode } from "./schema";
 
 export default function InvestmentPage() {
   const [searchParams] = useSearchParams();
-  // Price monitoring moved to its own subpage; keep old links and notification routes working.
   if (searchParams.get("tab") === "monitor") {
     const next = new URLSearchParams(searchParams);
     next.delete("tab");
@@ -42,6 +41,7 @@ function InvestmentChart() {
 
   const login = schwab.data?.configured && (
     <Button
+      size="sm"
       onClick={() => {
         window.location.href = SCHWAB_LOGIN_PATH;
       }}
@@ -49,19 +49,41 @@ function InvestmentChart() {
       登录 Schwab
     </Button>
   );
-  const banner = connected && schwab.data?.lastError ? (
-    <Notice
-      tone="danger"
-      title="Schwab 连接异常"
-      action={
-        <Button variant="secondary" disabled={retry.isPending} onClick={() => retry.mutate()}>
-          {retry.isPending ? "重试中…" : "重试连接"}
-        </Button>
-      }
-    >
-      {schwab.data.lastError}
-    </Notice>
-  ) : null;
+  const schwabErrorBanner =
+    connected && schwab.data?.lastError ? (
+      <Notice
+        tone="danger"
+        title="Schwab 连接异常"
+        action={
+          <Button variant="secondary" size="sm" disabled={retry.isPending} onClick={() => retry.mutate()}>
+            {retry.isPending ? "重试中…" : "重试连接"}
+          </Button>
+        }
+      >
+        {schwab.data.lastError}
+      </Notice>
+    ) : null;
+  const futuReauthBanner =
+    provider === "futu" && reauthorizationRequired ? (
+      <Notice
+        tone="warning"
+        title="Schwab 授权已失效"
+        action={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              window.location.href = SCHWAB_LOGIN_PATH;
+            }}
+          >
+            重新授权
+          </Button>
+        }
+      >
+        已切换富途看盘，交易暂停
+      </Notice>
+    ) : null;
+  const hasBanners = Boolean(futuReauthBanner || schwabErrorBanner);
 
   return (
     <div data-full-bleed="">
@@ -74,8 +96,8 @@ function InvestmentChart() {
               tone="danger"
               title="行情配置加载失败"
               action={
-                <Button variant="secondary" onClick={() => market.refetch()}>
-                  重新加载
+                <Button variant="secondary" size="sm" onClick={() => market.refetch()}>
+                  重试
                 </Button>
               }
             >
@@ -90,6 +112,7 @@ function InvestmentChart() {
               title="Schwab 授权已失效"
               action={
                 <Button
+                  size="sm"
                   onClick={() => {
                     window.location.href = SCHWAB_LOGIN_PATH;
                   }}
@@ -97,47 +120,42 @@ function InvestmentChart() {
                   重新授权
                 </Button>
               }
-            >
-              行情和交易已暂停。
-            </Notice>
+            />
           </div>
         )}
         {provider === "none" && !reauthorizationRequired && (
           <div className="investment-gate">
             <Notice
-              title="暂无可用行情源"
+              title="暂无行情源"
               action={
                 <>
-                  <ButtonLink variant="secondary" to={isAdmin
-                    ? "/admin/settings?tab=modules&module=investment" : "/settings?tab=modules&module=investment"}>
+                  <ButtonLink
+                    variant="secondary"
+                    size="sm"
+                    to={isAdmin ? "/admin/settings?tab=modules&module=investment" : "/settings?tab=modules&module=investment"}
+                  >
                     {isAdmin ? "后台设置" : "券商连接"}
                   </ButtonLink>
                   {login}
                 </>
               }
-            >
-              {isAdmin ? "启用富途行情，或绑定本人 Schwab。" : "绑定本人 Schwab，或联系管理员启用富途行情。"}
-            </Notice>
+            />
           </div>
         )}
-        {(provider === "schwab" || provider === "futu") && <InvestmentTerminal key={JSON.stringify([provider, symbol])}
-          theme={theme} symbol={symbol} />}
-        {provider === "futu" && reauthorizationRequired && (
-          <div className="investment-banner">
-            <Notice tone="warning" title="Schwab 授权已失效" action={
-              <Button variant="secondary" onClick={() => { window.location.href = SCHWAB_LOGIN_PATH; }}>重新授权</Button>
-            }>
-              已切换富途看盘，账户与交易已暂停。
-            </Notice>
+        {(provider === "schwab" || provider === "futu") && (
+          <InvestmentTerminal key={JSON.stringify([provider, symbol])} theme={theme} symbol={symbol} />
+        )}
+        {hasBanners && (
+          <div className="investment-banner space-y-2">
+            {futuReauthBanner}
+            {schwabErrorBanner}
           </div>
         )}
-        {banner && <div className="investment-banner">{banner}</div>}
       </section>
     </div>
   );
 }
 
-/** Parent-side limits: they hold even when the terminal document never runs its own loading script. */
 const TERMINAL_SLOW_MS = 20_000;
 const TERMINAL_STALL_MS = 90_000;
 type TerminalLoad = "loading" | "slow" | "stalled" | "ready" | "failed";
@@ -146,7 +164,6 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
   const frame = useRef<HTMLIFrameElement>(null);
   const client = useQueryClient();
   const themeRef = useRef(theme);
-  // Keep the chart document and its selected symbol/interval across theme changes.
   const [src] = useState(() => {
     const params = new URLSearchParams({ theme });
     if (symbol) params.set("symbol", symbol);
@@ -156,12 +173,13 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
   const [load, setLoad] = useState<TerminalLoad>("loading");
   const heardFromTerminal = useRef(false);
   const lastProgress = useRef(0);
+
   useEffect(() => {
     themeRef.current = theme;
     frame.current?.contentWindow?.postMessage({ type: "workbench.theme", theme }, window.location.origin);
   }, [theme]);
+
   useEffect(() => {
-    // Restart the watchdog for every mounted frame, including a retry.
     heardFromTerminal.current = false;
     lastProgress.current = Date.now();
     const timer = window.setInterval(() => {
@@ -169,13 +187,13 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
         if (current === "ready" || current === "failed" || current === "stalled") return current;
         const idle = Date.now() - lastProgress.current;
         if (idle >= TERMINAL_STALL_MS) return "stalled";
-        // The terminal shows its own "still loading" state; only cover for a silent frame.
         if (!heardFromTerminal.current && idle >= TERMINAL_SLOW_MS) return "slow";
         return current;
       });
     }, 1000);
     return () => window.clearInterval(timer);
   }, [attempt]);
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
@@ -201,16 +219,13 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
       }
       if (type !== "workbench.schwab.status_changed" && type !== "workbench.market-data.status_changed") return;
       void client.invalidateQueries({ queryKey: moduleQueryKey("investment", "market-data") });
-      void client.invalidateQueries({
-        queryKey: moduleQueryKey("investment", "schwab"),
-      });
-      void client.invalidateQueries({
-        queryKey: moduleQueryKey("investment", "widget"),
-      });
+      void client.invalidateQueries({ queryKey: moduleQueryKey("investment", "schwab") });
+      void client.invalidateQueries({ queryKey: moduleQueryKey("investment", "widget") });
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [client]);
+
   return (
     <div className="investment-terminal-shell">
       <iframe
@@ -226,12 +241,15 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
       />
       {(load === "slow" || load === "stalled") && (
         <div className="investment-terminal-cover" role={load === "stalled" ? "alert" : "status"}>
-          <strong>{load === "stalled" ? "图表加载失败" : "还在加载图表…"}</strong>
-          {load === "stalled" && <p>超过 90 秒没有进展</p>}
-          <Button variant={load === "stalled" ? "primary" : "secondary"} size="sm" onClick={() => {
-            setLoad("loading");
-            setAttempt((value) => value + 1);
-          }}>
+          <strong>{load === "stalled" ? "图表加载失败" : "加载中…"}</strong>
+          <Button
+            variant={load === "stalled" ? "primary" : "secondary"}
+            size="sm"
+            onClick={() => {
+              setLoad("loading");
+              setAttempt((value) => value + 1);
+            }}
+          >
             重新加载
           </Button>
         </div>

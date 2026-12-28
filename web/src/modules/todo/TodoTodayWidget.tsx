@@ -178,7 +178,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
                 />
                 <div className="ov-item-text">
                   <p className={cn("ov-item-title", "is-done")}>{entry.item.title}</p>
-                  <p className="ov-note">{entry.completionRevision ? "已完成本次" : "已完成"}</p>
+                  {entry.completionRevision && <p className="ov-note">已完成本次</p>}
                 </div>
               </li>
             ))}

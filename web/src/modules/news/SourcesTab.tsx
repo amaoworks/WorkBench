@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Field } from "../../components/ui/Field";
 import { Notice } from "../../components/ui/Notice";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { Select } from "../../components/ui/Select";
 import { Skeleton } from "../../components/ui/States";
 import { Switch } from "../../components/ui/Switch";
@@ -94,40 +95,43 @@ export default function SourcesTab({
 
   return (
     <>
-      <div className="toolbar news-toolbar">
-        {nav}
-        <div className="news-toolbar-actions">
-          {sources.data && <OpmlActions sources={items} />}
-          <Button size="sm" variant="secondary" disabled={allRefresh.isPending || items.length === 0} onClick={() => allRefresh.mutate()}>
-            <RefreshCw size={15} />
-            {allRefresh.isPending ? "刷新中…" : "全部刷新"}
-          </Button>
-          <Button ref={addButton} size="sm" onClick={() => setEditing("new")}>
-            <Plus size={15} />
-            添加订阅源
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="资讯"
+        leading={nav}
+        action={
+          <>
+            {sources.data && <OpmlActions sources={items} />}
+            <Button size="sm" variant="secondary" disabled={allRefresh.isPending || items.length === 0} onClick={() => allRefresh.mutate()}>
+              <RefreshCw size={14} />
+              {allRefresh.isPending ? "刷新中…" : "全部刷新"}
+            </Button>
+            <Button ref={addButton} size="sm" onClick={() => setEditing("new")}>
+              <Plus size={14} />
+              添加订阅源
+            </Button>
+          </>
+        }
+      />
       {notices}
       <section className="sec news-sources" aria-labelledby="news-sources-title">
         <h2 id="news-sources-title" className="sr-only">订阅源</h2>
         {sources.isError && (
-          <Notice className="mb-4" tone="danger" title="订阅源读取失败">
+          <Notice className="mb-3" tone="danger" title="订阅源读取失败">
             {sources.error.message}
           </Notice>
         )}
         {sources.isPending && (
           <div className="feeds">
-            <Skeleton className="h-[88px] rounded-2xl" />
-            <Skeleton className="h-[88px] rounded-2xl" />
+            <Skeleton className="h-[72px]" />
+            <Skeleton className="h-[72px]" />
           </div>
         )}
         {sources.data && items.length === 0 && (
           <EmptyState
             title="暂无订阅源"
             action={
-              <Button onClick={() => setEditing("new")}>
-                <Plus size={15} />
+              <Button size="sm" onClick={() => setEditing("new")}>
+                <Plus size={14} />
                 添加订阅源
               </Button>
             }
@@ -141,23 +145,21 @@ export default function SourcesTab({
                 <div className="fd-t">
                   <b>{source.name}</b>
                   <span>
-                    {[source.topic || "未分类", `${source.itemCount} 条`, `每 ${source.intervalMinutes} 分钟`, SOURCE_LABEL[source.kind] ?? source.kind].join(" · ")}
+                    {[source.topic || "未分类", `${source.itemCount} 条`, `${source.intervalMinutes} 分`, SOURCE_LABEL[source.kind] ?? source.kind].join(" · ")}
                   </span>
                   {source.lastError ? (
-                    <span className="fd-error" title={source.lastError}>刷新失败：{source.lastError}</span>
+                    <span className="fd-error" title={source.lastError}>{source.lastError}</span>
                   ) : (
-                    source.lastFetchedAt && <span>最近刷新 {formatDateTime(source.lastFetchedAt, { seconds: false })}</span>
+                    source.lastFetchedAt && <span>{formatDateTime(source.lastFetchedAt, { seconds: false })}</span>
                   )}
                 </div>
                 <div className="feed-actions">
-                  <label className="inline-switch">
-                    <Switch
-                      label={`启用 ${source.name}`}
-                      checked={source.enabled}
-                      disabled={save.isPending}
-                      onChange={(enabled) => save.mutate({ ...pickInput(source), enabled, id: source.id })}
-                    />
-                  </label>
+                  <Switch
+                    label={`启用 ${source.name}`}
+                    checked={source.enabled}
+                    disabled={save.isPending}
+                    onChange={(enabled) => save.mutate({ ...pickInput(source), enabled, id: source.id })}
+                  />
                   <div className="feed-tools">
                     <Button
                       size="icon"
@@ -166,10 +168,10 @@ export default function SourcesTab({
                       disabled={singleRefresh.isPending}
                       onClick={() => singleRefresh.mutate(source.id)}
                     >
-                      <RefreshCw size={15} />
+                      <RefreshCw size={14} />
                     </Button>
                     <Button size="icon" variant="ghost" aria-label={`编辑 ${source.name}`} onClick={() => setEditing(source)}>
-                      <Pencil size={15} />
+                      <Pencil size={14} />
                     </Button>
                     <Button
                       size="icon"
@@ -177,7 +179,7 @@ export default function SourcesTab({
                       aria-label={`删除 ${source.name}`}
                       onClick={(event) => deletion.request(source, event.currentTarget)}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} />
                     </Button>
                   </div>
                 </div>
@@ -242,7 +244,7 @@ function SourceForm({
       <fieldset className="form-fields" disabled={busy}>
         <div className="field-pair">
           <Field label="名称">
-            <input autoFocus required value={form.name} onChange={(event) => change({ name: event.target.value })} placeholder="例如：路透社" />
+            <input autoFocus required value={form.name} onChange={(event) => change({ name: event.target.value })} placeholder="路透社" />
           </Field>
           <Field label="类型">
             <Select value={form.kind} onValueChange={(kind) => change({ kind: kind as SourceInput["kind"] })} options={SOURCE_KINDS} />
@@ -261,12 +263,12 @@ function SourceForm({
         )}
         {needsQuery && (
           <Field label="查询词">
-            <input required value={form.query} onChange={(event) => change({ query: event.target.value })} placeholder="新闻关键词" />
+            <input required value={form.query} onChange={(event) => change({ query: event.target.value })} placeholder="关键词" />
           </Field>
         )}
         <div className="field-pair">
           <Field label="话题">
-            <input value={form.topic} onChange={(event) => change({ topic: event.target.value })} placeholder="例如：科技" />
+            <input value={form.topic} onChange={(event) => change({ topic: event.target.value })} placeholder="科技" />
           </Field>
           <Field label="刷新间隔（分钟）">
             <input
@@ -285,10 +287,10 @@ function SourceForm({
         </label>
       </fieldset>
       <div className="settings-dialog-footer">
-        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
+        <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
           取消
         </Button>
-        <Button disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
+        <Button size="sm" disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
       </div>
     </form>
   );

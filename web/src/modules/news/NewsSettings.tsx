@@ -151,7 +151,11 @@ function SettingsForm({ initial }: { initial: Settings }) {
           </Link>
         </div>
       </section>
-      <Button disabled={save.isPending}>{save.isPending ? "保存中…" : "保存"}</Button>
+      <div className="settings-dialog-footer">
+        <Button size="sm" disabled={save.isPending}>
+          {save.isPending ? "保存中…" : "保存"}
+        </Button>
+      </div>
     </form>
   );
 }

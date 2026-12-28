@@ -1,24 +1,28 @@
 import type { ChatTool } from "../../shared/schema";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { MapPin, Send, Sparkles, SquarePen, X } from "lucide-react";
+import { Check, MapPin, Send, Sparkles, SquarePen, X } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Button, ButtonLink } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
-import { Skeleton } from "../../components/ui/States";
 import { Select } from "../../components/ui/Select";
+import { Skeleton } from "../../components/ui/States";
 import { cn } from "../../shared/cn";
 import { useCurrentUser, userStorageKey } from "../../shared/auth";
-import { aiShortcut } from "../../shared/keyboard";
-import { appendConversationMessages, mergeConversationMessages, streamChat, useAIStatus, useConversationMessages, useConversations } from "./queries";
+import {
+  appendConversationMessages,
+  mergeConversationMessages,
+  streamChat,
+  useAIStatus,
+  useConversationMessages,
+  useConversations,
+} from "./queries";
 import type { AIPageContext } from "./queries";
 export type { AIPageContext } from "./queries";
 import type { ConversationMessage } from "./schema";
-import * as Dialog from "@radix-ui/react-dialog";
 
 type Message = ConversationMessage & { active?: boolean };
 type ChatInput = { message: string; context?: AIPageContext; model?: string };
-
-const suggestions = ["帮我创建明天上午 10 点开周会的待办", "今天下午 5 点前提醒我提交报销"];
 
 export function AIPanel({ open, onClose, context }: { open: boolean; onClose: () => void; context?: AIPageContext }) {
   const user = useCurrentUser();
@@ -36,9 +40,11 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
   const status = useAIStatus(open);
   const selectedModelRemoved = Boolean(selectedModel && status.data && !status.data.models.includes(selectedModel));
   const conversations = useConversations(open);
+
   useEffect(() => {
     if (conversationId) localStorage.setItem(conversationKey, conversationId);
   }, [conversationId, conversationKey]);
+
   const chat = useMutation({
     mutationFn: async ({ message, context: messageContext, model }: ChatInput) => {
       const controller = new AbortController();
@@ -57,11 +63,13 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
         (id, messageId, assistantMessageId) => {
           userMessageId = messageId;
           setConversationId(id);
-          setMessages((current) => current.map((item, index) => {
-            if (index === current.length - 2) return { ...item, id: messageId };
-            if (index === current.length - 1 && assistantMessageId) return { ...item, id: assistantMessageId };
-            return item;
-          }));
+          setMessages((current) =>
+            current.map((item, index) => {
+              if (index === current.length - 2) return { ...item, id: messageId };
+              if (index === current.length - 1 && assistantMessageId) return { ...item, id: assistantMessageId };
+              return item;
+            }),
+          );
         },
         (delta) => {
           setMessages((current) =>
@@ -79,11 +87,11 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
           setMessages((current) =>
             current.map((item, index) => {
               if (index !== current.length - 1 || item.role !== "assistant") return item;
-              const tools = [...(item.tools ?? [])];
-              const existing = tools.findIndex((candidate) => candidate.callId === tool.callId);
-              if (existing >= 0) tools[existing] = tool;
-              else tools.push(tool);
-              return { ...item, tools };
+              const nextTools = [...(item.tools ?? [])];
+              const existing = nextTools.findIndex((candidate) => candidate.callId === tool.callId);
+              if (existing >= 0) nextTools[existing] = tool;
+              else nextTools.push(tool);
+              return { ...item, tools: nextTools };
             }),
           );
           if (tool.status === "succeeded" && tool.risk !== "read_only") {
@@ -124,11 +132,13 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
       void queryClient.invalidateQueries({ queryKey: ["ai", "conversations"] });
     },
   });
+
   const history = useConversationMessages(conversationId, open);
   const activeMessageIds = messages.filter((message) => message.active).map((message) => message.id);
   const visibleMessages = mergeConversationMessages(history.data ?? [], messages, activeMessageIds);
   const historyReady = !conversationId || history.data !== undefined;
   const aiOff = Boolean(status.data && !status.data.available);
+
   useEffect(() => {
     const node = log.current;
     if (!node || !stickToBottom.current) return;
@@ -138,6 +148,7 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
   useEffect(() => {
     if (!open) chatAbort.current?.abort();
   }, [open]);
+
   function handleSend() {
     const message = input.trim();
     if (!message || chat.isPending || !historyReady || !status.data?.available || selectedModelRemoved) return;
@@ -150,10 +161,12 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
     setInput("");
     chat.mutate({ message, context: context && attachContext ? context : undefined, model: selectedModel || undefined });
   }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     handleSend();
   }
+
   function selectConversation(nextConversationId: string) {
     if (chat.isPending || nextConversationId === conversationId) return;
     setMessages([]);
@@ -161,12 +174,15 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
     setConversationId(nextConversationId);
     if (!nextConversationId) localStorage.removeItem(conversationKey);
   }
+
   const conversationOptions = [
     { value: "", label: "新对话" },
     ...(conversationId && !conversations.data?.some((item) => item.id === conversationId)
-      ? [{ value: conversationId, label: "当前对话" }] : []),
+      ? [{ value: conversationId, label: "当前对话" }]
+      : []),
     ...(conversations.data?.map((item) => ({ value: item.id, label: item.title })) ?? []),
   ];
+
   return (
     <Dialog.Root
       open={open}
@@ -175,39 +191,17 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="ai-overlay z-40" />
-        <Dialog.Content className="ai-panel z-50">
-          <div className="flex h-16 shrink-0 items-center justify-between gap-2 px-4">
-            <Dialog.Title className="flex shrink-0 items-center gap-2 font-semibold">
-              <Sparkles size={18} className="text-brand" />
-              问 AI
-              <kbd className="workspace-kbd hidden sm:inline-flex">{aiShortcut.label}</kbd>
+        <Dialog.Overlay className="ai-overlay" />
+        <Dialog.Content className="ai-panel">
+          <div className="ai-header">
+            <Dialog.Title className="flex shrink-0 items-center gap-1.5 text-[14px] font-semibold text-[var(--heading)]">
+              <Sparkles size={15} className="text-brand" aria-hidden="true" />
+              <span className="sr-only">问 AI</span>
             </Dialog.Title>
             <Dialog.Description className="sr-only">AI 对话</Dialog.Description>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="新建对话"
-                title="新建对话"
-                disabled={chat.isPending || (visibleMessages.length === 0 && !conversationId)}
-                onClick={() => {
-                  selectConversation("");
-                }}
-              >
-                <SquarePen size={18} />
-              </Button>
-              <Dialog.Close asChild>
-                <Button variant="ghost" size="icon" aria-label="关闭 AI 面板">
-                  <X size={18} />
-                </Button>
-              </Dialog.Close>
-            </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2 border-b border-[var(--border)] px-4 pb-3">
             <Select
               aria-label="选择对话"
-              className="min-w-0 flex-1"
+              className="ai-header-conv"
               value={conversationId}
               options={conversationOptions}
               disabled={chat.isPending || conversations.isPending}
@@ -215,32 +209,36 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
             />
             {conversations.hasNextPage && (
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 disabled={conversations.isFetching || chat.isPending}
                 onClick={() => conversations.fetchNextPage()}
               >
-                {conversations.isFetchingNextPage ? "加载中…" : "更多对话"}
+                {conversations.isFetchingNextPage ? "…" : "更多"}
               </Button>
             )}
+            <div className="flex shrink-0 items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="新建对话"
+                title="新建对话"
+                disabled={chat.isPending || (visibleMessages.length === 0 && !conversationId)}
+                onClick={() => selectConversation("")}
+              >
+                <SquarePen size={15} />
+              </Button>
+              <Dialog.Close asChild>
+                <Button variant="ghost" size="icon" aria-label="关闭 AI 面板">
+                  <X size={16} />
+                </Button>
+              </Dialog.Close>
+            </div>
           </div>
-          <div className="shrink-0 border-b border-[var(--border)] px-4 py-3">
-            <Select
-              aria-label="选择模型"
-              className="min-w-0 w-full"
-              value={selectedModel}
-              onValueChange={setSelectedModel}
-              disabled={chat.isPending || !status.data?.available}
-              options={[
-                { value: "", label: status.data?.defaultModel ? `默认 · ${status.data.defaultModel}` : "默认模型" },
-                ...(status.data?.models.map((id) => ({ value: id, label: id })) ?? []),
-                ...(selectedModelRemoved ? [{ value: selectedModel, label: `${selectedModel}（已移除）` }] : []),
-              ]}
-            />
-          </div>
+
           <div
             ref={log}
-            className="flex-1 space-y-4 overflow-y-auto p-4"
+            className="flex-1 space-y-3 overflow-y-auto p-3.5"
             role="log"
             aria-live="polite"
             aria-relevant="additions text"
@@ -250,9 +248,15 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
             }}
           >
             {selectedModelRemoved && (
-              <Notice tone="warning" title="所选模型已移除" action={
-                <Button variant="secondary" size="sm" onClick={() => setSelectedModel("")} disabled={chat.isPending}>使用默认模型</Button>
-              } />
+              <Notice
+                tone="warning"
+                title="所选模型已移除"
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => setSelectedModel("")} disabled={chat.isPending}>
+                    使用默认模型
+                  </Button>
+                }
+              />
             )}
             {status.isError && (
               <Notice tone="danger" title="AI 状态加载失败">
@@ -263,33 +267,43 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
               <Notice
                 tone="danger"
                 title="对话列表加载失败"
-                action={(
-                  <Button variant="secondary" size="sm" onClick={() =>
-                    conversations.isFetchNextPageError ? conversations.fetchNextPage() : conversations.refetch()
-                  }>重试</Button>
-                )}
+                action={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => (conversations.isFetchNextPageError ? conversations.fetchNextPage() : conversations.refetch())}
+                  >
+                    重试
+                  </Button>
+                }
               />
             )}
             {status.data && !status.data.available && (
               <Notice
                 title="AI 尚未启用"
-                action={user.role === "admin" ? (
-                  <ButtonLink variant="secondary" size="sm" to="/admin/settings?tab=ai" onClick={onClose}>
-                    后台设置
-                  </ButtonLink>
-                ) : undefined}
+                action={
+                  user.role === "admin" ? (
+                    <ButtonLink variant="secondary" size="sm" to="/admin/settings?tab=ai" onClick={onClose}>
+                      后台设置
+                    </ButtonLink>
+                  ) : undefined
+                }
               />
             )}
-            {Boolean(conversationId) && !historyReady && history.isFetching && <Skeleton className="h-32" />}
+            {Boolean(conversationId) && !historyReady && history.isFetching && <Skeleton className="h-28" />}
             {history.isError && (
               <Notice
                 tone="danger"
                 title="对话记录加载失败"
-                action={(
-                  <Button variant="secondary" size="sm" onClick={() =>
-                    history.isFetchNextPageError ? history.fetchNextPage() : history.refetch()
-                  }>重试</Button>
-                )}
+                action={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())}
+                  >
+                    重试
+                  </Button>
+                }
               >
                 {history.error.message}
               </Notice>
@@ -306,59 +320,81 @@ export function AIPanel({ open, onClose, context }: { open: boolean; onClose: ()
                 </Button>
               </div>
             )}
-            {historyReady && visibleMessages.length === 0 && (
-              <div className="ai-suggestions">
-                {suggestions.map((text) => (
-                  <button key={text} type="button" className="focus-ring" onClick={() => setInput(text)}>
-                    {text}
-                  </button>
-                ))}
+            {historyReady && visibleMessages.length === 0 && !aiOff && (
+              <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-[var(--muted)]">
+                <span className="icon-tile">
+                  <Sparkles size={18} />
+                </span>
+                <span className="text-[13px]">问 AI</span>
               </div>
             )}
             {visibleMessages.map((message) => (
               <div key={message.id} className={cn("ai-message", message.role === "user" && "user")}>
                 <div>{message.content}</div>
-                {message.role === "assistant" && message.tools?.map((tool) => (
-                  <div key={tool.callId} className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-[var(--muted)]">
-                    <span>{tool.label}</span>
-                    <span>{tool.status === "succeeded" ? "已完成" : "失败"}</span>
-                    {tool.status === "failed" && tool.error && <span>{tool.error}</span>}
-                  </div>
-                ))}
+                {message.role === "assistant" &&
+                  message.tools?.map((tool) => (
+                    <div key={tool.callId} className="mt-2 flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-[var(--muted)]">
+                      {tool.status === "succeeded" && <Check size={12} className="text-brand" aria-hidden="true" />}
+                      <span>{tool.label}</span>
+                      <span>{tool.status === "succeeded" ? "已完成" : "失败"}</span>
+                      {tool.status === "failed" && tool.error && <span>{tool.error}</span>}
+                    </div>
+                  ))}
               </div>
             ))}
           </div>
-          {context && (
-            <div className="ai-context">
-              <button type="button" className="focus-ring" aria-pressed={attachContext} onClick={() => setAttachContext((value) => !value)}>
-                <MapPin size={13} />
-                {attachContext ? `页面位置：${context.label}` : "不附带页面位置"}
-              </button>
+
+          <form onSubmit={submit} className="ai-composer">
+            <div className="ai-composer-meta">
+              <Select
+                aria-label="选择模型"
+                className="ai-model-select"
+                value={selectedModel}
+                onValueChange={setSelectedModel}
+                disabled={chat.isPending || !status.data?.available}
+                options={[
+                  { value: "", label: status.data?.defaultModel ? `${status.data.defaultModel}` : "默认模型" },
+                  ...(status.data?.models.map((id) => ({ value: id, label: id })) ?? []),
+                  ...(selectedModelRemoved ? [{ value: selectedModel, label: `${selectedModel}（已移除）` }] : []),
+                ]}
+              />
+              {context && (
+                <button
+                  type="button"
+                  className="ai-context-btn focus-ring ml-auto"
+                  aria-pressed={attachContext}
+                  title={attachContext ? `页面位置：${context.label}` : "附带页面位置"}
+                  onClick={() => setAttachContext((value) => !value)}
+                >
+                  <MapPin size={12} aria-hidden="true" />
+                  <span className="truncate">{attachContext ? context.label : "页面位置"}</span>
+                </button>
+              )}
             </div>
-          )}
-          <form onSubmit={submit} className="flex gap-2 border-t border-[var(--border)] p-4">
-            <textarea
-              aria-label="发送给 Workbench AI 的消息"
-              rows={2}
-              disabled={!historyReady || aiOff}
-              value={input}
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  handleSend();
-                }
-              }}
-              placeholder={aiOff ? "AI 尚未启用" : historyReady ? "输入消息…" : "正在加载对话…"}
-              className="ui-input min-h-11 flex-1 resize-none"
-            />
-            <Button
-              size="icon"
-              aria-label="发送消息"
-              disabled={!input.trim() || chat.isPending || !historyReady || !status.data?.available || selectedModelRemoved}
-            >
-              <Send size={17} />
-            </Button>
+            <div className="ai-composer-input-row">
+              <textarea
+                aria-label="发送给 Workbench AI 的消息"
+                rows={2}
+                disabled={!historyReady || aiOff}
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    handleSend();
+                  }
+                }}
+                placeholder={aiOff ? "AI 尚未启用" : historyReady ? "输入消息…" : "加载中…"}
+                className="ui-input min-h-10 flex-1 resize-none"
+              />
+              <Button
+                size="icon"
+                aria-label="发送消息"
+                disabled={!input.trim() || chat.isPending || !historyReady || !status.data?.available || selectedModelRemoved}
+              >
+                <Send size={15} />
+              </Button>
+            </div>
           </form>
         </Dialog.Content>
       </Dialog.Portal>

@@ -1,7 +1,7 @@
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import { useParams } from "react-router-dom";
 import { useModules } from "../shared/modules";
-import { useSettings } from "../features/settings/queries";
+import { ThemeContext } from "../shared/theme";
 import { ExternalFrame } from "../components/ExternalFrame";
 import { Notice } from "../components/ui/Notice";
 import { Skeleton } from "../components/ui/States";
@@ -10,12 +10,7 @@ import { ButtonLink } from "../components/ui/Button";
 export function ExternalPage() {
   const { moduleId = "", pageName = "" } = useParams();
   const modules = useModules();
-  const settings = useSettings();
-  const theme =
-    settings.data?.appearance.theme === "dark" ||
-    (settings.data?.appearance.theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches)
-      ? "dark"
-      : "light";
+  const theme = useContext(ThemeContext);
   const module = modules.data?.items.find((item) => item.id === moduleId);
   const page = useMemo(() => {
     if (!module || module.kind !== "external") return undefined;
@@ -30,7 +25,7 @@ export function ExternalPage() {
       </Notice>
     );
   if (!module || module.kind !== "external") return <UnknownExternal />;
-  if (!module.enabled) return <Notice title="业务已停用" action={<ButtonLink to="/admin/settings?tab=modules">业务管理</ButtonLink>} />;
+  if (!module.enabled) return <Notice title="业务已停用" action={<ButtonLink to="/admin/settings?tab=modules" size="sm">业务管理</ButtonLink>} />;
   if (module.pending) return <Notice title="正在启用" />;
   if (module.health === "offline" || module.health === "incompatible" || module.health === "unknown") {
     return (
@@ -52,16 +47,16 @@ export function ExternalPage() {
 }
 
 function statusCopy(health?: string, lastError?: string) {
-  if (health === "incompatible") return lastError || "协议不兼容。";
-  if (health === "offline") return lastError || "服务不可达。";
-  return lastError || "正在确认服务状态…";
+  if (health === "incompatible") return lastError || "协议不兼容";
+  if (health === "offline") return lastError || "服务不可达";
+  return lastError || "正在确认状态…";
 }
 
 function UnknownExternal() {
   return (
     <div className="py-20 text-center">
-      <h1 className="text-xl font-semibold">页面不可用</h1>
-      <ButtonLink className="mt-6" variant="secondary" to="/">返回总览</ButtonLink>
+      <h1 className="text-lg font-semibold text-[var(--heading)]">页面不可用</h1>
+      <ButtonLink className="mt-5" variant="secondary" size="sm" to="/">返回总览</ButtonLink>
     </div>
   );
 }

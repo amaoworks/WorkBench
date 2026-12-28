@@ -277,7 +277,7 @@ export function ChannelsPanel() {
                     )}
                   </div>
                   {id === "wechat" && state.configured && state.enabled && !state.pushReady && (
-                    <div className="mt-1 text-xs text-[var(--muted)]">向机器人发送任意消息后启用推送</div>
+                    <div className="mt-0.5 text-xs text-[var(--muted)]">向机器人发消息激活</div>
                   )}
                   {id === "telegram" && tgError && (
                     <div className="mt-1 text-xs text-[var(--danger)]">{tgError}</div>

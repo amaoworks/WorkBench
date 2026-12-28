@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/Button";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Field } from "../../components/ui/Field";
 import { Notice } from "../../components/ui/Notice";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { Select } from "../../components/ui/Select";
 import { Skeleton } from "../../components/ui/States";
 import { Switch } from "../../components/ui/Switch";
@@ -54,26 +55,27 @@ export default function DigestsTab({ nav, notices }: { nav: ReactNode; notices: 
 
   return (
     <>
-      <div className="toolbar news-toolbar">
-        {nav}
-        <div className="news-toolbar-actions">
+      <PageHeader
+        title="资讯"
+        leading={nav}
+        action={
           <Button size="sm" onClick={() => setCreating(true)}>
-            <Sparkles size={15} />
+            <Sparkles size={14} />
             生成简报
           </Button>
-        </div>
-      </div>
+        }
+      />
       {notices}
       <section className="sec" aria-labelledby="news-digest-history">
         <h2 id="news-digest-history" className="sr-only">简报</h2>
         {digests.isPending && (
           <div className="space-y-3">
-            <Skeleton className="h-36 rounded-2xl" />
-            <Skeleton className="h-28 rounded-2xl" />
+            <Skeleton className="h-32" />
+            <Skeleton className="h-24" />
           </div>
         )}
         {digests.isError && (
-          <Notice className="mb-4" tone="danger" title="简报读取失败">
+          <Notice className="mb-3" tone="danger" title="简报读取失败">
             {digests.error.message}
           </Notice>
         )}
@@ -81,8 +83,8 @@ export default function DigestsTab({ nav, notices }: { nav: ReactNode; notices: 
           <EmptyState
             title="暂无简报"
             action={
-              <Button onClick={() => setCreating(true)}>
-                <Sparkles size={15} />
+              <Button size="sm" onClick={() => setCreating(true)}>
+                <Sparkles size={14} />
                 生成简报
               </Button>
             }
@@ -98,7 +100,7 @@ export default function DigestsTab({ nav, notices }: { nav: ReactNode; notices: 
         )}
         {digests.hasNextPage && (
           <div className="mt-4 flex justify-center">
-            <Button variant="secondary" disabled={digests.isFetchingNextPage} onClick={() => digests.fetchNextPage()}>
+            <Button variant="secondary" size="sm" disabled={digests.isFetchingNextPage} onClick={() => digests.fetchNextPage()}>
               {digests.isFetchingNextPage ? "加载中…" : "加载更多"}
             </Button>
           </div>
@@ -131,11 +133,11 @@ export default function DigestsTab({ nav, notices }: { nav: ReactNode; notices: 
             </label>
           </fieldset>
           <div className="settings-dialog-footer">
-            <Button type="button" variant="secondary" disabled={create.isPending} onClick={() => setCreating(false)}>
+            <Button type="button" variant="secondary" size="sm" disabled={create.isPending} onClick={() => setCreating(false)}>
               取消
             </Button>
-            <Button disabled={create.isPending}>
-              <Sparkles size={15} />
+            <Button size="sm" disabled={create.isPending}>
+              <Sparkles size={14} />
               {create.isPending ? "生成中…" : "生成简报"}
             </Button>
           </div>
@@ -160,20 +162,20 @@ function DigestRow({ digest, featured = false }: { digest: Digest; featured?: bo
       <div className="news-brief-head">
         {featured && (
           <span className="news-brief-mark" aria-hidden="true">
-            <Sparkles size={16} />
+            <Sparkles size={14} />
           </span>
         )}
         <div className="min-w-0 flex-1">
           <b className="block break-words">{digest.title}</b>
           <span>
-            {digest.topic || "全部话题"} · {formatDateTime(digest.createdAt, { seconds: false })} · {digest.aiUsed ? "AI 简报" : "普通简报"}
+            {digest.topic || "全部话题"} · {formatDateTime(digest.createdAt, { seconds: false })} · {digest.aiUsed ? "AI 简报" : "规则简报"}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {digest.notificationId && <Badge tone="info">推送已提交</Badge>}
+          {digest.notificationId && <Badge tone="info">已推送</Badge>}
           <Button size="sm" variant="secondary" disabled={push.isPending} onClick={() => push.mutate()}>
-            <Send size={14} />
-            {push.isPending ? "提交中…" : "发送推送"}
+            <Send size={13} />
+            {push.isPending ? "提交中…" : "推送"}
           </Button>
         </div>
       </div>

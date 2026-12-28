@@ -37,9 +37,9 @@ export function ConfirmDialog({
     >
       <Dialog.Portal>
         {/* Confirmations can open above another dialog, so they always stack over it. */}
-        <Dialog.Overlay className="command-overlay confirm-overlay" />
+        <Dialog.Overlay className="ui-overlay confirm-overlay" />
         <Dialog.Content
-          className="module-settings-dialog confirm-dialog"
+          className="ui-dialog ui-dialog-sm confirm-dialog"
           role="alertdialog"
           {...(description ? {} : { "aria-describedby": undefined })}
           onOpenAutoFocus={(event) => {
@@ -56,17 +56,17 @@ export function ConfirmDialog({
           onInteractOutside={(event) => event.preventDefault()}
         >
           <div className="p-5">
-            <Dialog.Title className="font-semibold">{title}</Dialog.Title>
+            <Dialog.Title className="text-[15px] font-semibold text-[var(--heading)]">{title}</Dialog.Title>
             {description ? (
-              <Dialog.Description className="mt-3 whitespace-pre-wrap break-words text-sm text-[var(--muted)]">
+              <Dialog.Description className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--muted)]">
                 {description}
               </Dialog.Description>
             ) : null}
             <div className="mt-5 flex justify-end gap-2">
-              <Button ref={cancel} variant="secondary" disabled={busy} onClick={onCancel}>
+              <Button ref={cancel} variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
                 {cancelLabel}
               </Button>
-              <Button variant={tone} disabled={busy} onClick={onConfirm}>
+              <Button variant={tone} size="sm" disabled={busy} onClick={onConfirm}>
                 {busy ? busyLabel : confirmLabel}
               </Button>
             </div>

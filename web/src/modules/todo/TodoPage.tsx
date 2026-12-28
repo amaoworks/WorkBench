@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Bell, Pause, Pencil, Play, Plus, Repeat, Trash2 } from "lucide-react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Bell, Pause, Play, Plus, Repeat, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   browserTimeZone,
@@ -31,28 +31,29 @@ import {
   type TaskDraftField,
 } from "./taskActions";
 import type { Recurrence, Reminder, Task, TaskPriority } from "./schema";
+import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
-import { Skeleton } from "../../components/ui/States";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Notice } from "../../components/ui/Notice";
-import { Badge } from "../../components/ui/Badge";
+import { PageHeader } from "../../components/ui/PageHeader";
+import { Select } from "../../components/ui/Select";
+import { Skeleton } from "../../components/ui/States";
+import { Tabs } from "../../components/ui/Tabs";
 import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
 import { TodoDeadline } from "./TodoDeadline";
 import { TaskCheck } from "./TaskCheck";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { RemindersView } from "./RemindersView";
 import { cn } from "../../shared/cn";
-import { PageHeader } from "../../components/ui/PageHeader";
-import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
-import { Select } from "../../components/ui/Select";
 import { APIError } from "../../shared/api";
 
 const LEGACY_WALLOS_PREFIX = "Wallos续费提醒 - ";
 const PRIORITIES: readonly { value: TaskPriority; label: string }[] = [
   { value: "none", label: "无优先级" },
-  { value: "low", label: "低优先级" },
-  { value: "medium", label: "中优先级" },
-  { value: "high", label: "高优先级" },
+  { value: "low", label: "低" },
+  { value: "medium", label: "中" },
+  { value: "high", label: "高" },
 ];
 const PRIORITY_FILTERS = [{ value: "", label: "全部优先级" }, ...PRIORITIES] as const;
 const PRIORITY_BADGE: Record<Exclude<TaskPriority, "none">, { label: string; tone: "solid" | "info" | "neutral" }> = {
@@ -75,8 +76,8 @@ const QUICK_RECURRENCE = [
   { value: "fixed:week:1", label: "每周" },
   { value: "fixed:month:1", label: "每月" },
   { value: "fixed:year:1", label: "每年" },
-  { value: "after_completion:day:30", label: "完成后每 30 天" },
-  { value: "after_completion:day:60", label: "完成后每 60 天" },
+  { value: "after_completion:day:30", label: "完成后 30 天" },
+  { value: "after_completion:day:60", label: "完成后 60 天" },
 ] as const;
 
 type GroupId = "overdue" | "today" | "week" | "later" | "none" | "paused" | "done";
@@ -96,7 +97,7 @@ const utf8 = new TextEncoder();
 function contentErrors(draft: TaskDraft, quickRepeat: string) {
   const title = utf8.encode(draft.title.trim()).length > 300 ? "标题不能超过 300 字节" : undefined;
   const description = utf8.encode(draft.description).length > 10000 ? "备注不能超过 10000 字节" : undefined;
-  const repeat = quickRepeat !== "none" && !draft.dueAt ? "设置重复周期时须选择截止时间" : undefined;
+  const repeat = quickRepeat !== "none" && !draft.dueAt ? "设置重复须选择截止时间" : undefined;
   return { title, description, repeat, invalid: Boolean(title || description || repeat) };
 }
 
@@ -178,6 +179,7 @@ export default function TodoPage() {
   const [newTask, setNewTask] = useState(emptyTaskDraft);
   const [quickReminder, setQuickReminder] = useState("none");
   const [quickRepeat, setQuickRepeat] = useState("none");
+  const [showOptions, setShowOptions] = useState(false);
   const createAttempt = useRef<TaskCreateInput | null>(null);
 
   function changeNewTask<K extends TaskDraftField>(field: K, value: TaskDraft[K]) {
@@ -221,6 +223,7 @@ export default function TodoPage() {
         setNewTask(emptyTaskDraft());
         setQuickReminder("none");
         setQuickRepeat("none");
+        setShowOptions(false);
       }
       refresh();
       toast.success("待办已创建");
@@ -318,6 +321,10 @@ export default function TodoPage() {
   });
 
   const errors = contentErrors(newTask, quickRepeat);
+  const hasQuickOptions = Boolean(
+    newTask.dueAt || newTask.description || newTask.category || newTask.priority !== "none" || quickRepeat !== "none" || quickReminder !== "none",
+  );
+  const optionsVisible = showOptions || hasQuickOptions;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -395,91 +402,15 @@ export default function TodoPage() {
   };
 
   const filtered = !!(priorityFilter || categoryFilter);
-  const todayItems = agenda.data?.items ?? [];
   const todayReminders = agenda.data?.reminders ?? [];
-  const hideToday = Boolean(agenda.data && todayItems.length === 0 && todayReminders.length === 0);
+  const showTodayReminders = !isRemindersView && (view.id === "all" || view.id === "today") && todayReminders.length > 0;
 
   return (
-    <div className="page todo-page">
-      <PageHeader title="待办" />
-
-      {!hideToday && (
-        <section className="sec" aria-labelledby="todo-today">
-          <h2 id="todo-today" className="sec-title">
-            今天
-          </h2>
-          {agenda.isPending && (
-            <div className="cal-grid">
-              <Skeleton className="h-[146px] rounded-2xl" />
-              <Skeleton className="h-[146px] rounded-2xl" />
-            </div>
-          )}
-          {agenda.isError && (
-            <Notice tone="danger" title="今日待办加载失败">
-              {agenda.error.message}
-            </Notice>
-          )}
-          {todayItems.length > 0 && (
-            <div className="cal-grid">
-              {todayItems.slice(0, 8).map((task) => (
-                <TodayCard
-                  key={task.id}
-                  task={task}
-                  overdue={task.overdue}
-                  now={now}
-                  onToggle={() => toggle(task)}
-                  onEdit={(element) => edit(task, element)}
-                />
-              ))}
-            </div>
-          )}
-          {todayReminders.length > 0 && (
-            <div className="todo-today-reminders">
-              {todayReminders.map((reminder) => (
-                <div key={reminder.id} className="todo-reminder-pill">
-                  <Bell size={14} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
-                  <span className="truncate font-medium text-[var(--heading)]">{reminderLabel(reminder)}</span>
-                  {reminder.nextFireAt && (
-                    <span className="shrink-0 text-xs text-[var(--muted)]">{dayLabel(reminder.nextFireAt, now)}</span>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`推迟 1 小时：${reminderLabel(reminder)}`}
-                    disabled={snooze.isPending}
-                    onClick={() =>
-                      snooze.mutate({ id: reminder.id, revision: reminder.revision, until: snoozeTargetISO("1h") })
-                    }
-                  >
-                    +1时
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      <section className="sec" aria-labelledby="todo-all">
-        <h2 id="todo-all" className="sec-title">
-          全部待办
-        </h2>
-        <div className="toolbar">
-          <nav className="rtabs" aria-label="待办视图">
-            {VIEWS.map((item) => (
-              <Link
-                key={item.id}
-                to={viewLink(item.id)}
-                className={cn("rtab sm focus-ring", item.id === view.id && "is-active")}
-                aria-current={item.id === view.id ? "page" : undefined}
-              >
-                {item.label}
-                {counts[item.id] > 0 && <span className="rtab-count">{counts[item.id]}</span>}
-              </Link>
-            ))}
-          </nav>
-          {!isRemindersView && (
+    <div className="page page-constrained todo-page">
+      <PageHeader
+        title="待办"
+        action={
+          !isRemindersView ? (
             <form
               className="todo-filter"
               onSubmit={(event) => {
@@ -498,35 +429,76 @@ export default function TodoPage() {
                 aria-label="按分类筛选"
                 value={categoryDraft}
                 onChange={(event) => setCategoryDraft(limitRunes(event.target.value, 40))}
+                onBlur={() => {
+                  if (categoryDraft.trim() !== categoryFilter) applyFilters(priorityFilter, categoryDraft);
+                }}
                 placeholder="分类"
                 className="ui-input todo-filter-category"
               />
-              <Button size="sm" variant="secondary">
-                筛选
-              </Button>
               {filtered && (
                 <Button
-                  size="sm"
+                  size="icon"
                   type="button"
                   variant="ghost"
+                  aria-label="清除筛选"
+                  title="清除筛选"
                   onClick={() => {
                     setCategoryDraft("");
                     applyFilters("", "");
                   }}
                 >
-                  清除
+                  <X size={14} />
                 </Button>
               )}
             </form>
-          )}
-        </div>
+          ) : undefined
+        }
+      />
 
-        {isRemindersView ? (
-          <RemindersView now={now} />
-        ) : (
-          <>
-            <form onSubmit={submit} className="composer task-create">
-              <span className="ck" aria-hidden="true" />
+      <div className="toolbar">
+        <Tabs
+          label="待办视图"
+          value={view.id}
+          items={VIEWS.map((item) => ({
+            id: item.id,
+            label: item.label,
+            count: counts[item.id],
+            to: viewLink(item.id),
+          }))}
+        />
+      </div>
+
+      {showTodayReminders && (
+        <div className="todo-reminder-strip" aria-label="今日提醒">
+          {todayReminders.map((reminder) => (
+            <div key={reminder.id} className="todo-reminder-pill">
+              <Bell size={13} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
+              <span className="truncate font-medium text-[var(--heading)]">{reminderLabel(reminder)}</span>
+              {reminder.nextFireAt && (
+                <span className="shrink-0 text-[11.5px] text-[var(--muted)]">{dayLabel(reminder.nextFireAt, now)}</span>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={`推迟 1 小时：${reminderLabel(reminder)}`}
+                disabled={snooze.isPending}
+                onClick={() => snooze.mutate({ id: reminder.id, revision: reminder.revision, until: snoozeTargetISO("1h") })}
+              >
+                +1时
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isRemindersView ? (
+        <RemindersView now={now} />
+      ) : (
+        <>
+          <form onSubmit={submit} className="composer task-create">
+            <div className="composer-main">
+              <Plus size={15} className="shrink-0 text-[var(--muted)]" aria-hidden="true" />
               <input
                 ref={titleInput}
                 aria-label="待办标题"
@@ -534,19 +506,26 @@ export default function TodoPage() {
                 aria-describedby={errors.title ? "new-title-error" : undefined}
                 value={newTask.title}
                 onChange={(event) => changeNewTask("title", event.target.value)}
-                placeholder="添加待办"
+                placeholder="添加待办…"
                 className="composer-input"
               />
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="更多选项"
+                title="属性选项"
+                aria-expanded={optionsVisible}
+                onClick={() => setShowOptions((value) => !value)}
+              >
+                <SlidersHorizontal size={14} className={optionsVisible ? "text-[var(--brand)]" : "text-[var(--muted)]"} />
+              </Button>
+              <Button size="sm" disabled={errors.invalid || create.isPending || !newTask.title.trim()}>
+                添加
+              </Button>
+            </div>
+            {optionsVisible && (
               <div className="composer-opts">
-                <input
-                  aria-label="备注"
-                  value={newTask.description}
-                  onChange={(event) => changeNewTask("description", event.target.value)}
-                  aria-invalid={Boolean(errors.description)}
-                  aria-describedby={errors.description ? "new-description-error" : undefined}
-                  placeholder="备注"
-                  className="ui-input min-w-32 flex-1"
-                />
                 <TodoDeadline
                   value={newTask.dueAt ?? ""}
                   onChange={(value) => changeNewTask("dueAt", value ? new Date(value).toISOString() : null)}
@@ -585,75 +564,80 @@ export default function TodoPage() {
                   placeholder="分类"
                   className="ui-input composer-category"
                 />
-                <Button size="sm" disabled={errors.invalid || create.isPending || !newTask.title.trim()}>
-                  <Plus size={15} />
-                  添加
-                </Button>
-              </div>
-            </form>
-
-            {errors.title && (
-              <p id="new-title-error" className="field-error" role="alert">
-                {errors.title}
-              </p>
-            )}
-            {errors.description && (
-              <p id="new-description-error" className="field-error" role="alert">
-                {errors.description}
-              </p>
-            )}
-            {errors.repeat && (
-              <p className="field-error" role="alert">
-                {errors.repeat}
-              </p>
-            )}
-
-            {tasks.isLoading && (
-              <div className="mt-2 space-y-2">
-                <Skeleton className="h-14" />
-                <Skeleton className="h-14" />
-                <Skeleton className="h-14" />
+                <input
+                  aria-label="备注"
+                  value={newTask.description}
+                  onChange={(event) => changeNewTask("description", event.target.value)}
+                  aria-invalid={Boolean(errors.description)}
+                  aria-describedby={errors.description ? "new-description-error" : undefined}
+                  placeholder="备注"
+                  className="ui-input min-w-36 flex-1"
+                />
               </div>
             )}
-            {tasks.isError && (
-              <Notice tone="danger" title="待办加载失败">
-                {tasks.error.message}
-              </Notice>
-            )}
-            {tasks.data && items.length === 0 && <EmptyState title="暂无待办" />}
-            <div className="todo-groups">
-              {visible.map((group) => (
-                <section key={group.id} className="todo-group" aria-labelledby={`todo-group-${group.id}`} data-group={group.id}>
-                  <h3 id={`todo-group-${group.id}`} className="todo-group-title">
-                    {group.title}
-                    <span>{grouped.get(group.id)?.length}</span>
-                  </h3>
-                  {grouped.get(group.id)?.map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
-                      now={now}
-                      overdue={group.id === "overdue"}
-                      reminders={reminderByTask.get(task.id) ?? []}
-                      onToggle={() => toggle(task)}
-                      onTogglePause={() => togglePause.mutate(task)}
-                      onEdit={(element) => edit(task, element)}
-                      onDelete={(element) => deletion.request(task, element)}
-                    />
-                  ))}
-                </section>
-              ))}
+          </form>
+
+          {errors.title && (
+            <p id="new-title-error" className="mb-2 field-error" role="alert">
+              {errors.title}
+            </p>
+          )}
+          {errors.description && (
+            <p id="new-description-error" className="mb-2 field-error" role="alert">
+              {errors.description}
+            </p>
+          )}
+          {errors.repeat && (
+            <p className="mb-2 field-error" role="alert">
+              {errors.repeat}
+            </p>
+          )}
+
+          {tasks.isLoading && (
+            <div className="space-y-2">
+              <Skeleton className="h-11" />
+              <Skeleton className="h-11" />
+              <Skeleton className="h-11" />
             </div>
-            {tasks.hasNextPage && (
-              <div className="mt-4 flex justify-center">
-                <Button variant="secondary" disabled={tasks.isFetchingNextPage} onClick={() => tasks.fetchNextPage()}>
-                  {tasks.isFetchingNextPage ? "加载中…" : "加载更多"}
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </section>
+          )}
+          {tasks.isError && (
+            <Notice tone="danger" title="待办加载失败">
+              {tasks.error.message}
+            </Notice>
+          )}
+          {tasks.data && items.length === 0 && <EmptyState title="暂无待办" />}
+          <div className="todo-groups">
+            {visible.map((group) => (
+              <section key={group.id} className="todo-group" aria-labelledby={`todo-group-${group.id}`} data-group={group.id}>
+                <h2 id={`todo-group-${group.id}`} className="todo-group-title">
+                  {group.title}
+                  <span>{grouped.get(group.id)?.length}</span>
+                </h2>
+                {grouped.get(group.id)?.map((task) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    now={now}
+                    overdue={group.id === "overdue"}
+                    reminders={reminderByTask.get(task.id) ?? []}
+                    onToggle={() => toggle(task)}
+                    onTogglePause={() => togglePause.mutate(task)}
+                    onEdit={(element) => edit(task, element)}
+                    onDelete={(element) => deletion.request(task, element)}
+                  />
+                ))}
+              </section>
+            ))}
+          </div>
+          {tasks.hasNextPage && (
+            <div className="mt-4 flex justify-center">
+              <Button variant="secondary" size="sm" disabled={tasks.isFetchingNextPage} onClick={() => tasks.fetchNextPage()}>
+                {tasks.isFetchingNextPage ? "加载中…" : "加载更多"}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
 
       {editing && (
         <EditTaskDialog
@@ -700,64 +684,6 @@ function PriorityBadge({ priority }: { priority: TaskPriority }) {
   );
 }
 
-function TodayCard({
-  task,
-  overdue,
-  now,
-  onToggle,
-  onEdit,
-}: {
-  task: Task;
-  overdue: boolean;
-  now: Date;
-  onToggle: () => void;
-  onEdit: (element: HTMLElement) => void;
-}) {
-  const note = task.description.split("\n")[0]?.trim();
-  return (
-    <article className="cal todo-card">
-      <div className="cal-top">
-        <Badge tone={overdue ? "warning" : "info"}>
-          {overdue ? `已逾期 · ${task.dueAt ? dayLabel(task.dueAt, now) : ""}` : task.dueAt ? dayLabel(task.dueAt, now) : "今天"}
-        </Badge>
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={(event) => onEdit(event.currentTarget)}
-            aria-label={`编辑 ${displayTitle(task)}`}
-          >
-            <Pencil size={15} />
-          </Button>
-          <CheckButton task={task} onToggle={onToggle} />
-        </div>
-      </div>
-      <h3 className="cal-title">{displayTitle(task)}</h3>
-      <dl className="kvs">
-        <div>
-          <dt>优先级</dt>
-          <dd>{task.priority === "none" ? "—" : <PriorityBadge priority={task.priority} />}</dd>
-        </div>
-        <div>
-          <dt>{task.recurrence ? "周期" : "分类"}</dt>
-          <dd>
-            {task.recurrence
-              ? formatRecurrence(task.recurrence)
-              : task.category === "renewal"
-                ? "续费"
-                : task.category || "—"}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt>{task.amount ? "金额" : "备注"}</dt>
-          <dd className="truncate">{task.amount || note || "—"}</dd>
-        </div>
-      </dl>
-    </article>
-  );
-}
-
 function TaskRow({
   task,
   now,
@@ -788,8 +714,15 @@ function TaskRow({
     <div className={cn("trow task-row", (task.completedAt || task.pausedAt) && "is-done")}>
       <CheckButton task={task} onToggle={onToggle} />
       <div className="nm">
-        <b>{displayTitle(task)}</b>
-        {meta && <small>{meta}</small>}
+        <button
+          type="button"
+          className="task-title-btn focus-ring"
+          aria-label={`查看待办 ${displayTitle(task)}`}
+          onClick={(event) => onEdit(event.currentTarget)}
+        >
+          <b>{displayTitle(task)}</b>
+          {meta && <small>{meta}</small>}
+        </button>
       </div>
       <div className="rt">
         {task.pausedAt && <Badge tone="neutral">已暂停</Badge>}
@@ -815,18 +748,9 @@ function TaskRow({
             onClick={onTogglePause}
             aria-label={`${task.pausedAt ? "恢复" : "暂停"} ${displayTitle(task)}`}
           >
-            {task.pausedAt ? <Play size={15} /> : <Pause size={15} />}
+            {task.pausedAt ? <Play size={14} /> : <Pause size={14} />}
           </Button>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={(event) => onEdit(event.currentTarget)}
-          aria-label={`编辑 ${displayTitle(task)}`}
-        >
-          <Pencil size={16} />
-        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -835,7 +759,7 @@ function TaskRow({
           onClick={(event) => onDelete(event.currentTarget)}
           aria-label={`删除 ${displayTitle(task)}`}
         >
-          <Trash2 size={16} />
+          <Trash2 size={14} />
         </Button>
       </div>
     </div>

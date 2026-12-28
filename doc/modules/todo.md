@@ -10,7 +10,7 @@
 - **原生周期性待办**：支持订阅续费、PAYG 账号保活、套餐维护与定期检查。周期单位为 `day|week|month|year`，间隔 `1–10000`，需指定显式 IANA 时区。提供两类重复锚点：
   - `fixed`：固定日期锚点，保存基准时间与基准日（`anchorDay` `1–31`），月末自动对齐当月最后一天且跨小月与夏令时后不漂移；
   - `after_completion`：完成后间隔，以实际完成时刻在配置时区叠加周期。
-- **单活跃实例与完成记录**：周期任务保持单条活跃记录，完成当期时在同一事务内写入 `todo_task_completions` 历史快照并自动推进到下一期及重置相对提醒，支持撤销最新一次完成、暂停周期及恢复周期。暂停任务不参与今日/逾期统计、日程卡和提醒派发。
+- **单活跃实例与完成记录**：周期任务保持单条活跃记录，完成当期时在同一事务内写入 `todo_task_completions` 历史快照并自动推进到下一期及重置相对提醒，支持撤销最新一次完成、暂停周期及恢复周期。暂停任务不参与今日/逾期统计、总览卡片和提醒派发。
 - **Wallos 离线迁移导入**：已移除 Wallos 实时联动与后台同步，在「个人设置 → 业务 → 待办」提供无网络请求的离线 JSON 导入（`POST /api/modules/todo/wallos/import`），将导出订阅一次性转换为原生固定周期任务和提前提醒。
 
 标题去除首尾空白后须为 1–300 字节，说明最多 10000 字节，分类和金额各最多 40 个字符。优先级为 `none|low|medium|high`，默认 `none`。业务时间以 UTC 保存并以 RFC3339 返回。Task 和 Reminder 的 `revision` 从 1 开始，每次修改递增。
@@ -60,5 +60,5 @@
 | `wallos_import.go` | 离线 Wallos 订阅 JSON 导入与历史去重 |
 | `migrations/`、`migrations-postgres/`、`query/`、`sqlc/` | 双引擎迁移、查询定义与生成代码 |
 | 前端 `schema.ts`、`queries.ts`、`taskActions.ts` | Zod 契约、查询 hooks、周期/提醒格式化与冲突合并 |
-| 前端 `TodoPage.tsx`、`EditTaskDialog.tsx`、`RemindersView.tsx` | 待办列表、编辑弹窗（基本/提醒/完成记录）与提醒视图 |
+| 前端 `TodoPage.tsx`、`EditTaskDialog.tsx`、`RemindersView.tsx` | 待办分组列表与折叠快速创建、右侧详情抽屉（基本/提醒/完成记录）与提醒视图 |
 | 前端 `TodoTodayWidget.tsx`、`TodoDeadline.tsx`、`TodoSettings.tsx` | 总览卡片、日期时间选择器与 Wallos JSON 离线导入 |

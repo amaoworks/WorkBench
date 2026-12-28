@@ -6,7 +6,7 @@ import { cn } from "../../shared/cn";
 
 type Section = { id: string; title: string; icon: ComponentType<{ size?: number }> };
 const sectionId = (id: string) => `settings-${id}`;
-const SPY_OFFSET = 140;
+const SPY_OFFSET = 100;
 
 function scrollToSection(id: string, smooth: boolean) {
   const reduced = document.documentElement.dataset.motion === "reduced" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;

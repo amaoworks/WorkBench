@@ -128,7 +128,7 @@ export function OpmlActions({ sources }: { sources: Source[] }) {
         {preview && (
           <div className="space-y-3">
             <p>新增 {preview.feeds.length} · 重复 {preview.duplicates} · 无效 {preview.invalid}</p>
-            {preview.feeds.length > available && <Notice tone="warning" title={`还可添加 ${available} 个订阅源，请精简文件`} />}
+            {preview.feeds.length > available && <Notice tone="warning" title={`超出上限，还可添加 ${available} 个`} />}
             <ul className="max-h-60 overflow-y-auto text-sm">
               {preview.feeds.slice(0, 100).map(feed => (
                 <li key={feed.url} className="break-all py-1">{feed.name} · {new URL(feed.url).host}</li>

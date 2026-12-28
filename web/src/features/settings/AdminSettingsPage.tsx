@@ -148,7 +148,7 @@ function AIForm({ value }: { value: AISettings }) {
   const modelReady = models.length > 0 && models.includes(model);
   const needsModel = enabled && !clearApiKey;
   const canSave = !needsModel || modelReady;
-  const modelError = needsModel && !modelReady ? (models.length === 0 ? "启用前请添加模型。" : "启用前请选择已添加的默认模型。") : "";
+  const modelError = needsModel && !modelReady ? (models.length === 0 ? "请先添加模型" : "请选择默认模型") : "";
   const availableCandidates = candidates.filter((id) => !models.includes(id));
   return (
     <form onSubmit={(event) => { event.preventDefault(); if (canSave && !busy) save.mutate(); }} className="studio-form">
@@ -196,7 +196,7 @@ function AIForm({ value }: { value: AISettings }) {
         )}
         <SettingsRow label="模型列表">
           {discoveryComplete && candidates.length === 0 && <span role="status" className="text-sm text-[var(--muted)]">暂无模型</span>}
-          <Button type="button" variant="secondary" disabled={!baseUrl.trim() || discovery.isPending} onClick={() => discovery.mutate()}>
+          <Button type="button" variant="secondary" size="sm" disabled={!baseUrl.trim() || discovery.isPending} onClick={() => discovery.mutate()}>
             {discovery.isPending ? "获取中…" : "获取模型"}
           </Button>
         </SettingsRow>
@@ -241,10 +241,10 @@ function AIForm({ value }: { value: AISettings }) {
       </fieldset>
       <div className="form-actions">
         {dirty && <Badge tone="warning" className="mr-auto">未保存</Badge>}
-        <Button type="button" variant="secondary" disabled={busy || !modelReady} onClick={() => { setTestResult(""); test.mutate(); }}>
-          <Radio size={16} />{test.isPending ? "测试中…" : "测试连接"}
+        <Button type="button" variant="secondary" size="sm" disabled={busy || !modelReady} onClick={() => { setTestResult(""); test.mutate(); }}>
+          <Radio size={14} />{test.isPending ? "测试中…" : "测试连接"}
         </Button>
-        <Button disabled={busy || !dirty || !canSave}><Save size={16} />{save.isPending ? "保存中…" : "保存"}</Button>
+        <Button size="sm" disabled={busy || !dirty || !canSave}><Save size={14} />{save.isPending ? "保存中…" : "保存"}</Button>
       </div>
       {testResult && (
         <Notice tone={test.isError ? "danger" : "info"} title={test.isError ? "连接失败" : "连接成功"} className="mt-4">{testResult}</Notice>

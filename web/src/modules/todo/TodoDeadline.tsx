@@ -1,7 +1,7 @@
-import * as Dialog from "@radix-ui/react-dialog";
 import { useId, useState } from "react";
 import { CalendarClock, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "../../components/ui/Button";
+import { Dialog } from "../../components/ui/Dialog";
 import { Field } from "../../components/ui/Field";
 import { Select } from "../../components/ui/Select";
 
@@ -41,7 +41,7 @@ export function TodoDeadline({
   const label = value
     ? new Date(value).toLocaleString("zh-CN", {
         year: "numeric",
-        month: "long",
+        month: "numeric",
         day: "numeric",
         hour: "2-digit",
         minute: "2-digit",
@@ -76,111 +76,41 @@ export function TodoDeadline({
   }
 
   return (
-    <Dialog.Root open={open} onOpenChange={changeOpen}>
-      <Dialog.Trigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="secondary"
-          className="task-date"
-          aria-label={labelledBy ? undefined : emptyLabel}
-          aria-labelledby={labelledBy}
-          aria-describedby={[describedBy, value ? valueId : undefined].filter(Boolean).join(" ") || undefined}
-          aria-invalid={invalid}
-          lang="zh-CN"
-        >
-          <CalendarClock size={17} aria-hidden="true" />
-          <span id={valueId} className="task-date-value" data-empty={value ? undefined : true}>
-            {label}
-          </span>
-        </Button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="command-overlay z-40" />
-        <Dialog.Content
-          className="module-settings-dialog z-50 p-4"
-          style={{ maxWidth: 340 }}
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            document.getElementById(`${gridId}-${selected}`)?.focus();
-          }}
-        >
-          <Dialog.Title className="font-semibold">{emptyLabel}</Dialog.Title>
-          <Dialog.Description className="sr-only">选择日期与时间</Dialog.Description>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(0)}>今天</Button>
-            <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(1)}>明天</Button>
-            <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(7)}>下周</Button>
-          </div>
-          <div className="my-3 flex items-center justify-between">
+    <>
+      <Button
+        id={id}
+        type="button"
+        variant="secondary"
+        className="task-date"
+        aria-label={labelledBy ? undefined : emptyLabel}
+        aria-labelledby={labelledBy}
+        aria-describedby={[describedBy, value ? valueId : undefined].filter(Boolean).join(" ") || undefined}
+        aria-invalid={invalid}
+        lang="zh-CN"
+        onClick={() => changeOpen(true)}
+      >
+        <CalendarClock size={14} aria-hidden="true" />
+        <span id={valueId} className="task-date-value" data-empty={value ? undefined : true}>
+          {label}
+        </span>
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={changeOpen}
+        title={emptyLabel}
+        description="选择日期与时间"
+        size="sm"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          document.getElementById(`${gridId}-${selected}`)?.focus();
+        }}
+        footer={
+          <>
             <Button
               type="button"
               variant="ghost"
-              size="icon"
-              aria-label="上个月"
-              onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
-            >
-              <ChevronLeft size={16} />
-            </Button>
-            <span aria-live="polite">
-              {month.getFullYear()} 年 {month.getMonth() + 1} 月
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="下个月"
-              onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
-            >
-              <ChevronRight size={16} />
-            </Button>
-          </div>
-          <div className="grid grid-cols-7 gap-1 text-center">
-            {["一", "二", "三", "四", "五", "六", "日"].map((day) => (
-              <span key={day} className="text-xs text-[var(--muted)]">
-                {day}
-              </span>
-            ))}
-            {Array.from({ length: start }, (_, index) => (
-              <span key={`blank-${index}`} />
-            ))}
-            {Array.from({ length: count }, (_, index) => {
-              const day = index + 1;
-              const key = dateKey(new Date(month.getFullYear(), month.getMonth(), day));
-              return (
-                <Button
-                  key={key}
-                  id={`${gridId}-${key}`}
-                  type="button"
-                  size="icon"
-                  variant={selected === key ? "primary" : "ghost"}
-                  aria-label={`${month.getFullYear()} 年 ${month.getMonth() + 1} 月 ${day} 日`}
-                  aria-pressed={selected === key}
-                  onClick={() => setSelected(key)}
-                  onKeyDown={(event) => {
-                    const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
-                    if (offset === undefined) return;
-                    event.preventDefault();
-                    moveDay(day, offset);
-                  }}
-                >
-                  {day}
-                </Button>
-              );
-            })}
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <Field label="小时">
-              <Select value={hour} onValueChange={setHour} options={HOURS} />
-            </Field>
-            <Field label="分钟">
-              <Select value={minute} onValueChange={setMinute} options={MINUTES} />
-            </Field>
-          </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
+              size="sm"
+              className="mr-auto"
               onClick={() => {
                 onChange("");
                 setOpen(false);
@@ -188,13 +118,12 @@ export function TodoDeadline({
             >
               清除
             </Button>
-            <Dialog.Close asChild>
-              <Button type="button" variant="secondary">
-                取消
-              </Button>
-            </Dialog.Close>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(false)}>
+              取消
+            </Button>
             <Button
               type="button"
+              size="sm"
               onClick={() => {
                 onChange(`${selected}T${hour}:${minute}`);
                 setOpen(false);
@@ -202,9 +131,80 @@ export function TodoDeadline({
             >
               确定
             </Button>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+          </>
+        }
+      >
+        <div className="flex flex-wrap gap-1.5">
+          <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(0)}>今天</Button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(1)}>明天</Button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => applyPreset(7)}>下周</Button>
+        </div>
+        <div className="my-3 flex items-center justify-between">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="上个月"
+            onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+          >
+            <ChevronLeft size={15} />
+          </Button>
+          <span className="text-[13px] font-medium text-[var(--heading)]" aria-live="polite">
+            {month.getFullYear()} 年 {month.getMonth() + 1} 月
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="下个月"
+            onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+          >
+            <ChevronRight size={15} />
+          </Button>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center">
+          {["一", "二", "三", "四", "五", "六", "日"].map((day) => (
+            <span key={day} className="text-[11.5px] text-[var(--muted)]">
+              {day}
+            </span>
+          ))}
+          {Array.from({ length: start }, (_, index) => (
+            <span key={`blank-${index}`} />
+          ))}
+          {Array.from({ length: count }, (_, index) => {
+            const day = index + 1;
+            const key = dateKey(new Date(month.getFullYear(), month.getMonth(), day));
+            return (
+              <Button
+                key={key}
+                id={`${gridId}-${key}`}
+                type="button"
+                size="icon"
+                variant={selected === key ? "primary" : "ghost"}
+                aria-label={`${month.getFullYear()} 年 ${month.getMonth() + 1} 月 ${day} 日`}
+                aria-pressed={selected === key}
+                onClick={() => setSelected(key)}
+                onKeyDown={(event) => {
+                  const offset = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+                  if (offset === undefined) return;
+                  event.preventDefault();
+                  moveDay(day, offset);
+                }}
+              >
+                {day}
+              </Button>
+            );
+          })}
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3">
+          <Field label="小时">
+            <Select value={hour} onValueChange={setHour} options={HOURS} />
+          </Field>
+          <Field label="分钟">
+            <Select value={minute} onValueChange={setMinute} options={MINUTES} />
+          </Field>
+        </div>
+      </Dialog>
+    </>
   );
 }

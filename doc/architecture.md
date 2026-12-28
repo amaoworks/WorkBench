@@ -42,7 +42,7 @@ internal/
     news/                      RSS/Atom、关注规则、翻译摘要、简报
   webui/dist/                  已检入的前端生产资源
 web/src/
-  app/                         登录、OAuth 授权确认页、顶部导航外壳（TopNav、navigation.ts）、路由兜底、主题
+  app/                         登录、OAuth 授权确认页、可折叠侧栏与移动底栏外壳（Sidebar、MobileNav、UserMenu、navigation.ts）、路由兜底、主题
   features/                    AI 面板、总览、通知、平台设置
   modules/
     registry.ts                编译期业务界面注册表（pages、widgets、widgetMeta、icons、settings、adminSettings、menu、subpages）
@@ -52,7 +52,7 @@ web/src/
   components/
     ExternalFrame.tsx          外部模块页面与设置 iframe 容器
     dashboard/                 总览卡片页眉组件（WidgetHeader）
-    ui/                        Badge、Button、Card、Checkbox、ConfirmDialog、EmptyState、Field、Notice、PageHeader、Select、Skeleton、Switch、useConfirmDelete
+    ui/                        Badge、Button、Card、Checkbox、ConfirmDialog、Dialog、EmptyState、Field、Notice、PageHeader、Select、Sheet、Skeleton、Switch、Tabs、useConfirmDelete
   shared/                      HTTP 客户端、平台共享 schema、工具
   styles.css                   主题变量与共享样式
   assets/fonts/                本地打包的 Outfit 标题字体（woff2 与 SIL OFL 许可证）

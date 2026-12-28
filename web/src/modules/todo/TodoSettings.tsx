@@ -131,8 +131,10 @@ export default function TodoSettings({ enabled }: { enabled: boolean }) {
           </Field>
         </div>
       </fieldset>
-      <div className="flex justify-end">
-        <Button disabled={importer.isPending || !rawJson.trim()}>{importer.isPending ? "导入中…" : "导入"}</Button>
+      <div className="settings-dialog-footer">
+        <Button size="sm" disabled={importer.isPending || !rawJson.trim()}>
+          {importer.isPending ? "导入中…" : "导入"}
+        </Button>
       </div>
     </form>
   );

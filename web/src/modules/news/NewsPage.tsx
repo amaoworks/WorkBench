@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { cn } from "../../shared/cn";
-import { PageHeader } from "../../components/ui/PageHeader";
 import { Notice } from "../../components/ui/Notice";
 import ArticlesTab from "./ArticlesTab";
 import DigestsTab from "./DigestsTab";
@@ -42,7 +41,7 @@ export default function NewsPage() {
     <button
       key={tab.id}
       type="button"
-      className={cn("rtab sm focus-ring", active === tab.id && "is-active")}
+      className={cn("ui-tab focus-ring", active === tab.id && "is-active")}
       aria-pressed={active === tab.id}
       onClick={() => selectTab(tab.id)}
     >
@@ -51,9 +50,9 @@ export default function NewsPage() {
   );
 
   const nav = (
-    <nav className="rtabs news-tabs" aria-label="资讯视图">
+    <nav className="ui-tabs" aria-label="资讯视图">
       {readingTabs.map(renderTab)}
-      <span className="filter-sep news-tab-sep" aria-hidden="true" />
+      <span className="filter-sep mx-1" aria-hidden="true" />
       {manageTabs.map(renderTab)}
     </nav>
   );
@@ -61,12 +60,12 @@ export default function NewsPage() {
   const notices = (
     <>
       {stats.isError && (
-        <Notice className="mb-4" tone="danger" title="资讯统计读取失败">
+        <Notice className="mb-3" tone="danger" title="资讯统计读取失败">
           {stats.error.message}
         </Notice>
       )}
       {stats.data?.lastDigestError && (
-        <Notice className="mb-4" tone="danger" title="最近简报失败">
+        <Notice className="mb-3" tone="danger" title="最近简报失败">
           {stats.data.lastDigestError}
         </Notice>
       )}
@@ -75,7 +74,6 @@ export default function NewsPage() {
 
   return (
     <div className="page news-page">
-      <PageHeader title="资讯" />
       {active === "articles" && (
         <ArticlesTab
           nav={nav}

@@ -16,9 +16,9 @@ export default function InvestmentSettings({ enabled }: { enabled: boolean }) {
     return (
       <Notice
         title="投资业务已停用"
-        action={isAdmin ? <ButtonLink to="/admin/settings?tab=modules" variant="secondary">业务管理</ButtonLink> : undefined}
+        action={isAdmin ? <ButtonLink to="/admin/settings?tab=modules" variant="secondary" size="sm">业务管理</ButtonLink> : undefined}
       >
-        {isAdmin ? null : "联系管理员启用投资业务。"}
+        {isAdmin ? null : "需管理员启用"}
       </Notice>
     );
   }
@@ -50,7 +50,7 @@ export default function InvestmentSettings({ enabled }: { enabled: boolean }) {
       )}
       {dialog && (
         <div className="settings-dialog-footer">
-          <Button type="button" variant="secondary" onClick={dialog.requestClose}>
+          <Button type="button" variant="secondary" size="sm" onClick={dialog.requestClose}>
             关闭
           </Button>
         </div>

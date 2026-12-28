@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { Field } from "../../components/ui/Field";
 import { Notice } from "../../components/ui/Notice";
+import { PageHeader } from "../../components/ui/PageHeader";
 import { Skeleton } from "../../components/ui/States";
 import { Switch } from "../../components/ui/Switch";
 import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
@@ -54,31 +55,32 @@ export default function RulesTab({ nav, notices }: { nav: ReactNode; notices: Re
 
   return (
     <>
-      <div className="toolbar news-toolbar">
-        {nav}
-        <div className="news-toolbar-actions">
+      <PageHeader
+        title="资讯"
+        leading={nav}
+        action={
           <Button ref={addButton} size="sm" onClick={() => setEditing("new")}>
-            <Plus size={15} />
+            <Plus size={14} />
             添加规则
           </Button>
-        </div>
-      </div>
+        }
+      />
       {notices}
       <section className="sec news-rules" aria-labelledby="news-rules-title">
         <h2 id="news-rules-title" className="sr-only">关注规则</h2>
         {rules.isPending && (
           <div className="space-y-2">
-            <Skeleton className="h-16 rounded-xl" />
-            <Skeleton className="h-16 rounded-xl" />
+            <Skeleton className="h-14" />
+            <Skeleton className="h-14" />
           </div>
         )}
         {rules.isError && (
-          <Notice className="mb-4" tone="danger" title="关注规则读取失败">
+          <Notice className="mb-3" tone="danger" title="关注规则读取失败">
             {rules.error.message}
           </Notice>
         )}
         {sources.isError && (
-          <Notice className="mb-4" tone="danger" title="订阅源读取失败">
+          <Notice className="mb-3" tone="danger" title="订阅源读取失败">
             {sources.error.message}
           </Notice>
         )}
@@ -86,8 +88,8 @@ export default function RulesTab({ nav, notices }: { nav: ReactNode; notices: Re
           <EmptyState
             title="暂无关注规则"
             action={
-              <Button onClick={() => setEditing("new")}>
-                <Plus size={15} />
+              <Button size="sm" onClick={() => setEditing("new")}>
+                <Plus size={14} />
                 添加规则
               </Button>
             }
@@ -97,27 +99,29 @@ export default function RulesTab({ nav, notices }: { nav: ReactNode; notices: Re
           <div className="ui-card news-rule-list">
             {items.map((rule) => {
               const scope = rule.sourceIds.length
-                ? rule.sourceIds.map((sourceId) => sourceNames.get(sourceId) ?? "已删除的订阅源").join("、")
+                ? rule.sourceIds.map((sourceId) => sourceNames.get(sourceId) ?? "已删除").join("、")
                 : "全部订阅源";
               return (
                 <div key={rule.id} className={cn("trow news-rule", !rule.enabled && "is-off")}>
                   <span className="ic-circ" aria-hidden="true">
-                    <Target size={18} strokeWidth={1.75} />
+                    <Target size={14} strokeWidth={1.8} />
                   </span>
                   <div className="nm">
                     <b>{rule.name}</b>
                     <small>
                       {[
-                        `关键词：${rule.includeKeywords.join("、") || "不限"}`,
-                        rule.excludeKeywords.length ? `排除：${rule.excludeKeywords.join("、")}` : "",
-                        `话题：${rule.topic || "全部"}`,
+                        `包含 ${rule.includeKeywords.join("、") || "不限"}`,
+                        rule.excludeKeywords.length ? `排除 ${rule.excludeKeywords.join("、")}` : "",
+                        rule.topic || "全部话题",
                         scope,
-                      ].filter(Boolean).join(" · ")}
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </small>
                   </div>
                   <div className="rt">
                     <Button size="icon" variant="ghost" aria-label={`编辑 ${rule.name}`} onClick={() => setEditing(rule)}>
-                      <Pencil size={15} />
+                      <Pencil size={14} />
                     </Button>
                     <Button
                       size="icon"
@@ -125,16 +129,14 @@ export default function RulesTab({ nav, notices }: { nav: ReactNode; notices: Re
                       aria-label={`删除 ${rule.name}`}
                       onClick={(event) => deletion.request(rule, event.currentTarget)}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} />
                     </Button>
-                    <label className="inline-switch">
-                      <Switch
-                        label={`启用 ${rule.name}`}
-                        checked={rule.enabled}
-                        disabled={save.isPending}
-                        onChange={(enabled) => save.mutate({ ...pickInput(rule), enabled, id: rule.id })}
-                      />
-                    </label>
+                    <Switch
+                      label={`启用 ${rule.name}`}
+                      checked={rule.enabled}
+                      disabled={save.isPending}
+                      onChange={(enabled) => save.mutate({ ...pickInput(rule), enabled, id: rule.id })}
+                    />
                   </div>
                 </div>
               );
@@ -204,21 +206,21 @@ function RuleForm({
       <fieldset className="form-fields" disabled={busy}>
         <div className="field-pair">
           <Field label="名称">
-            <input autoFocus required value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：AI 行业" />
+            <input autoFocus required value={name} onChange={(event) => setName(event.target.value)} placeholder="AI 行业" />
           </Field>
           <Field label="话题">
             <input value={topic} onChange={(event) => setTopic(event.target.value)} placeholder="全部话题" />
           </Field>
         </div>
         <Field label="包含关键词">
-          <textarea value={includes} onChange={(event) => setIncludes(event.target.value)} placeholder="逗号或换行分隔，如：AI, 芯片" rows={2} />
+          <textarea value={includes} onChange={(event) => setIncludes(event.target.value)} placeholder="AI, 芯片" rows={2} />
         </Field>
         <Field label="排除关键词">
           <textarea value={excludes} onChange={(event) => setExcludes(event.target.value)} placeholder="广告, 招聘" rows={2} />
         </Field>
         <fieldset>
-          <legend className="text-sm font-medium text-[var(--heading)]">订阅源</legend>
-          <div className="mt-2 flex max-h-36 flex-wrap gap-x-4 gap-y-2 overflow-y-auto rounded-lg border border-[var(--border)] p-3">
+          <legend className="text-[12.5px] font-medium text-[var(--heading)]">订阅源</legend>
+          <div className="mt-1.5 flex max-h-36 flex-wrap gap-x-4 gap-y-1.5 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border)] p-2.5">
             <Checkbox
               checked={sourceIds.length === 0}
               onChange={(checked) => {
@@ -246,10 +248,10 @@ function RuleForm({
         </label>
       </fieldset>
       <div className="settings-dialog-footer">
-        <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>
+        <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={onCancel}>
           取消
         </Button>
-        <Button disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
+        <Button size="sm" disabled={busy}>{busy ? "保存中…" : "保存"}</Button>
       </div>
     </form>
   );

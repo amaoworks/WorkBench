@@ -169,11 +169,11 @@ function InvestmentAdminSettingsForm({
       <div className="settings-dialog-footer">
         {dirty && <Badge tone="warning">有未保存的修改</Badge>}
         {dialog && (
-          <Button type="button" variant="secondary" disabled={saving} onClick={dialog.requestClose}>
+          <Button type="button" variant="secondary" size="sm" disabled={saving} onClick={dialog.requestClose}>
             取消
           </Button>
         )}
-        <Button ref={saveButton} type="submit" disabled={!dirty || saving}>
+        <Button ref={saveButton} type="submit" size="sm" disabled={!dirty || saving}>
           {saving ? "保存中…" : "保存"}
         </Button>
       </div>

@@ -1,21 +1,37 @@
 import type { ReactNode } from "react";
+import { cn } from "../../shared/cn";
 
 /**
- * Page toolbar. Only the overview shows a large title; every other page is already named by the
- * top-bar entry or its menu item, so the title is screen-reader only. The visible row holds page
- * actions only — no status or explanatory lines, which would repeat what the page already shows.
+ * Unified 48px workspace header bar. Keeps a concise title on the left (visually hidden when
+ * `srOnly` is set) and optional tabs/filters/actions aligned on one horizontal line.
  */
-export function PageHeader({ title, action }: { title: string; action?: ReactNode }) {
-  if (!action)
+export function PageHeader({
+  title,
+  leading,
+  action,
+  srOnly = false,
+  className,
+}: {
+  title: string;
+  leading?: ReactNode;
+  action?: ReactNode;
+  srOnly?: boolean;
+  className?: string;
+}) {
+  if (srOnly && !leading && !action) {
     return (
       <header className="page-toolbar-empty">
         <h1 className="sr-only">{title}</h1>
       </header>
     );
+  }
   return (
-    <header className="page-toolbar">
-      <h1 className="sr-only">{title}</h1>
-      <div className="page-toolbar-action">{action}</div>
+    <header className={cn("page-bar", className)}>
+      <div className="page-bar-left">
+        <h1 className={srOnly ? "sr-only" : "page-bar-title"}>{title}</h1>
+        {leading}
+      </div>
+      {action && <div className="page-bar-actions">{action}</div>}
     </header>
   );
 }
