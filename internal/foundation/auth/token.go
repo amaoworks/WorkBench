@@ -132,31 +132,31 @@ func (s *Service) validateAccess(ctx context.Context, raw string) (*accessClaims
 	if err != nil || !token.Valid || claims.SessionID == "" || claims.Subject == "" || claims.IssuedAt == nil || claims.ID == "" {
 		return nil, errInvalidToken
 	}
-	if err := s.checkDevice(ctx, claims); err != nil {
+	if _, err := s.checkDevice(ctx, claims); err != nil {
 		return nil, err
 	}
 	return claims, nil
 }
 
-func (s *Service) checkDevice(ctx context.Context, claims *accessClaims) error {
+func (s *Service) checkDevice(ctx context.Context, claims *accessClaims) (dbsqlc.AuthUser, error) {
 	if claims.ExpiresAt == nil || !s.now().Before(claims.ExpiresAt.Time) {
-		return errInvalidToken
+		return dbsqlc.AuthUser{}, errInvalidToken
 	}
 	session, err := s.queries.GetDeviceSession(ctx, claims.SessionID)
 	if err != nil {
-		return err
+		return dbsqlc.AuthUser{}, err
 	}
 	credential, err := s.queries.GetAuthUser(ctx, session.UserID)
 	if err != nil {
-		return err
+		return dbsqlc.AuthUser{}, err
 	}
 	if session.RevokedAt.Valid || session.ExpiresAt <= s.now().UnixMilli() || session.UserID != claims.Subject || session.CredentialVersion != claims.Version || credential.CredentialVersion != claims.Version || credential.Status != "active" {
-		return errInvalidToken
+		return dbsqlc.AuthUser{}, errInvalidToken
 	}
 	if s.now().UnixMilli()-session.LastSeenAt >= time.Minute.Milliseconds() {
-		return s.queries.TouchDeviceSession(ctx, dbsqlc.TouchDeviceSessionParams{ID: session.ID, LastSeenAt: s.now().UnixMilli()})
+		err = s.queries.TouchDeviceSession(ctx, dbsqlc.TouchDeviceSessionParams{ID: session.ID, LastSeenAt: s.now().UnixMilli()})
 	}
-	return nil
+	return credential, err
 }
 
 func (s *Service) TokenHandler(w http.ResponseWriter, r *http.Request) {
@@ -274,6 +274,7 @@ func (s *Service) RefreshHandler(w http.ResponseWriter, r *http.Request) {
 			tokenFailed(w)
 			return
 		}
+		s.cancelStreams("", old.SessionID)
 		invalidToken(w)
 		return
 	}
@@ -337,6 +338,7 @@ func (s *Service) RevokeTokenHandler(w http.ResponseWriter, r *http.Request) {
 		tokenFailed(w)
 		return
 	}
+	s.cancelStreams("", DeviceSessionID(r))
 	httpapi.Write(w, 200, map[string]bool{"revoked": true})
 }
 
@@ -402,6 +404,7 @@ func (s *Service) DeleteSessionHandler(w http.ResponseWriter, r *http.Request) {
 			tokenFailed(w)
 			return
 		}
+		s.cancelStreams("", id)
 	} else {
 		browser, err := s.queries.GetBrowserSession(r.Context(), id)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -424,6 +427,7 @@ func (s *Service) DeleteSessionHandler(w http.ResponseWriter, r *http.Request) {
 			tokenFailed(w)
 			return
 		}
+		s.cancelStreams("", browser.TokenHash)
 		if cookie, err := r.Cookie(s.sessions.Cookie.Name); err == nil && tokenHash(cookie.Value) == browser.TokenHash {
 			if s.sessions.Destroy(r.Context()) != nil {
 				tokenFailed(w)
@@ -457,6 +461,7 @@ func (s *Service) LogoutAllHandler(w http.ResponseWriter, r *http.Request) {
 		tokenFailed(w)
 		return
 	}
+	s.cancelStreams(userID, "")
 	if DeviceSessionID(r) == "" {
 		if s.sessions.Destroy(r.Context()) != nil {
 			tokenFailed(w)

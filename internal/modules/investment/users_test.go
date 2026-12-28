@@ -291,6 +291,7 @@ func TestSharedFutuBindsUserAndSessionAndFiltersStreams(t *testing.T) {
 		t.Fatalf("Bob received Alice subscription: %s", got)
 	}
 	users.disable("alice")
+	root.RevokeUser("alice") // The app registers this callback with the authentication service.
 	_ = a.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, _, err := a.conn.ReadMessage(); err == nil {
 		t.Fatal("disabled user's stream remained open or received Bob's subscription")

@@ -23,6 +23,8 @@ func userRequest(id, method, target, body string) *http.Request {
 	return httptest.NewRequest(method, target, strings.NewReader(body)).WithContext(userContext(id))
 }
 
+func (ownedEvents) CommitEvents(tx *sql.Tx) error { return tx.Commit() }
+
 type ownedEvents struct {
 	contracts.EventPublisher
 	events []contracts.NewEvent

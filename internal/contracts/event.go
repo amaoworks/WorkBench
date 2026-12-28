@@ -31,6 +31,8 @@ type NewEvent struct {
 }
 
 type EventPublisher interface {
+	// CommitEvents commits a transaction containing events and wakes dispatchers on success.
+	CommitEvents(*sql.Tx) error
 	Publish(ctx context.Context, event NewEvent) (EventID, error)
 	PublishTx(ctx context.Context, tx *sql.Tx, event NewEvent) (EventID, error)
 }

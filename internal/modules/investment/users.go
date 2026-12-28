@@ -20,30 +20,7 @@ func (m *Module) personalHTTP(handler func(*Module, http.ResponseWriter, *http.R
 			httpapi.Error(w, 401, "authentication_required", "请登录")
 			return
 		}
-		child := m.userModule(id)
-		ctx, cancel := context.WithCancel(r.Context())
-		defer cancel()
-		// Upgraded sockets are not closed by http.Server or session middleware.
-		if r.Header.Get("Upgrade") != "" && m.deps.Users != nil {
-			go func() {
-				ticker := time.NewTicker(time.Second)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case <-ticker.C:
-						active, err := m.deps.Users.IsUserActive(ctx, id)
-						if err != nil || !active {
-							m.RevokeUser(id)
-							cancel()
-							return
-						}
-					}
-				}
-			}()
-		}
-		handler(child, w, r.WithContext(ctx))
+		handler(m.userModule(id), w, r)
 	}
 }
 

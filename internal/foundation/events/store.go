@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"workbench/internal/contracts"
@@ -18,11 +19,12 @@ import (
 var topicPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 
 type Store struct {
-	db    *sql.DB
-	wake  chan struct{}
-	now   func() time.Time
-	newID func() (string, error)
-	users contracts.UserDirectory
+	db     *sql.DB
+	wakeMu sync.Mutex
+	wake   chan struct{}
+	now    func() time.Time
+	newID  func() (string, error)
+	users  contracts.UserDirectory
 }
 
 func (s *Store) SetUserDirectory(users contracts.UserDirectory) { s.users = users }
@@ -30,13 +32,13 @@ func (s *Store) SetUserDirectory(users contracts.UserDirectory) { s.users = user
 func NewStore(db *sql.DB) *Store {
 	return &Store{
 		db:    db,
-		wake:  make(chan struct{}, 1),
+		wake:  make(chan struct{}),
 		now:   time.Now,
 		newID: identity.New,
 	}
 }
 
-func (s *Store) Wake() <-chan struct{} { return s.wake }
+func (s *Store) Wake() <-chan struct{} { s.wakeMu.Lock(); defer s.wakeMu.Unlock(); return s.wake }
 
 // ResetConsumers clears registration metadata once at workspace startup, before
 // services and modules are created. Existing deliveries retain their state.
@@ -57,10 +59,9 @@ func (s *Store) Publish(ctx context.Context, event contracts.NewEvent) (contract
 	if err != nil {
 		return "", err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := s.CommitEvents(tx); err != nil {
 		return "", fmt.Errorf("commit event: %w", err)
 	}
-	s.notify()
 	return id, nil
 }
 
@@ -121,15 +122,21 @@ func (s *Store) PublishTx(ctx context.Context, tx *sql.Tx, event contracts.NewEv
 	}); err != nil {
 		return "", fmt.Errorf("insert event deliveries: %w", err)
 	}
-	// This is only a low-latency hint. If the outer transaction has not committed
-	// yet, the dispatcher's periodic database poll still guarantees discovery.
-	s.notify()
 	return contracts.EventID(id), nil
 }
 
-func (s *Store) notify() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
+func (s *Store) CommitEvents(tx *sql.Tx) error {
+	if err := tx.Commit(); err != nil {
+		return err
 	}
+	s.Notify()
+	return nil
+}
+
+// Broadcast to all dispatchers sharing this store.
+func (s *Store) Notify() {
+	s.wakeMu.Lock()
+	defer s.wakeMu.Unlock()
+	close(s.wake)
+	s.wake = make(chan struct{})
 }

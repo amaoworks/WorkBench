@@ -78,6 +78,7 @@ func (s *Service) ChangePasswordHandler(w http.ResponseWriter, r *http.Request) 
 		httpapi.Error(w, 500, "password_failed", "无法保存密码")
 		return
 	}
+	s.cancelStreams(userID, "")
 	if DeviceSessionID(r) == "" {
 		if err := s.sessions.Destroy(r.Context()); err != nil {
 			httpapi.Error(w, 500, "session_failed", "密码已更新，请重新登录")

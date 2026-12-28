@@ -152,7 +152,7 @@ func (m *Module) mutate(ctx context.Context, topic, id string, fn func(*newssqlc
 	if _, err = m.events.PublishTx(ctx, tx, contracts.NewEvent{UserID: contracts.UserID(ctx), Topic: topic, SchemaVersion: 1, SourceModule: "news", AggregateID: id, Payload: payload}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return m.events.CommitEvents(tx)
 }
 
 func bit(v bool) int64 {

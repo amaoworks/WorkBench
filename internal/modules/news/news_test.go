@@ -364,6 +364,8 @@ func TestScheduledDigestAndPushAreIdempotentAndAtomic(t *testing.T) {
 	}
 }
 
+func (brokenPublisher) CommitEvents(tx *sql.Tx) error { return tx.Commit() }
+
 type brokenPublisher struct{}
 
 func (brokenPublisher) Publish(context.Context, contracts.NewEvent) (contracts.EventID, error) {
@@ -517,5 +519,32 @@ func TestFeedWriteAndItsEventRollBackTogether(t *testing.T) {
 	row, err := m.q.GetSource(ctx, newssqlc.GetSourceParams{UserID: contracts.UserID(ctx), ID: src.ID})
 	if err != nil || row.Etag != "" {
 		t.Fatal("fetch checkpoint escaped rollback", row, err)
+	}
+}
+
+func TestRematchPagesSkipUnchangedArticles(t *testing.T) {
+	m, db, _ := openModule(t)
+	src := addSource(t, m, "feed")
+	ctx := testContext()
+	user := contracts.UserID(ctx)
+	if _, err := db.SQL().Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<501)
+	INSERT INTO news_articles(user_id,id,title,url,source_name,content,topic,published_at,created_at)
+	SELECT ?,printf('%04d',i),'test','','feed','',CASE WHEN i=501 THEN '' ELSE '市场' END,0,0 FROM n`, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SQL().Exec(`INSERT INTO news_origins(user_id,source_id,item_key,article_id,source_name,url)
+	SELECT user_id,?,id,id,source_name,url FROM news_articles WHERE user_id=?`, src.ID, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SQL().Exec(`CREATE TRIGGER reject_noop BEFORE UPDATE ON news_articles
+	WHEN OLD.topic=NEW.topic AND OLD.matched=NEW.matched BEGIN SELECT RAISE(ABORT,'unchanged article'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.rematch(ctx, m.q); err != nil {
+		t.Fatal(err)
+	}
+	var unmatched int
+	if err := db.SQL().QueryRow("SELECT count(*) FROM news_articles WHERE topic<>?", src.Topic).Scan(&unmatched); err != nil || unmatched != 0 {
+		t.Fatalf("incorrect topics: %d, err %v", unmatched, err)
 	}
 }

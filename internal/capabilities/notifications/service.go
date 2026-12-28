@@ -46,11 +46,13 @@ func (s *Service) Create(ctx context.Context, input contracts.NewNotification) (
 	if err != nil {
 		return contracts.Notification{}, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := s.events.CommitEvents(tx); err != nil {
 		return contracts.Notification{}, fmt.Errorf("commit notification: %w", err)
 	}
 	return notification, nil
 }
+
+func (s *Service) CommitEvents(tx *sql.Tx) error { return s.events.CommitEvents(tx) }
 
 func (s *Service) CreateTx(ctx context.Context, tx *sql.Tx, input contracts.NewNotification) (contracts.Notification, error) {
 	if tx == nil {
@@ -283,7 +285,7 @@ func (s *Service) updateMany(ctx context.Context, ids []string, column, topic st
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return s.events.CommitEvents(tx)
 }
 
 func (s *Service) MarkAllRead(ctx context.Context, before time.Time) error {
@@ -313,7 +315,7 @@ func (s *Service) markAllRead(ctx context.Context, before time.Time, source cont
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return s.events.CommitEvents(tx)
 }
 
 func (s *Service) UnreadCount(ctx context.Context) (int64, error) {

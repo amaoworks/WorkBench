@@ -166,5 +166,5 @@ func (m *Module) importWallos(ctx context.Context, in wallosImport) (importResul
 		}
 		out.Created++
 	}
-	return out, tx.Commit()
+	return out, m.events.CommitEvents(tx)
 }

@@ -323,3 +323,56 @@ func TestRetryDoesNotDuplicateIdempotentConsumerSideEffect(t *testing.T) {
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
+
+func TestCommitWakesAllDispatchersAndSchedulesNextDelivery(t *testing.T) {
+	db := openTestDatabase(t).SQL()
+	store := NewStore(db)
+	ctx := t.Context()
+	d, err := NewDispatcher(db, store, []contracts.EventConsumer{registrationConsumer("core.schedule", "core.test.created")}, func(contracts.ModuleID) bool { return true }, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Register(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, second := store.Wake(), store.Wake()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	id, err := store.PublishTx(ctx, tx, contracts.NewEvent{Topic: "core.test.created", SourceModule: "core", SchemaVersion: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-first:
+		t.Fatal("woke before commit")
+	default:
+	}
+	if err := store.CommitEvents(tx); err != nil {
+		t.Fatal(err)
+	}
+	for _, wake := range []<-chan struct{}{first, second} {
+		select {
+		case <-wake:
+		default:
+			t.Fatal("missed commit")
+		}
+	}
+	now := time.Now().Truncate(time.Millisecond)
+	d.now = func() time.Time { return now }
+	for _, state := range []string{"retry", "running"} {
+		retry, lease := now.Add(time.Second), now.Add(2*time.Second)
+		if _, err := db.Exec("UPDATE event_deliveries SET status=?, next_attempt_at=?, locked_until=? WHERE event_id=?", state, retry.UnixMilli(), lease.UnixMilli(), id); err != nil {
+			t.Fatal(err)
+		}
+		want := retry
+		if state == "running" {
+			want = lease
+		}
+		if got, err := d.dispatch(ctx); err != nil || !got.Equal(want) {
+			t.Fatalf("%s: due %v, want %v, err %v", state, got, want, err)
+		}
+	}
+}

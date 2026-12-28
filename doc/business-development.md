@@ -54,7 +54,7 @@ Go 同一模块先按文件分工，出现独立职责和实际复用需求后�
 | HTTP 接口 | `ModuleRegistrar.Handle` | `net/http.Handler`、请求校验和响应 |
 | 导航和卡片 | Manifest Navigation、`ModuleRegistrar.Widget` | 稳定标识、路由、数据接口和前端组件 |
 
-业务写入与对应事件放在同一事务里，使用 `queries.WithTx(tx)` 和 `PublishTx(ctx, tx, event)`，成功后统一提交。远程读取、AI 请求放在写事务外。事件按至少一次交付设计，Job 也可能重试，幂等应使用业务语义，例如行情的 `(symbol, asOf)`、提醒的 `todo:reminder:<id>:<revision>:<firedAt>`。
+业务写入与对应事件放在同一事务里，使用 `queries.WithTx(tx)` 和 `PublishTx(ctx, tx, event)`，成功后通过事件发布器的 `CommitEvents(tx)` 提交并唤醒调度器。远程读取、AI 请求放在写事务外。事件按至少一次交付设计，Job 也可能重试，幂等应使用业务语义，例如行情的 `(symbol, asOf)`、提醒的 `todo:reminder:<id>:<revision>:<firedAt>`。
 
 新建提醒统一调用通知服务，不直接插入通知表。`actionRoute` 使用站内路径，组件统一由通知中心渲染。模块停用会阻止后续入口，隐藏卡片不会停止业务；功能需要自行关闭时可增加模块设置。
 

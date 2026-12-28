@@ -88,30 +88,6 @@ func (q *Queries) GetClaimableDelivery(ctx context.Context, arg GetClaimableDeli
 	return i, err
 }
 
-const hasClaimableDelivery = `-- name: HasClaimableDelivery :one
-SELECT EXISTS (
-    SELECT 1 FROM event_deliveries
-    WHERE consumer_id = ?
-      AND (
-          (status IN ('pending', 'retry') AND COALESCE(next_attempt_at, 0) <= ?)
-          OR (status = 'running' AND COALESCE(locked_until, 0) <= ?)
-      )
-)
-`
-
-type HasClaimableDeliveryParams struct {
-	ConsumerID    string        `json:"consumer_id"`
-	NextAttemptAt sql.NullInt64 `json:"next_attempt_at"`
-	LockedUntil   sql.NullInt64 `json:"locked_until"`
-}
-
-func (q *Queries) HasClaimableDelivery(ctx context.Context, arg HasClaimableDeliveryParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasClaimableDelivery, arg.ConsumerID, arg.NextAttemptAt, arg.LockedUntil)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
-
 const insertEvent = `-- name: InsertEvent :exec
 INSERT INTO events_log(
     id, user_id, topic, schema_version, source_module, aggregate_id,
@@ -267,6 +243,20 @@ func (q *Queries) MarkDeliverySucceeded(ctx context.Context, arg MarkDeliverySuc
 		arg.ConsumerID,
 	)
 	return err
+}
+
+const nextDeliveryAt = `-- name: NextDeliveryAt :one
+SELECT CAST(COALESCE(CASE WHEN status = 'running' THEN locked_until ELSE next_attempt_at END, 0) AS BIGINT) AS due_at
+FROM event_deliveries
+WHERE consumer_id = ? AND status IN ('pending', 'retry', 'running')
+ORDER BY due_at LIMIT 1
+`
+
+func (q *Queries) NextDeliveryAt(ctx context.Context, consumerID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, nextDeliveryAt, consumerID)
+	var due_at int64
+	err := row.Scan(&due_at)
+	return due_at, err
 }
 
 const resetEventConsumers = `-- name: ResetEventConsumers :exec

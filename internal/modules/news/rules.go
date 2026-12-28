@@ -138,11 +138,11 @@ func matchArticle(title, content string, sourceIDs []string, baseTopic string, r
 	return active == 0, baseTopic
 }
 func (m *Module) rematch(ctx context.Context, q *newssqlc.Queries) error {
-	if _, err := contracts.RequireUserID(ctx); err != nil {
+	userID, err := contracts.RequireUserID(ctx)
+	if err != nil {
 		return err
 	}
-
-	rows, err := q.ListRules(ctx, contracts.UserID(ctx))
+	rows, err := q.ListRules(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -150,35 +150,36 @@ func (m *Module) rematch(ctx context.Context, q *newssqlc.Queries) error {
 	if err != nil {
 		return err
 	}
-	sources, err := q.ListSources(ctx, contracts.UserID(ctx))
-	if err != nil {
-		return err
-	}
-	topics := map[string]string{}
-	for _, s := range sources {
-		topics[s.ID] = s.Topic
-	}
-	articles, err := q.ListAllArticles(ctx, contracts.UserID(ctx))
-	if err != nil {
-		return err
-	}
-	for _, a := range articles {
-		origins, err := q.ListOrigins(ctx, newssqlc.ListOriginsParams{UserID: contracts.UserID(ctx), ArticleID: a.ID})
+	after := ""
+	for {
+		articles, err := q.ListRematchArticles(ctx, newssqlc.ListRematchArticlesParams{UserID: userID, AfterID: after})
+		if err != nil || len(articles) == 0 {
+			return err
+		}
+		last := articles[len(articles)-1].ID
+		origins, err := q.ListRematchOrigins(ctx, newssqlc.ListRematchOriginsParams{UserID: userID, AfterID: after, LastID: last})
 		if err != nil {
 			return err
 		}
-		ids := []string{}
-		topic := ""
-		for _, o := range origins {
-			ids = append(ids, o.SourceID)
-			if topic == "" {
-				topic = topics[o.SourceID]
+		for _, a := range articles {
+			var ids []string
+			topic := ""
+			for len(origins) > 0 && origins[0].ArticleID == a.ID {
+				o := origins[0]
+				origins = origins[1:]
+				ids = append(ids, o.SourceID)
+				if topic == "" {
+					topic = o.Topic
+				}
+			}
+			matched, topic := matchArticle(a.Title, a.Content, ids, topic, rules)
+			if a.Topic == topic && a.Matched == bit(matched) {
+				continue
+			}
+			if err := q.SetArticleMatch(ctx, newssqlc.SetArticleMatchParams{UserID: userID, ID: a.ID, Topic: topic, Matched: bit(matched)}); err != nil {
+				return err
 			}
 		}
-		matched, topic := matchArticle(a.Title, a.Content, ids, topic, rules)
-		if err = q.SetArticleMatch(ctx, newssqlc.SetArticleMatchParams{UserID: contracts.UserID(ctx), ID: a.ID, Topic: topic, Matched: bit(matched)}); err != nil {
-			return err
-		}
+		after = last
 	}
-	return nil
 }

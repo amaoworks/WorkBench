@@ -148,3 +148,30 @@ func TestDeviceRevocationClosesWebSocket(t *testing.T) {
 		t.Fatal("websocket handler did not observe the closed connection")
 	}
 }
+
+func TestStreamWatchIsolationAndRelease(t *testing.T) {
+	s := newStreamTokenService(t)
+	key := streamKey{}
+	key.UserID = "owner"
+	key.SessionID = "browser-a"
+	first, releaseFirst := s.watchStream(key, nil)
+	second, releaseSecond := s.watchStream(key, nil)
+	key.SessionID = "browser-b"
+	other, releaseOther := s.watchStream(key, nil)
+	if first != second || first == other {
+		t.Fatal("incorrect stream sharing")
+	}
+	releaseFirst()
+	if second.Err() != nil {
+		t.Fatal("first disconnect canceled shared watch")
+	}
+	s.cancelStreams("", "browser-a")
+	if second.Err() == nil || other.Err() != nil {
+		t.Fatal("revocation crossed session boundary")
+	}
+	releaseSecond()
+	releaseOther()
+	if other.Err() == nil || len(s.streams) != 0 {
+		t.Fatal("orphaned stream watch")
+	}
+}

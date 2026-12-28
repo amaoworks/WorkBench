@@ -146,3 +146,22 @@ ORDER BY created_at DESC,id DESC LIMIT sqlc.arg(page_limit);
 SELECT * FROM news_articles WHERE user_id=sqlc.arg(user_id) AND matched=1 AND published_at>=CAST(sqlc.arg(since) AS BIGINT)
 AND published_at<=CAST(sqlc.arg(until) AS BIGINT) AND (CAST(sqlc.arg(topic) AS TEXT)='' OR topic=sqlc.arg(topic))
 ORDER BY published_at DESC,id DESC LIMIT sqlc.arg(item_limit);
+
+-- name: ListDueSourceIDs :many
+SELECT id FROM news_sources
+WHERE user_id = sqlc.arg(user_id) AND enabled = 1 AND next_fetch_at <= sqlc.arg(now_ms)
+ORDER BY next_fetch_at, id;
+
+-- name: ListEnabledSourceIDs :many
+SELECT id FROM news_sources WHERE user_id = sqlc.arg(user_id) AND enabled = 1 ORDER BY name, id;
+
+-- name: ListRematchArticles :many
+SELECT id, title, content, topic, matched FROM news_articles
+WHERE user_id = sqlc.arg(user_id) AND id > sqlc.arg(after_id)
+ORDER BY id LIMIT 500;
+
+-- name: ListRematchOrigins :many
+SELECT o.article_id, o.source_id, s.topic FROM news_origins o
+JOIN news_sources s ON s.user_id = o.user_id AND s.id = o.source_id
+WHERE o.user_id = sqlc.arg(user_id) AND o.article_id > sqlc.arg(after_id) AND o.article_id <= sqlc.arg(last_id)
+ORDER BY o.article_id, o.source_name, o.source_id, o.url;

@@ -243,7 +243,7 @@ func TestFrontendContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer registry.Close()
-	platform := &App{registry: registry, logger: a.logger}
+	platform := &App{registry: registry, logger: a.logger, eventStore: a.eventStore}
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /api/modules/{id}/enabled", platform.setModuleEnabled)
 	mux.HandleFunc("GET /api/modules/{id}/status", platform.getModuleStatus)

@@ -77,7 +77,12 @@ func (m *Module) Refresh(ctx context.Context, dueOnly bool) (RefreshResult, erro
 		return RefreshResult{}, err
 	}
 	defer release()
-	rows, err := m.q.ListSources(ctx, contracts.UserID(ctx))
+	var ids []string
+	if dueOnly {
+		ids, err = m.q.ListDueSourceIDs(ctx, newssqlc.ListDueSourceIDsParams{UserID: contracts.UserID(ctx), NowMs: m.now().UnixMilli()})
+	} else {
+		ids, err = m.q.ListEnabledSourceIDs(ctx, contracts.UserID(ctx))
+	}
 	if err != nil {
 		return RefreshResult{}, err
 	}
@@ -85,7 +90,7 @@ func (m *Module) Refresh(ctx context.Context, dueOnly bool) (RefreshResult, erro
 	var mu sync.Mutex
 	var workers sync.WaitGroup
 	queue := make(chan string)
-	for range min(4, len(rows)) {
+	for range min(4, len(ids)) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
@@ -103,12 +108,9 @@ func (m *Module) Refresh(ctx context.Context, dueOnly bool) (RefreshResult, erro
 		}()
 	}
 enqueue:
-	for _, src := range rows {
-		if src.Enabled != 1 {
-			continue
-		}
+	for _, id := range ids {
 		select {
-		case queue <- src.ID:
+		case queue <- id:
 		case <-ctx.Done():
 			break enqueue
 		}

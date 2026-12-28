@@ -57,6 +57,7 @@ type App struct {
 	logLevel           *slog.LevelVar
 	database           *workbenchdb.Database
 	registry           *modules.Registry
+	eventStore         *events.Store
 	dispatcher         *events.Dispatcher
 	channels           *notifications.Channels
 	feishuDispatcher   *events.Dispatcher
@@ -250,7 +251,7 @@ func New(ctx context.Context, cfg Config, logger *slog.Logger) (*App, error) {
 	application := &App{
 		open: open, mcp: mcp.Server{Runtime: toolRuntime}, hooks: hooks, webhookDispatcher: webhookDispatcher,
 		config: cfg, logger: logger, logLevel: logLevel, database: database, registry: registry,
-		dispatcher: dispatcher, scheduler: scheduled, auth: authService,
+		eventStore: eventStore, dispatcher: dispatcher, scheduler: scheduled, auth: authService,
 		channels: channels, feishuDispatcher: feishuDispatcher, wechatDispatcher: wechatDispatcher,
 		telegram: telegram, telegramDispatcher: telegramDispatcher,
 		mobilePush: mobilePush, mobileDispatcher: mobileDispatcher,
@@ -519,6 +520,9 @@ func (a *App) setModuleEnabled(w http.ResponseWriter, r *http.Request) {
 	if err := a.registry.SetEnabled(r.Context(), id, *input.Enabled); err != nil {
 		writeModuleError(w, err)
 		return
+	}
+	if *input.Enabled {
+		a.eventStore.Notify()
 	}
 	a.logger.Info("module state changed", "component", "modules", "module", id, "enabled", *input.Enabled)
 	listed, _ := a.registry.GetListed(id)

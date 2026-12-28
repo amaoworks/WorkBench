@@ -79,71 +79,120 @@ func (s *Service) trackBrowser(r *http.Request) error {
 	})
 }
 
-// Streaming handlers retain their request context after the handshake. Poll the
-// authoritative login state and close a hijacked connection when it is revoked.
+type streamKey struct {
+	contracts.Principal
+	version      int64
+	parent       string
+	accessExpiry time.Time
+}
+
+type streamWatch struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	refs   int
+}
+
 func (s *Service) serveAuthenticated(w http.ResponseWriter, r *http.Request, next http.Handler, version int64) {
 	stream := strings.HasSuffix(r.URL.Path, "/stream") || strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 	if !stream {
 		next.ServeHTTP(w, r)
 		return
 	}
+	principal, _ := contracts.CurrentPrincipal(r.Context())
+	key := streamKey{Principal: principal, version: version}
+	claims, _ := r.Context().Value(deviceContextKey{}).(*accessClaims)
+	if claims != nil {
+		key.accessExpiry = claims.ExpiresAt.Time
+	} else if s.mode != ModeLocal {
+		key.parent = s.sessions.GetString(r.Context(), "deviceSessionID")
+	}
+	watch, release := s.watchStream(key, claims)
+	defer release()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	tracked := &loginWriter{ResponseWriter: w}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if s.liveLogin(ctx, r, version) != nil {
-					cancel()
-					tracked.closeConnection()
-					return
-				}
-			}
-		}
-	}()
-	defer func() { cancel(); <-done }()
+	stop := context.AfterFunc(watch, func() { cancel(); tracked.closeConnection() })
+	defer stop()
 	next.ServeHTTP(tracked, r.WithContext(ctx))
 }
 
-func (s *Service) liveLogin(ctx context.Context, r *http.Request, version int64) error {
-	if claims, ok := r.Context().Value(deviceContextKey{}).(*accessClaims); ok {
-		if err := s.checkDevice(ctx, claims); err != nil {
-			return err
-		}
-		user, err := s.queries.GetAuthUser(ctx, claims.Subject)
-		principal, _ := contracts.CurrentPrincipal(r.Context())
-		if err != nil || user.Role != string(principal.Role) {
-			return errInvalidToken
-		}
-		return nil
+// A shared check must outlive the first request if other streams are still open.
+func (s *Service) watchStream(key streamKey, claims *accessClaims) (context.Context, func()) {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.streams == nil {
+		s.streams = make(map[streamKey]*streamWatch)
 	}
+	w := s.streams[key]
+	if w == nil || w.ctx.Err() != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		w = &streamWatch{ctx: ctx, cancel: cancel}
+		s.streams[key] = w
+		go func() {
+			defer cancel()
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if s.liveLogin(ctx, key, claims) != nil {
+						return
+					}
+				}
+			}
+		}()
+	}
+	w.refs++
+	return w.ctx, func() {
+		s.streamMu.Lock()
+		defer s.streamMu.Unlock()
+		w.refs--
+		if w.refs == 0 {
+			w.cancel()
+			if s.streams[key] == w {
+				delete(s.streams, key)
+			}
+		}
+	}
+}
+
+func (s *Service) cancelStreams(userID, sessionID string) {
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	for key, w := range s.streams {
+		if (userID != "" && userID == key.UserID) || (sessionID != "" && (sessionID == key.SessionID || sessionID == key.parent)) {
+			w.cancel()
+		}
+	}
+}
+
+func (s *Service) liveLogin(ctx context.Context, key streamKey, claims *accessClaims) error {
 	if s.mode == ModeLocal {
 		_, err := s.localUser(ctx)
 		return err
 	}
-	credential, err := s.queries.GetAuthUser(ctx, contracts.UserID(r.Context()))
+	var credential dbsqlc.AuthUser
+	var err error
+	if claims != nil {
+		credential, err = s.checkDevice(ctx, claims)
+	} else {
+		credential, err = s.queries.GetAuthUser(ctx, key.UserID)
+	}
 	if err != nil {
 		return err
 	}
-	principal, _ := contracts.CurrentPrincipal(r.Context())
-	if credential.CredentialVersion != version || credential.Status != "active" || credential.Role != string(principal.Role) {
+	if credential.ID != key.UserID || credential.CredentialVersion != key.version || credential.Status != "active" || credential.Role != string(key.Role) {
 		return errInvalidToken
 	}
-	if !s.browserDeviceActive(r) {
+	if claims != nil {
+		return nil
+	}
+	if !s.parentDeviceActive(ctx, key.parent, key.UserID, key.version) {
 		return errInvalidToken
 	}
-	cookie, err := r.Cookie(s.sessions.Cookie.Name)
-	if err != nil {
-		return err
-	}
-	data, err := s.queries.FindSession(ctx, dbsqlc.FindSessionParams{Token: tokenHash(cookie.Value), Expiry: s.now().UnixMilli()})
+	data, err := s.queries.FindSession(ctx, dbsqlc.FindSessionParams{Token: key.SessionID, Expiry: s.now().UnixMilli()})
 	if errors.Is(err, sql.ErrNoRows) {
 		return errInvalidToken
 	}

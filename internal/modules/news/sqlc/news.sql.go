@@ -838,6 +838,67 @@ func (q *Queries) ListDigestsPage(ctx context.Context, arg ListDigestsPageParams
 	return items, nil
 }
 
+const listDueSourceIDs = `-- name: ListDueSourceIDs :many
+SELECT id FROM news_sources
+WHERE user_id = ?1 AND enabled = 1 AND next_fetch_at <= ?2
+ORDER BY next_fetch_at, id
+`
+
+type ListDueSourceIDsParams struct {
+	UserID string `json:"user_id"`
+	NowMs  int64  `json:"now_ms"`
+}
+
+func (q *Queries) ListDueSourceIDs(ctx context.Context, arg ListDueSourceIDsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDueSourceIDs, arg.UserID, arg.NowMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEnabledSourceIDs = `-- name: ListEnabledSourceIDs :many
+SELECT id FROM news_sources WHERE user_id = ?1 AND enabled = 1 ORDER BY name, id
+`
+
+func (q *Queries) ListEnabledSourceIDs(ctx context.Context, userID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listEnabledSourceIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrigins = `-- name: ListOrigins :many
 SELECT DISTINCT source_id,source_name,url FROM news_origins WHERE user_id=?1 AND article_id=?2 ORDER BY source_name,source_id,url
 `
@@ -863,6 +924,96 @@ func (q *Queries) ListOrigins(ctx context.Context, arg ListOriginsParams) ([]Lis
 	for rows.Next() {
 		var i ListOriginsRow
 		if err := rows.Scan(&i.SourceID, &i.SourceName, &i.Url); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRematchArticles = `-- name: ListRematchArticles :many
+SELECT id, title, content, topic, matched FROM news_articles
+WHERE user_id = ?1 AND id > ?2
+ORDER BY id LIMIT 500
+`
+
+type ListRematchArticlesParams struct {
+	UserID  string `json:"user_id"`
+	AfterID string `json:"after_id"`
+}
+
+type ListRematchArticlesRow struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Content string `json:"content"`
+	Topic   string `json:"topic"`
+	Matched int64  `json:"matched"`
+}
+
+func (q *Queries) ListRematchArticles(ctx context.Context, arg ListRematchArticlesParams) ([]ListRematchArticlesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRematchArticles, arg.UserID, arg.AfterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRematchArticlesRow{}
+	for rows.Next() {
+		var i ListRematchArticlesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Content,
+			&i.Topic,
+			&i.Matched,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRematchOrigins = `-- name: ListRematchOrigins :many
+SELECT o.article_id, o.source_id, s.topic FROM news_origins o
+JOIN news_sources s ON s.user_id = o.user_id AND s.id = o.source_id
+WHERE o.user_id = ?1 AND o.article_id > ?2 AND o.article_id <= ?3
+ORDER BY o.article_id, o.source_name, o.source_id, o.url
+`
+
+type ListRematchOriginsParams struct {
+	UserID  string `json:"user_id"`
+	AfterID string `json:"after_id"`
+	LastID  string `json:"last_id"`
+}
+
+type ListRematchOriginsRow struct {
+	ArticleID string `json:"article_id"`
+	SourceID  string `json:"source_id"`
+	Topic     string `json:"topic"`
+}
+
+func (q *Queries) ListRematchOrigins(ctx context.Context, arg ListRematchOriginsParams) ([]ListRematchOriginsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRematchOrigins, arg.UserID, arg.AfterID, arg.LastID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRematchOriginsRow{}
+	for rows.Next() {
+		var i ListRematchOriginsRow
+		if err := rows.Scan(&i.ArticleID, &i.SourceID, &i.Topic); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

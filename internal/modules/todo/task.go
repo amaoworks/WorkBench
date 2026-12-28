@@ -118,7 +118,7 @@ func (m *Module) Create(ctx context.Context, input CreateTask) (Task, error) {
 			return Task{}, fmt.Errorf("save idempotent task response: %w", err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := m.events.CommitEvents(tx); err != nil {
 		return Task{}, err
 	}
 	return task, nil
@@ -295,7 +295,7 @@ func (m *Module) update(ctx context.Context, id string, input UpdateTask) (Task,
 	if err != nil {
 		return Task{}, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := m.events.CommitEvents(tx); err != nil {
 		return Task{}, err
 	}
 	return task, nil

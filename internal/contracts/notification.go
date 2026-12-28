@@ -75,6 +75,8 @@ type NotificationPage struct {
 }
 
 type NotificationService interface {
+	// CommitEvents commits a transaction containing events and wakes dispatchers on success.
+	CommitEvents(*sql.Tx) error
 	Create(context.Context, NewNotification) (Notification, error)
 	CreateTx(context.Context, *sql.Tx, NewNotification) (Notification, error)
 	List(context.Context, NotificationQuery) (NotificationPage, error)

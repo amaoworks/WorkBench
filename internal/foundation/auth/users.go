@@ -84,22 +84,16 @@ func (s *Service) requestUser(r *http.Request) (dbsqlc.AuthUser, error) {
 	if s.mode == ModeLocal {
 		return s.localUser(r.Context())
 	}
-	var id string
-	var version int64
 	if c, ok := r.Context().Value(deviceContextKey{}).(*accessClaims); ok {
-		if err := s.checkDevice(r.Context(), c); err != nil {
-			return dbsqlc.AuthUser{}, err
-		}
-		id, version = c.Subject, c.Version
-	} else {
-		if !s.sessions.GetBool(r.Context(), "authenticated") || !s.browserDeviceActive(r) {
-			return dbsqlc.AuthUser{}, errInvalidToken
-		}
-		if s.mode == ModePassword && s.sessions.GetString(r.Context(), "oidcSubject") != "" {
-			return dbsqlc.AuthUser{}, errInvalidToken
-		}
-		id, version = s.sessions.GetString(r.Context(), "userID"), s.sessions.GetInt64(r.Context(), "credentialVersion")
+		return s.checkDevice(r.Context(), c)
 	}
+	if !s.sessions.GetBool(r.Context(), "authenticated") || !s.browserDeviceActive(r) {
+		return dbsqlc.AuthUser{}, errInvalidToken
+	}
+	if s.mode == ModePassword && s.sessions.GetString(r.Context(), "oidcSubject") != "" {
+		return dbsqlc.AuthUser{}, errInvalidToken
+	}
+	id, version := s.sessions.GetString(r.Context(), "userID"), s.sessions.GetInt64(r.Context(), "credentialVersion")
 	u, err := s.queries.GetAuthUser(r.Context(), id)
 	if err != nil || u.Status != "active" || u.CredentialVersion != version {
 		return dbsqlc.AuthUser{}, errInvalidToken
@@ -323,6 +317,9 @@ func (s *Service) UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 		tokenFailed(w)
 		return
 	}
+	if u.Status == "disabled" || u.Role != old.Role {
+		s.cancelStreams(u.ID, "")
+	}
 	if u.Status == "disabled" && s.userDisabled != nil {
 		s.userDisabled(u.ID)
 	}
@@ -399,6 +396,7 @@ func (s *Service) ResetUserPasswordHandler(w http.ResponseWriter, r *http.Reques
 		tokenFailed(w)
 		return
 	}
+	s.cancelStreams(r.PathValue("id"), "")
 	httpapi.Write(w, 200, map[string]any{"initialPassword": password})
 }
 

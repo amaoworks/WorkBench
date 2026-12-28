@@ -147,7 +147,7 @@ func (m *Module) CreateDigest(ctx context.Context, in DigestInput, slot string) 
 	if err = q.SetDigestSuccess(ctx, newssqlc.SetDigestSuccessParams{UserID: contracts.UserID(ctx), LastDigestAt: now.UnixMilli()}); err != nil {
 		return Digest{}, err
 	}
-	return d, tx.Commit()
+	return d, m.events.CommitEvents(tx)
 }
 func mustLocation(zone string) *time.Location {
 	loc, err := time.LoadLocation(zone)
@@ -212,7 +212,7 @@ func (m *Module) PushDigest(ctx context.Context, id string) (Digest, error) {
 	if err = q.SetDigestNotification(ctx, newssqlc.SetDigestNotificationParams{UserID: contracts.UserID(ctx), ID: id, NotificationID: note.ID}); err != nil {
 		return Digest{}, err
 	}
-	return d, tx.Commit()
+	return d, m.events.CommitEvents(tx)
 }
 func (m *Module) digestJob(ctx context.Context, _ contracts.JobRun) error {
 	return m.forActiveUsers(ctx, m.digestUser)

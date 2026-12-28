@@ -162,7 +162,7 @@ func (m *Module) delete(ctx context.Context, id string, revision int64) error {
 	}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return m.events.CommitEvents(tx)
 }
 
 func (m *Module) summary(w http.ResponseWriter, r *http.Request) {

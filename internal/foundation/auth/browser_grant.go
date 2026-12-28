@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"time"
@@ -114,10 +115,14 @@ func (s *Service) BrowserSessionHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Service) browserDeviceActive(r *http.Request) bool {
-	id := s.sessions.GetString(r.Context(), "deviceSessionID")
+	ctx := r.Context()
+	return s.parentDeviceActive(ctx, s.sessions.GetString(ctx, "deviceSessionID"), s.sessions.GetString(ctx, "userID"), s.sessions.GetInt64(ctx, "credentialVersion"))
+}
+
+func (s *Service) parentDeviceActive(ctx context.Context, id, userID string, version int64) bool {
 	if id == "" {
 		return true
 	}
-	device, err := s.queries.GetDeviceSession(r.Context(), id)
-	return err == nil && device.UserID == s.sessions.GetString(r.Context(), "userID") && device.CredentialVersion == s.sessions.GetInt64(r.Context(), "credentialVersion") && !device.RevokedAt.Valid && device.ExpiresAt > s.now().UnixMilli()
+	device, err := s.queries.GetDeviceSession(ctx, id)
+	return err == nil && device.UserID == userID && device.CredentialVersion == version && !device.RevokedAt.Valid && device.ExpiresAt > s.now().UnixMilli()
 }

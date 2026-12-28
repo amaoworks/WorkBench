@@ -44,6 +44,8 @@ func (users todoUsers) IsUserActiveTx(ctx context.Context, _ *sql.Tx, id string)
 	return users.IsUserActive(ctx, id)
 }
 
+func (failingPublisher) CommitEvents(tx *sql.Tx) error { return tx.Commit() }
+
 type failingPublisher struct{}
 
 func (failingPublisher) Publish(context.Context, contracts.NewEvent) (contracts.EventID, error) {

@@ -151,5 +151,5 @@ func (m *Module) notifyDue(ctx context.Context, userID string, candidate todosql
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return m.events.CommitEvents(tx)
 }

@@ -204,7 +204,7 @@ func (m *Module) completeAnalysis(ctx context.Context, id, key string, result ne
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	return m.events.CommitEvents(tx)
 }
 func (m *Module) processJob(ctx context.Context, _ contracts.JobRun) error {
 	return m.forActiveUsers(ctx, m.processUser)

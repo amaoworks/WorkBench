@@ -57,6 +57,8 @@ type Service struct {
 	cookieSameSite http.SameSite
 	passwordLimit  *passwordLimit
 	oidc           *oidcLogin
+	streamMu       sync.Mutex
+	streams        map[streamKey]*streamWatch
 	tokenMu        sync.Mutex
 	userDisabled   func(string)
 	userEnabled    func(string)
@@ -362,6 +364,7 @@ func (s *Service) LogoutHandler(w http.ResponseWriter, r *http.Request) {
 			tokenFailed(w)
 			return
 		}
+		s.cancelStreams("", tokenHash(cookie.Value))
 	}
 	if err := s.sessions.Destroy(r.Context()); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"code": "session_failed", "message": "could not destroy session"})

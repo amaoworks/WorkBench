@@ -36,7 +36,7 @@ Manifest 声明 ID、显示名称、业务版本、契约版本、图标和导�
 | [NotificationService](../internal/contracts/notification.go) | 创建、事务内创建、分页、标已读、全部已读、归档、未读数 |
 | `NotificationChannel` | 外部投递接口，已装配 Telegram；投递业务显式选择外发的通知 |
 
-`UserDirectory.IsUserActiveTx` 使用调用方事务校验用户状态；`PublishTx` 与 `CreateTx` 复用该事务连接，不另从连接池取连接。
+`UserDirectory.IsUserActiveTx` 使用调用方事务校验用户状态；`PublishTx` 与 `CreateTx` 复用该事务连接。调用方通过事件发布器或通知服务的 `CommitEvents(tx)` 提交事务，提交成功后唤醒所有事件调度器。空闲扫描间隔从 1 秒逐步延长至 60 秒，遇到重试或租约到期则提前唤醒。
 
 通知内容为纯文本，`actionRoute` 为站内路径（禁止反斜杠），`actionLabel` 为跳转文案，幂等键由业务提供并在收件人范围内唯一。通知使用 `RecipientID`，个人调用的收件人必须与可信身份一致。列表、状态操作、SSE 和外部推送均按收件人隔离。`External` 默认关闭，业务或 `POST /api/v1/notifications` 显式设置后进入外部投递；`Channels` 可限定目标外部通道（`telegram`、`feishu`、`wechat`、`mobile_push`），为空数组时仅写入站内通知，省略时投递至全部已启用通道。业务可在 `NewNotification.Actions` 附带最多 3 项交互操作（仅限本业务低风险工具，如 `todo.complete_task`、`todo.snooze_reminder`），在事务内写入 `notification_actions`，不通过公开通知 API 暴露。`ExpiresAt` 控制投递截止期，未指定时外部推送使用 15 分钟。APNs/FCM payload 携带 `notificationId` 与 `actionRoute`，原生客户端只把已知站内路径映射为页面，未知路径回到通知列表。SSE 发布 `core.notification.created`、`core.notification.updated` 和 `core.notification.archived`，客户端收到后刷新查询。连接有心跳，不实现基于 Last-Event-ID 的历史补发。
 

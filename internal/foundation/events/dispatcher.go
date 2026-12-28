@@ -80,31 +80,63 @@ func NewDispatcher(
 }
 
 func (d *Dispatcher) Run(ctx context.Context) error {
-	ticker := time.NewTicker(d.pollEvery)
-	defer ticker.Stop()
-	for {
-		if err := d.DispatchOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	idle := d.pollEvery
+	for ctx.Err() == nil {
+		// Subscribe before querying so a commit during the scan cannot be missed.
+		wake := d.store.Wake()
+		next, err := d.dispatch(ctx)
+		if err != nil && !errors.Is(err, context.Canceled) {
 			d.logger.Error("event dispatch cycle failed", "error", err)
+			idle = d.pollEvery
+		}
+		wait := idle
+		if !next.IsZero() {
+			wait = min(wait, next.Sub(d.now()))
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-ticker.C:
-		case <-d.store.Wake():
+		case <-wake:
+			idle = d.pollEvery
+		case <-time.After(wait):
+			idle = min(2*idle, 60*time.Second)
 		}
 	}
+	return nil
 }
 
 func (d *Dispatcher) DispatchOnce(ctx context.Context) error {
+	_, err := d.dispatch(ctx)
+	return err
+}
+
+func (d *Dispatcher) dispatch(ctx context.Context) (time.Time, error) {
 	if err := d.Register(ctx); err != nil {
-		return err
+		return time.Time{}, err
 	}
+	var next time.Time
 	var errs []error
+	q := dbsqlc.New(d.db)
 	for _, consumer := range d.consumers {
 		if !d.enabled(consumer.Module) {
 			continue
 		}
-		for processed := 0; processed < 100; processed++ {
+		for processed := 0; ; processed++ {
+			ms, err := q.NextDeliveryAt(ctx, string(consumer.ID))
+			if errors.Is(err, sql.ErrNoRows) {
+				break
+			}
+			if err != nil {
+				errs = append(errs, fmt.Errorf("schedule consumer %q: %w", consumer.ID, err))
+				break
+			}
+			due := time.UnixMilli(ms)
+			if due.After(d.now()) || processed == 100 {
+				if next.IsZero() || due.Before(next) {
+					next = due
+				}
+				break
+			}
 			delivery, found, err := d.claim(ctx, consumer)
 			if err != nil {
 				errs = append(errs, fmt.Errorf("claim consumer %q: %w", consumer.ID, err))
@@ -116,7 +148,7 @@ func (d *Dispatcher) DispatchOnce(ctx context.Context) error {
 			d.handle(ctx, consumer, delivery)
 		}
 	}
-	return errors.Join(errs...)
+	return next, errors.Join(errs...)
 }
 
 // Register replaces this dispatcher's topic registrations and backfills history
@@ -169,14 +201,6 @@ type claimedDelivery struct {
 func (d *Dispatcher) claim(ctx context.Context, consumer contracts.EventConsumer) (claimedDelivery, bool, error) {
 	now := d.now().UTC()
 	leaseUntil := now.Add(consumer.Timeout + 5*time.Second).UnixMilli()
-	found, err := dbsqlc.New(d.db).HasClaimableDelivery(ctx, dbsqlc.HasClaimableDeliveryParams{
-		ConsumerID:    string(consumer.ID),
-		NextAttemptAt: sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
-		LockedUntil:   sql.NullInt64{Int64: now.UnixMilli(), Valid: true},
-	})
-	if err != nil || !found {
-		return claimedDelivery{}, false, err
-	}
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
 		return claimedDelivery{}, false, err

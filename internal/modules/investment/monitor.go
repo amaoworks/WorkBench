@@ -162,5 +162,5 @@ func (m *Module) evaluatePrice(ctx context.Context, rule investmentsqlc.Investme
 	if err := queries.SetPriceTriggerNotification(ctx, investmentsqlc.SetPriceTriggerNotificationParams{UserID: contracts.UserID(ctx), ID: id, NotificationID: notice.ID}); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return m.deps.Notifications.CommitEvents(tx)
 }
