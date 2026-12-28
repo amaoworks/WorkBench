@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Bell, Pause, Play, Plus, Repeat, SlidersHorizontal, Trash2, X } from "lucide-react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { Bell, ChevronDown, Pause, Play, Plus, Repeat, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
   browserTimeZone,
@@ -113,6 +113,20 @@ const VIEWS = [
   { id: "reminders", label: "提醒", groups: [] },
 ] as const satisfies readonly { id: string; label: string; groups: readonly GroupId[] }[];
 type ViewId = (typeof VIEWS)[number]["id"];
+
+const MOBILE_PRIMARY_VIEWS: readonly ViewId[] = ["all", "today", "week", "recurring", "reminders"];
+const MOBILE_MORE_VIEWS: readonly ViewId[] = ["overdue", "later", "paused", "done"];
+
+function useIsMobileViews() {
+  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 640px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const onChange = () => setMobile(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  return mobile;
+}
 
 const startOfDay = (date: Date, offset = 0) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset).getTime();
 
@@ -352,6 +366,7 @@ export default function TodoPage() {
   };
 
   const now = useCurrentTime();
+  const isMobileViews = useIsMobileViews();
   const grouped = new Map<GroupId, Task[]>();
   for (const task of items) {
     const group = groupOf(task, now);
@@ -456,16 +471,41 @@ export default function TodoPage() {
       />
 
       <div className="toolbar">
-        <Tabs
-          label="待办视图"
-          value={view.id}
-          items={VIEWS.map((item) => ({
-            id: item.id,
-            label: item.label,
-            count: counts[item.id],
-            to: viewLink(item.id),
-          }))}
-        />
+        {isMobileViews ? (
+          <div className="todo-views-mobile">
+            <Tabs
+              label="待办视图"
+              value={view.id}
+              items={VIEWS.filter((item) => MOBILE_PRIMARY_VIEWS.includes(item.id)).map((item) => ({
+                id: item.id,
+                label: item.label,
+                count: counts[item.id],
+                to: viewLink(item.id),
+              }))}
+            />
+            <MobileMoreViews
+              activeId={view.id}
+              items={VIEWS.filter((item) => MOBILE_MORE_VIEWS.includes(item.id)).map((item) => ({
+                id: item.id,
+                label: item.label,
+                count: counts[item.id],
+                to: viewLink(item.id),
+              }))}
+              hasOverdue={counts.overdue > 0}
+            />
+          </div>
+        ) : (
+          <Tabs
+            label="待办视图"
+            value={view.id}
+            items={VIEWS.map((item) => ({
+              id: item.id,
+              label: item.label,
+              count: counts[item.id],
+              to: viewLink(item.id),
+            }))}
+          />
+        )}
       </div>
 
       {showTodayReminders && (
@@ -483,7 +523,13 @@ export default function TodoPage() {
                 variant="ghost"
                 aria-label={`推迟 1 小时：${reminderLabel(reminder)}`}
                 disabled={snooze.isPending}
-                onClick={() => snooze.mutate({ id: reminder.id, revision: reminder.revision, until: snoozeTargetISO("1h") })}
+                onClick={() =>
+                  snooze.mutate({
+                    id: reminder.id,
+                    revision: reminder.revision,
+                    until: snoozeTargetISO("1h", reminder.nextFireAt),
+                  })
+                }
               >
                 +1时
               </Button>
@@ -654,6 +700,115 @@ export default function TodoPage() {
         />
       )}
       <ConfirmDialog {...deletion.dialogProps} />
+    </div>
+  );
+}
+
+function MobileMoreViews({
+  activeId,
+  items,
+  hasOverdue,
+}: {
+  activeId: ViewId;
+  items: readonly { id: ViewId; label: string; count: number; to: string }[];
+  hasOverdue: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+
+  const activeItem = items.find((item) => item.id === activeId);
+
+  function focusItem(index: number | "first" | "last") {
+    const nodes = Array.from(menu.current?.querySelectorAll<HTMLElement>("[role='menuitem']") ?? []);
+    if (nodes.length === 0) return;
+    const current = nodes.indexOf(document.activeElement as HTMLElement);
+    const next =
+      index === "first" ? 0 : index === "last" ? nodes.length - 1 : (current + index + nodes.length) % nodes.length;
+    nodes[next]?.focus();
+  }
+
+  function onMenuKey(event: ReactKeyboardEvent) {
+    if (event.key === "ArrowDown") focusItem(1);
+    else if (event.key === "ArrowUp") focusItem(-1);
+    else if (event.key === "Home") focusItem("first");
+    else if (event.key === "End") focusItem("last");
+    else if (event.key === "Escape") {
+      setOpen(false);
+      trigger.current?.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  return (
+    <div
+      ref={root}
+      className="todo-more-wrap"
+      onBlur={(event) => {
+        if (!root.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className={cn("ui-tab focus-ring", Boolean(activeItem) && "is-active")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown") return;
+          event.preventDefault();
+          setOpen(true);
+          requestAnimationFrame(() => focusItem("first"));
+        }}
+      >
+        <span>{activeItem ? activeItem.label : "更多"}</span>
+        {activeItem && activeItem.count > 0 && <span className="ui-tab-count">{activeItem.count}</span>}
+        {!activeItem && hasOverdue && <span className="todo-more-dot" aria-label="有逾期待办" />}
+        <ChevronDown size={13} aria-hidden="true" />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          id={menuId}
+          role="menu"
+          aria-label="更多待办视图"
+          className="todo-more-menu"
+          onKeyDown={onMenuKey}
+        >
+          {items.map((item) => (
+            <Link
+              key={item.id}
+              to={item.to}
+              role="menuitem"
+              tabIndex={-1}
+              className={cn("todo-more-item focus-ring", item.id === activeId && "is-active")}
+              aria-current={item.id === activeId ? "page" : undefined}
+              onClick={() => setOpen(false)}
+            >
+              <span>{item.label}</span>
+              {item.count > 0 && (
+                <span className={cn("ui-tab-count", item.id === "overdue" && "text-[var(--warning)]")}>
+                  {item.count}
+                </span>
+              )}
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

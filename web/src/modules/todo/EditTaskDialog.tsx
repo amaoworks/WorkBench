@@ -581,7 +581,9 @@ function TaskRemindersTab({ task }: { task: Task }) {
               key={item.id}
               item={item}
               busy={snooze.isPending || remove.isPending}
-              onSnooze={(preset) => snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO(preset) })}
+              onSnooze={(preset) =>
+                snooze.mutate({ id: item.id, revision: item.revision, until: snoozeTargetISO(preset, item.nextFireAt) })
+              }
               onDelete={(element) => deletion.request(item, element)}
             />
           ))}

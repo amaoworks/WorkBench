@@ -170,11 +170,17 @@ export function reminderLabel(reminder: Reminder): string {
   return reminder.title || reminder.taskTitle || "提醒";
 }
 
-export function snoozeTargetISO(preset: "15m" | "1h" | "tomorrow"): string {
-  const now = new Date();
-  if (preset === "15m") return new Date(now.getTime() + 15 * 60_000).toISOString();
-  if (preset === "1h") return new Date(now.getTime() + 60 * 60_000).toISOString();
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9, 0, 0, 0);
+export function snoozeTargetISO(
+  preset: "15m" | "1h" | "tomorrow",
+  currentFireAt?: string | null,
+  now: Date = new Date(),
+): string {
+  const parsed = currentFireAt ? Date.parse(currentFireAt) : Number.NaN;
+  const baseMs = Number.isFinite(parsed) ? Math.max(now.getTime(), parsed) : now.getTime();
+  if (preset === "15m") return new Date(baseMs + 15 * 60_000).toISOString();
+  if (preset === "1h") return new Date(baseMs + 60 * 60_000).toISOString();
+  const base = new Date(baseMs);
+  const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 9, 0, 0, 0);
   return next.toISOString();
 }
 

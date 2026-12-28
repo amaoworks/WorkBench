@@ -20,11 +20,12 @@ import {
   type WidgetCompletedEntry,
 } from "./taskActions";
 import { TaskCheck } from "./TaskCheck";
-import type { TodoToday } from "./schema";
+import type { Reminder, TodoToday } from "./schema";
 import { APIError } from "../../shared/api";
 
 type Item = TodoToday["items"][number];
 const DAY = 86_400_000;
+const UPCOMING_WINDOW_DAYS = 14;
 
 function dueLabel(item: Item): { text: string; tone: "info" | "warning" } | null {
   if (!item.dueAt) return null;
@@ -39,7 +40,7 @@ function upcomingDays(iso: string) {
   const today = new Date();
   const targetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
   const todayDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  return Math.round((targetDay - todayDay) / DAY);
+  return Math.max(1, Math.round((targetDay - todayDay) / DAY));
 }
 
 export default function TodoTodayWidget({ widget }: { widget: Widget }) {
@@ -131,10 +132,24 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
   const data = today.data;
   const closedOrdinaryIds = new Set(done.filter((entry) => !entry.completionRevision).map((entry) => entry.item.id));
   const open = data.items.filter((item) => !closedOrdinaryIds.has(item.id));
-  const reminders = data.reminders;
-  const upcoming = data.upcomingRecurring;
+  const openIds = new Set(open.map((item) => item.id));
+
+  // Fold task-linked today reminders onto their task row to avoid duplicating titles in two sections.
+  const taskReminder = new Map<string, Reminder>();
+  const extraReminders: Reminder[] = [];
+  for (const reminder of data.reminders) {
+    if (reminder.taskId && openIds.has(reminder.taskId)) {
+      if (!taskReminder.has(reminder.taskId)) taskReminder.set(reminder.taskId, reminder);
+    } else {
+      extraReminders.push(reminder);
+    }
+  }
+
+  const upcoming = data.upcomingRecurring.filter(
+    (task) => !openIds.has(task.id) && task.dueAt && upcomingDays(task.dueAt) <= UPCOMING_WINDOW_DAYS,
+  );
   const completedToday = data.completedToday;
-  if (open.length === 0 && done.length === 0 && reminders.length === 0 && upcoming.length === 0 && completedToday === 0) {
+  if (open.length === 0 && done.length === 0 && extraReminders.length === 0 && upcoming.length === 0 && completedToday === 0) {
     return null;
   }
   const visibleCompleted = data.items.filter((item) => closedOrdinaryIds.has(item.id)).length;
@@ -148,6 +163,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
           <ul className="ov-list" aria-label="今天要处理的任务">
             {open.map((item) => {
               const due = dueLabel(item);
+              const linkedReminder = taskReminder.get(item.id);
               return (
                 <li key={item.id} className="ov-item">
                   <TaskCheck
@@ -158,13 +174,37 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
                   />
                   <div className="ov-item-text">
                     <p className="ov-item-title">{item.title}</p>
-                    {(due || item.recurrence) && (
-                      <p className="ov-note">
+                    {(due || item.recurrence || linkedReminder?.nextFireAt) && (
+                      <p className="ov-note flex flex-wrap items-center gap-1">
                         {due && <Badge tone={due.tone}>{due.text}</Badge>}
                         {item.recurrence && <Badge tone="neutral">{formatRecurrence(item.recurrence)}</Badge>}
+                        {linkedReminder?.nextFireAt && (
+                          <Badge tone="info">
+                            <Bell size={10} aria-hidden="true" />
+                            {formatClock(linkedReminder.nextFireAt)}
+                          </Badge>
+                        )}
                       </p>
                     )}
                   </div>
+                  {linkedReminder && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={snooze.isPending}
+                      aria-label={`推迟 1 小时：${item.title}`}
+                      onClick={() =>
+                        snooze.mutate({
+                          id: linkedReminder.id,
+                          revision: linkedReminder.revision,
+                          until: snoozeTargetISO("1h", linkedReminder.nextFireAt),
+                        })
+                      }
+                    >
+                      +1时
+                    </Button>
+                  )}
                 </li>
               );
             })}
@@ -191,27 +231,31 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
         </>
       )}
 
-      {reminders.length > 0 && (
+      {extraReminders.length > 0 && (
         <>
           <p className="ov-section">
             <Bell size={13} />
             今日提醒
           </p>
           <ul className="ov-list" aria-label="今日提醒">
-            {reminders.slice(0, 5).map((reminder) => (
+            {extraReminders.slice(0, 5).map((reminder) => (
               <li key={reminder.id} className="ov-item">
                 <div className="ov-item-text">
                   <p className="ov-item-title">{reminderLabel(reminder)}</p>
-                  {reminder.nextFireAt && (
-                    <p className="ov-note">{formatClock(reminder.nextFireAt)}</p>
-                  )}
+                  {reminder.nextFireAt && <p className="ov-note">{formatClock(reminder.nextFireAt)}</p>}
                 </div>
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   disabled={snooze.isPending}
-                  onClick={() => snooze.mutate({ id: reminder.id, revision: reminder.revision, until: snoozeTargetISO("1h") })}
+                  onClick={() =>
+                    snooze.mutate({
+                      id: reminder.id,
+                      revision: reminder.revision,
+                      until: snoozeTargetISO("1h", reminder.nextFireAt),
+                    })
+                  }
                 >
                   +1时
                 </Button>
@@ -229,8 +273,10 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
           </p>
           <ul className="ov-list" aria-label="即将到期的周期任务">
             {upcoming.map((task) => {
-              const days = task.dueAt ? upcomingDays(task.dueAt) : 0;
-              const dateLabel = task.dueAt ? new Date(task.dueAt).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }) : "";
+              const days = task.dueAt ? upcomingDays(task.dueAt) : 1;
+              const dateLabel = task.dueAt
+                ? new Date(task.dueAt).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })
+                : "";
               return (
                 <li key={task.id} className="ov-item">
                   <div className="ov-item-text">
@@ -241,7 +287,7 @@ export default function TodoTodayWidget({ widget }: { widget: Widget }) {
                         .join(" · ")}
                     </p>
                   </div>
-                  <Badge tone={days <= 2 ? "warning" : "neutral"}>{days <= 0 ? "今天" : `${days} 天`}</Badge>
+                  <Badge tone={days <= 2 ? "warning" : "neutral"}>{days === 1 ? "明天" : `${days} 天`}</Badge>
                 </li>
               );
             })}

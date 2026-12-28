@@ -1415,17 +1415,16 @@ html [data-sonner-toaster][data-sonner-theme] {
   --ov-down: var(--success);
   --ov-up-soft: var(--danger-soft);
   --ov-down-soft: var(--success-soft);
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--ov-gap);
-  align-items: start;
+  align-items: stretch;
 }
 .dashboard-widget,
 .dashboard-skeleton { min-width: 0; }
-.dashboard-grid > .widget-large { grid-column: span 8; }
-.dashboard-grid > .widget-medium { grid-column: span 6; }
-.dashboard-grid > .widget-small { grid-column: span 4; }
-.dashboard-grid > .dashboard-widget:only-child { grid-column: 1 / -1; }
+.dashboard-grid > .widget-large { flex: 2 1 560px; }
+.dashboard-grid > .widget-medium { flex: 1 1 360px; }
+.dashboard-grid > .widget-small { flex: 1 1 280px; }
 .dashboard-widget {
   display: flex;
   flex-direction: column;
@@ -1460,10 +1459,10 @@ html [data-sonner-toaster][data-sonner-theme] {
 .widget-body { flex: 1; min-width: 0; padding: 12px 14px; }
 .overview-page:has(.widget-body:not(:empty)) .dashboard-all-empty { display: none; }
 .widget-setup { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
-@media (max-width: 1120px) {
+@media (max-width: 960px) {
   .dashboard-grid > .widget-large,
   .dashboard-grid > .widget-medium,
-  .dashboard-grid > .widget-small { grid-column: span 12; }
+  .dashboard-grid > .widget-small { flex-basis: 100%; }
 }
 
 /* Overview widget internals */
@@ -1719,6 +1718,60 @@ button.ck::before { content: ""; position: absolute; inset: -13px; }
   background: var(--surface-subtle);
   font-size: 12.5px;
 }
+.todo-views-mobile {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+.todo-views-mobile > .ui-tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.todo-views-mobile > .ui-tabs::-webkit-scrollbar { display: none; }
+.todo-views-mobile .ui-tab { padding: 0 7px; }
+.todo-more-wrap { position: relative; flex-shrink: 0; }
+.todo-more-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning);
+  flex-shrink: 0;
+}
+.todo-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 45;
+  min-width: 148px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--menu-shadow);
+}
+.todo-more-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.todo-more-item:hover,
+.todo-more-item:focus-visible { background: var(--soft); color: var(--heading); outline: none; }
+.todo-more-item.is-active { background: var(--soft); color: var(--brand); font-weight: 600; }
 
 /* ==========================================================================
    10. News — Split-Pane Reader on Desktop + Compact Toolbar
@@ -2101,6 +2154,39 @@ button.ck::before { content: ""; position: absolute; inset: -13px; }
   .todo-filter { width: 100%; }
   .todo-filter-priority,
   .todo-filter-category { flex: 1; width: auto; }
+  .trow.task-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 10px;
+    padding: 10px 12px;
+  }
+  .trow.task-row > .ck { margin-top: 3px; }
+  .trow.task-row > .nm { grid-column: 2; min-width: 0; }
+  .trow.task-row > .nm > b,
+  .trow.task-row .task-title-btn > b {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .trow.task-row > .nm > small,
+  .trow.task-row .task-title-btn > small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .trow.task-row > .rt {
+    grid-column: 2;
+    flex-wrap: wrap;
+    white-space: normal;
+    justify-content: flex-start;
+    gap: 4px 6px;
+  }
+  .trow.task-row .task-when { min-width: 0; text-align: left; }
   .feeds { grid-template-columns: minmax(0, 1fr); }
   .notification-row { flex-wrap: wrap; }
   .notification-row-head { flex-direction: column; gap: 2px; }
