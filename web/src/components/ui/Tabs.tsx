@@ -6,6 +6,7 @@ export type TabItem<T extends string = string> = {
   id: T;
   label: ReactNode;
   count?: number;
+  hasMore?: boolean;
   to?: string;
   disabled?: boolean;
 };
@@ -64,7 +65,9 @@ export function Tabs<T extends string>({
         const content = (
           <>
             <span>{item.label}</span>
-            {item.count !== undefined && item.count > 0 && <span className="ui-tab-count">{item.count}</span>}
+            {item.count !== undefined && item.count > 0 && (
+              <span className="ui-tab-count">{item.count}{item.hasMore && "+"}</span>
+            )}
           </>
         );
         if (item.to !== undefined) {

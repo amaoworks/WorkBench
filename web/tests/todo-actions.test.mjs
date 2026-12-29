@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatSnoozeTime, snoozeTargetISO, tomorrowSnoozeLabel } from "../src/modules/todo/taskActions.ts";
+import { emptyTaskDraft, formatSnoozeTime, quickTaskErrors, snoozeTargetISO, tomorrowSnoozeLabel } from "../src/modules/todo/taskActions.ts";
+
+test("quick create requires a deadline for both due and advance reminders and for recurrence", () => {
+  const draft = { ...emptyTaskDraft(), title: "续费" };
+  assert.equal(quickTaskErrors(draft, "none", "none").invalid, false);
+  for (const [repeat, reminder] of [["none", "0"], ["none", "-60"], ["fixed:day:1", "none"], ["fixed:week:1", "-1440"]]) {
+    const errors = quickTaskErrors(draft, repeat, reminder);
+    assert.ok(errors.invalid && errors.dueAt);
+    assert.equal(quickTaskErrors({ ...draft, dueAt: "2027-01-02T09:00:00Z" }, repeat, reminder).invalid, false);
+  }
+});
 
 test("snoozeTargetISO advances from a future nextFireAt instead of pulling earlier", () => {
   const now = new Date("2026-12-28T11:40:00.000Z");

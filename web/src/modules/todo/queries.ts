@@ -190,12 +190,13 @@ export function useReminders(
   { taskId = "", scope = "all", limit = 100 }: { taskId?: string; scope?: ReminderScope; limit?: number } = {},
   enabled = true,
 ) {
-  return useQuery({
+  return useCursorPages({
     queryKey: todoKey("reminders", taskId, scope, limit),
     enabled,
-    queryFn: () => {
+    fetchPage: (cursor) => {
       const params = new URLSearchParams({ limit: String(limit), scope });
       if (taskId) params.set("taskId", taskId);
+      if (cursor) params.set("cursor", cursor);
       return apiValidated(`/api/modules/todo/reminders?${params}`, remindersResponseSchema);
     },
     ...liveQuery("todo.task"), refetchInterval: 60_000,

@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Bell, Clock, Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, Clock, Pause, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   browserTimeZone,
@@ -42,6 +42,7 @@ import { Skeleton } from "../../components/ui/States";
 import { Tabs } from "../../components/ui/Tabs";
 import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
 import { TodoDeadline } from "./TodoDeadline";
+import { ReminderPagination } from "./ReminderPagination";
 import { APIError } from "../../shared/api";
 import { formatDateTime } from "../../shared/format";
 
@@ -120,12 +121,14 @@ type DialogTab = "basic" | "reminders" | "completions";
 const FORM_ID = "todo-edit-form";
 
 export function EditTaskDialog({
+  mode,
   task,
   pending,
   onClose,
   onCloseAutoFocus,
   onSave,
 }: {
+  mode: "inline" | "sheet" | "hidden";
   task: Task;
   pending: boolean;
   onClose: () => void;
@@ -135,6 +138,10 @@ export function EditTaskDialog({
   const [tab, setTab] = useState<DialogTab>("basic");
   const [base, setBase] = useState(task);
   const [draft, setDraft] = useState(() => taskDraft(task));
+  const [reminderDraft, setReminderDraft] = useState<ReminderDraft>({
+    kind: task.dueAt ? "relative" : "absolute", offsetPreset: "-60", customOffset: 30, at: "",
+    repeatPreset: "0", customRepeat: 120, title: "",
+  });
   const [needsLatest, setNeedsLatest] = useState(false);
   const [conflicts, setConflicts] = useState<TaskDraftField[]>([]);
   const latest = useMutation({ mutationFn: loadTaskForEdit, retry: false });
@@ -226,29 +233,15 @@ export function EditTaskDialog({
       </>
     ) : undefined;
 
-  return (
-    <Sheet
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      title="待办详情"
-      description="编辑待办、提醒与完成记录"
-      width="md"
-      headerExtra={
-        base.recurrence ? (
-          <Button type="button" size="sm" variant="secondary" disabled={blocked} onClick={() => togglePause.mutate()}>
-            {base.pausedAt ? <Play size={13} /> : <Pause size={13} />}
-            {base.pausedAt ? "恢复周期" : "暂停周期"}
-          </Button>
-        ) : undefined
-      }
-      footer={footer}
-      onCloseAutoFocus={(event) => {
-        event.preventDefault();
-        onCloseAutoFocus();
-      }}
-    >
+  const headerExtra = base.recurrence && (
+    <Button type="button" size="sm" variant="secondary" disabled={blocked} onClick={() => togglePause.mutate()}>
+      {base.pausedAt ? <Play size={13} /> : <Pause size={13} />}
+      {base.pausedAt ? "恢复周期" : "暂停周期"}
+    </Button>
+  );
+
+  const content = (
+    <>
       <Tabs
         variant="underline"
         label="详情分区"
@@ -416,7 +409,13 @@ export function EditTaskDialog({
         </form>
       )}
 
-      {tab === "reminders" && <TaskRemindersTab task={base} />}
+      {tab === "reminders" && (
+        <TaskRemindersTab
+          task={base}
+          draft={reminderDraft}
+          onChange={(patch) => setReminderDraft((current) => ({ ...current, ...patch }))}
+        />
+      )}
       {tab === "completions" && (
         <TaskCompletionsTab
           task={base}
@@ -426,27 +425,79 @@ export function EditTaskDialog({
           }}
         />
       )}
+    </>
+  );
+
+  // Only the AI dialog should own focus when the workspace shrinks to mobile.
+  if (mode === "hidden") return null;
+  if (mode === "inline") {
+    return (
+      <section
+        aria-label="待办详情"
+        tabIndex={-1}
+        className="ui-sheet todo-inline-detail"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onClose();
+          }
+        }}
+      >
+        <div className="ui-sheet-header">
+          <Button size="sm" variant="ghost" onClick={onClose}><ArrowLeft size={14} />返回列表</Button>
+          <h2 className="ui-sheet-title">待办详情</h2>
+          {headerExtra}
+        </div>
+        <div className="ui-sheet-body">{content}</div>
+        {footer && <div className="ui-sheet-footer">{footer}</div>}
+      </section>
+    );
+  }
+
+  return (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title="待办详情"
+      description="编辑待办、提醒与完成记录"
+      headerExtra={headerExtra}
+      footer={footer}
+      onCloseAutoFocus={(event) => {
+        event.preventDefault();
+        onCloseAutoFocus();
+      }}
+    >
+      {content}
     </Sheet>
   );
 }
 
-function TaskRemindersTab({ task }: { task: Task }) {
+type ReminderDraft = {
+  kind: "relative" | "absolute";
+  offsetPreset: string;
+  customOffset: number;
+  at: string;
+  repeatPreset: string;
+  customRepeat: number;
+  title: string;
+};
+
+function TaskRemindersTab({ task, draft, onChange }: {
+  task: Task;
+  draft: ReminderDraft;
+  onChange: (patch: Partial<ReminderDraft>) => void;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const reminders = useReminders({ taskId: task.id, scope: "all" });
   const refresh = useRefreshTodo();
-  const [kind, setKind] = useState<"relative" | "absolute">(task.dueAt ? "relative" : "absolute");
-  const [offsetPreset, setOffsetPreset] = useState("-60");
-  const [customOffset, setCustomOffset] = useState(30);
-  const [at, setAt] = useState("");
-  const [repeatPreset, setRepeatPreset] = useState("0");
-  const [customRepeat, setCustomRepeat] = useState(120);
-  const [title, setTitle] = useState("");
+  const { kind, offsetPreset, customOffset, at, repeatPreset, customRepeat, title } = draft;
 
   const add = useMutation({
     mutationFn: createReminder,
     onSuccess: () => {
-      setTitle("");
-      setAt("");
+      onChange({ title: "", at: "" });
       refresh();
       toast.success("提醒已添加");
     },
@@ -497,7 +548,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
     add.mutate(input);
   }
 
-  const items = reminders.data?.items ?? [];
+  const items = reminders.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <div ref={container} tabIndex={-1} className="mt-4 space-y-4">
@@ -506,7 +557,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
           <Field label="触发方式">
             <Select
               value={kind}
-              onValueChange={(value) => setKind(value as "relative" | "absolute")}
+              onValueChange={(value) => onChange({ kind: value as ReminderDraft["kind"] })}
               options={[
                 { value: "relative", label: "相对截止时间" },
                 { value: "absolute", label: "指定时间" },
@@ -515,11 +566,11 @@ function TaskRemindersTab({ task }: { task: Task }) {
           </Field>
           {kind === "relative" ? (
             <Field label="提前时间">
-              <Select value={offsetPreset} onValueChange={setOffsetPreset} options={OFFSET_PRESETS} />
+              <Select value={offsetPreset} onValueChange={(offsetPreset) => onChange({ offsetPreset })} options={OFFSET_PRESETS} />
             </Field>
           ) : (
             <Field label="提醒时间">
-              <TodoDeadline label="提醒时间" value={at} onChange={setAt} />
+              <TodoDeadline label="提醒时间" value={at} onChange={(at) => onChange({ at })} />
             </Field>
           )}
         </div>
@@ -531,19 +582,19 @@ function TaskRemindersTab({ task }: { task: Task }) {
               max={525600}
               className="ui-input"
               value={customOffset}
-              onChange={(event) => setCustomOffset(Math.max(0, event.target.valueAsNumber || 0))}
+              onChange={(event) => onChange({ customOffset: Math.max(0, event.target.valueAsNumber || 0) })}
             />
           </Field>
         )}
         <div className="field-pair">
           <Field label="重复">
-            <Select value={repeatPreset} onValueChange={setRepeatPreset} options={REPEAT_MINUTES_PRESETS} />
+            <Select value={repeatPreset} onValueChange={(repeatPreset) => onChange({ repeatPreset })} options={REPEAT_MINUTES_PRESETS} />
           </Field>
           <Field label="文案">
             <input
               className="ui-input"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => onChange({ title: event.target.value })}
               placeholder="默认待办标题"
             />
           </Field>
@@ -556,7 +607,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
               max={5256000}
               className="ui-input"
               value={customRepeat}
-              onChange={(event) => setCustomRepeat(Math.max(1, event.target.valueAsNumber || 1))}
+              onChange={(event) => onChange({ customRepeat: Math.max(1, event.target.valueAsNumber || 1) })}
             />
           </Field>
         )}
@@ -569,12 +620,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
       </form>
 
       {reminders.isPending && <Skeleton className="h-24" />}
-      {reminders.isError && (
-        <Notice tone="danger" title="提醒加载失败">
-          {reminders.error.message}
-        </Notice>
-      )}
-      {reminders.data && items.length === 0 && <EmptyState title="暂无提醒" />}
+      {reminders.isSuccess && items.length === 0 && <EmptyState title="暂无提醒" />}
       {items.length > 0 && (
         <ul className="divide-y divide-[var(--hair)] rounded-[var(--radius)] border border-[var(--border)]">
           {items.map((item) => (
@@ -590,6 +636,7 @@ function TaskRemindersTab({ task }: { task: Task }) {
           ))}
         </ul>
       )}
+      <ReminderPagination query={reminders} />
       <ConfirmDialog {...deletion.dialogProps} />
     </div>
   );

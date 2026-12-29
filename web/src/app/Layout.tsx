@@ -1,5 +1,5 @@
 import { isAIShortcut } from "../shared/keyboard";
-import { AIWorkspaceContext } from "../shared/aiWorkspace";
+import { AIWorkspaceContext, type AIPageContext } from "../shared/aiWorkspace";
 import { cn } from "../shared/cn";
 import { unreadCountSchema, type WorkbenchModule } from "../shared/schema";
 import {
@@ -112,6 +112,8 @@ export function Layout() {
   const [aiOpen, setAIOpen] = useState(false);
   const [aiBusy, setAIBusy] = useState(false);
   const [aiFullscreen, setAIFullscreen] = useState(false);
+  const [pageOverride, setPageContext] = useState<AIPageContext>();
+  const aiOpener = useRef<HTMLElement | null>(null);
   const [aiWidth, setAIWidth] = useState(() => readAIWidth(aiWidthKey));
   const [aiResizing, setAIResizing] = useState(false);
   const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== "undefined" ? window.innerWidth : 1280));
@@ -125,7 +127,7 @@ export function Layout() {
     setPrevPathname(location.pathname);
     if (aiFullscreen) setAIFullscreen(false);
   }
-  if (isMobile && aiFullscreen) {
+  if ((isMobile || !aiOpen) && aiFullscreen) {
     setAIFullscreen(false);
   }
 
@@ -202,8 +204,27 @@ export function Layout() {
   }, [aiWidthKey, maxAIWidth]);
 
   const toggleAI = useCallback(() => {
+    if (!aiOpen) {
+      const active = document.activeElement;
+      aiOpener.current = active instanceof HTMLIFrameElement
+        ? active.contentDocument?.querySelector<HTMLElement>(":focus") ?? active
+        : active instanceof HTMLElement ? active : null;
+    }
     setAIOpen((value) => !value);
-  }, []);
+  }, [aiOpen]);
+
+  useLayoutEffect(() => {
+    if (aiOpen || !aiOpener.current) return;
+    const opener = aiOpener.current;
+    aiOpener.current = null;
+    if (opener !== document.body && opener.isConnected && opener.getClientRects().length && !opener.closest("[inert]")) {
+      opener.focus();
+      return;
+    }
+    const button = document.querySelector<HTMLElement>(isMobile ? ".workspace-ai-btn" : ".page-bar-ai");
+    const frame = document.querySelector<HTMLIFrameElement>("iframe[data-ai-host]");
+    (button ?? frame?.contentDocument?.querySelector<HTMLElement>("[data-ai-trigger]") ?? frame)?.focus();
+  }, [aiOpen, isMobile]);
 
   function toggleSidebar() {
     setSidebarCollapsed((value) => {
@@ -248,19 +269,24 @@ export function Layout() {
     return () => query.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    const toggle = () => setAIOpen((value) => !value);
     const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (aiFullscreen && event.key === "Escape") {
+        event.preventDefault();
+        setAIFullscreen(false);
+        return;
+      }
       if (!isAIShortcut(event)) return;
       event.preventDefault();
-      toggle();
+      toggleAI();
     };
     window.addEventListener("keydown", onKey);
-    window.addEventListener("workbench:toggle-ai", toggle);
+    window.addEventListener("workbench:toggle-ai", toggleAI);
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("workbench:toggle-ai", toggle);
+      window.removeEventListener("workbench:toggle-ai", toggleAI);
     };
-  }, []);
+  }, [aiFullscreen, toggleAI]);
 
   const [navCache] = useState(() => readNavCache(navCacheKey));
   const moduleNav = useMemo(
@@ -352,6 +378,7 @@ export function Layout() {
       fullscreen: aiFullscreen,
       mobile: isMobile,
       toggle: toggleAI,
+      setPageContext,
     }),
     [aiOpen, aiBusy, aiFullscreen, isMobile, toggleAI],
   );
@@ -371,13 +398,13 @@ export function Layout() {
           style={!isMobile ? ({ "--ai-pane-w": `${effectiveAIWidth}px` } as CSSProperties) : undefined}
         >
           <Sidebar entries={entries} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} />
-          <div className="workspace-content">
+          <div className="workspace-content" inert={aiOpen && !isMobile && aiFullscreen}>
             <MobileTopBar
               title={mobileTitle}
               activeEntry={activeEntry}
               aiOpen={aiOpen}
               aiBusy={aiBusy}
-              onOpenAI={() => setAIOpen(true)}
+              onOpenAI={toggleAI}
             />
             <div className="workspace-body">
               <main className="workspace-main">
@@ -418,7 +445,7 @@ export function Layout() {
             onWidthStep={stepAIWidth}
             onWidthReset={resetAIWidth}
             onBusyChange={setAIBusy}
-            context={context ? { route: location.pathname + location.search, label: context } : undefined}
+            context={pageOverride ?? (context ? { route: location.pathname + location.search, label: context } : undefined)}
           />
         </div>
       </AIWorkspaceContext.Provider>

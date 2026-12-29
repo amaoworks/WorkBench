@@ -1656,6 +1656,9 @@ html, body, #investment-preview { height: 100%; margin: 0; overflow: hidden; }
   }
   .tv-rail-sep { width: 1px; height: 20px; margin: 0 4px; }
   .tv-stage { height: max(300px, 48dvh); flex: 0 0 auto; }
+  .tv-body[data-side="closed"],
+  .tv-body[data-side="closed"] .tv-center { flex: 1 0 auto; min-height: min-content; }
+  .tv-body[data-side="closed"] .tv-stage { height: auto; min-height: 300px; flex: 1 0 300px; }
   .tv-side { gap: 4px; overflow: visible; }
   .tv-watchlist-pane { max-height: 320px; }
   .tv-details-pane { flex: 0 0 auto; max-height: none; }

@@ -1,12 +1,12 @@
 import { infiniteQueryOptions, useInfiniteQuery, useQuery, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { apiResponse, apiValidated } from "../../shared/api";
+import type { AIPageContext } from "../../shared/aiWorkspace";
 import {
   aiStatusSchema, chatCompletedSchema, chatDeltaSchema, chatErrorSchema, chatStartedSchema, chatToolSchema,
   type ChatResponse, type ChatTool,
 } from "../../shared/schema";
 import { conversationMessagesPageSchema, conversationsPageSchema, type ConversationMessage, type ConversationMessagesPage } from "./schema";
 
-export type AIPageContext = { route: string; label: string };
 export async function streamChat(
   conversationId: string,
   message: string,

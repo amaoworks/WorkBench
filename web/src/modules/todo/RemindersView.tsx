@@ -24,7 +24,7 @@ import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { EmptyState } from "../../components/ui/EmptyState";
-import { Notice } from "../../components/ui/Notice";
+import { ReminderPagination } from "./ReminderPagination";
 import { Select } from "../../components/ui/Select";
 import { Skeleton } from "../../components/ui/States";
 import { useConfirmDelete } from "../../components/ui/useConfirmDelete";
@@ -104,7 +104,7 @@ export function RemindersView({ now }: { now: Date }) {
     });
   }
 
-  const items = reminders.data?.items ?? [];
+  const items = reminders.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <div className="space-y-3">
@@ -156,12 +156,7 @@ export function RemindersView({ now }: { now: Date }) {
           <Skeleton className="h-11" />
         </div>
       )}
-      {reminders.isError && (
-        <Notice tone="danger" title="提醒加载失败">
-          {reminders.error.message}
-        </Notice>
-      )}
-      {reminders.data && items.length === 0 && (
+      {reminders.isSuccess && items.length === 0 && (
         <Card>
           <EmptyState title="暂无提醒" />
         </Card>
@@ -253,6 +248,7 @@ export function RemindersView({ now }: { now: Date }) {
           })}
         </Card>
       )}
+      <ReminderPagination query={reminders} />
       <ConfirmDialog {...deletion.dialogProps} />
     </div>
   );

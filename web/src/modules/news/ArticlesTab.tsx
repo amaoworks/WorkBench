@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
-import { BookOpen, Check, ExternalLink, Plus, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, Plus, RefreshCw, Search, Sparkles, Star, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "../../components/ui/Badge";
 import { Button, ButtonAnchor } from "../../components/ui/Button";
@@ -25,6 +25,8 @@ import {
   type ArticleFilters,
 } from "./queries";
 import type { ArticleSummary } from "./schema";
+import { useAIWorkspace } from "../../shared/aiWorkspace";
+import { useNarrowWorkspace } from "../../shared/useNarrowWorkspace";
 import { cn } from "../../shared/cn";
 import { formatDateTime, formatRelative } from "../../shared/format";
 import { safeExternalURL } from "../../shared/url";
@@ -61,23 +63,6 @@ function writeFilters(current: URLSearchParams, filters: ArticleFilters) {
   return next;
 }
 
-function useIsNarrowReader(anchor: RefObject<HTMLDivElement | null>) {
-  const [narrow, setNarrow] = useState(() => (typeof window !== "undefined" ? window.innerWidth <= 820 : false));
-  useEffect(() => {
-    const target = anchor.current?.closest<HTMLElement>(".workspace-body") ?? anchor.current;
-    if (!target || typeof ResizeObserver === "undefined") return;
-    const update = (width: number) => setNarrow(width <= 820);
-    update(target.getBoundingClientRect().width);
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry) update(entry.contentRect.width);
-    });
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, [anchor]);
-  return narrow;
-}
-
 export default function ArticlesTab({
   nav,
   notices,
@@ -98,8 +83,11 @@ export default function ArticlesTab({
     setDraftQ(filters.q);
   }
   const rootRef = useRef<HTMLDivElement>(null);
-  const narrow = useIsNarrowReader(rootRef);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const listTop = useRef(0);
+  const narrow = useNarrowWorkspace(rootRef, 820);
+  const ai = useAIWorkspace();
+  const [selection, setSelection] = useState<{ id: string; reading: boolean } | null>(null);
   const articles = useArticles(filters);
   const sources = useSources();
   const topics = useTopics();
@@ -107,8 +95,48 @@ export default function ArticlesTab({
   const filtered = filtersActive(filters);
   const items = articles.data?.pages.flatMap((page) => page.items) ?? [];
 
-  const activeArticle =
-    items.find((item) => item.id === selectedId) ?? (!narrow ? (items[0] ?? null) : null);
+  const selected = items.find((item) => item.id === selection?.id);
+  const activeArticle = selected ?? (narrow === false ? items[0] : undefined);
+  // Remember the default article too, so narrowing a two-pane reader keeps its place.
+  if (narrow === false && activeArticle && !selected) {
+    setSelection({ id: activeArticle.id, reading: selection?.reading ?? true });
+  }
+  const sheet = narrow && ai?.mobile;
+  const inlineReading = Boolean(narrow && !sheet && selection?.reading && activeArticle);
+  useLayoutEffect(() => {
+    if (!inlineReading && listRef.current) listRef.current.scrollTop = listTop.current;
+  }, [inlineReading]);
+
+  // The mobile reader yields its dialog to AI. Restore the same article when AI closes.
+  const mobilePosition = useRef<{ id: string; top: number; expanded: boolean } | null>(null);
+  const articleId = selection?.id;
+  const mobileReader = useCallback((node: HTMLDivElement | null) => {
+    if (!node || !articleId) return;
+    const saved = mobilePosition.current;
+    if (saved?.id === articleId) {
+      const original = node.querySelector("details");
+      if (original) original.open = saved.expanded;
+      node.scrollTop = saved.top;
+    }
+    return () => {
+      mobilePosition.current = { id: articleId, top: node.scrollTop, expanded: Boolean(node.querySelector("details")?.open) };
+    };
+  }, [articleId]);
+
+  function preferList() {
+    if (selection?.reading) setSelection({ ...selection, reading: false });
+  }
+  function returnToList() {
+    preferList();
+    requestAnimationFrame(() => {
+      const list = listRef.current;
+      const row = list?.querySelector<HTMLElement>(".news-row.is-selected .news-row-toggle");
+      if (!list || !row) return;
+      const bounds = list.getBoundingClientRect();
+      const item = row.getBoundingClientRect();
+      (item.bottom > bounds.top && item.top < bounds.bottom ? row : list).focus({ preventScroll: true });
+    });
+  }
 
   const sourceOptions = [
     { value: "", label: "全部订阅源" },
@@ -132,6 +160,8 @@ export default function ArticlesTab({
   });
 
   function commit(next: ArticleFilters) {
+    preferList();
+    listTop.current = 0;
     setParams((current) => writeFilters(current, next), { replace: true });
   }
   function clearFilters() {
@@ -149,7 +179,7 @@ export default function ArticlesTab({
   const allStatus = !filters.unread && !filters.starred && !filters.matched;
 
   return (
-    <div ref={rootRef}>
+    <div ref={rootRef} className={inlineReading ? "news-reading" : undefined}>
       <PageHeader
         title="资讯"
         leading={nav}
@@ -170,7 +200,10 @@ export default function ArticlesTab({
             <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" size={14} />
             <input
               value={draftQ}
-              onChange={(event) => setDraftQ(event.target.value)}
+              onChange={(event) => {
+                preferList();
+                setDraftQ(event.target.value);
+              }}
               placeholder="搜索标题或内容…"
               className="ui-input w-full pl-8! pr-7!"
             />
@@ -246,14 +279,28 @@ export default function ArticlesTab({
 
       {items.length > 0 && (
         <div className="news-split">
-          <div className="news-split-list" role="region" aria-label="文章列表">
+          <div
+            ref={listRef}
+            className="news-split-list"
+            role="region"
+            tabIndex={-1}
+            aria-label="文章列表"
+            onScroll={(event) => {
+              if (!inlineReading) listTop.current = event.currentTarget.scrollTop;
+            }}
+          >
             {items.map((article) => (
               <ArticleRow
                 key={article.id}
                 article={article}
                 selected={activeArticle?.id === article.id}
                 syncArticle={syncArticle}
-                onSelect={() => setSelectedId(article.id)}
+                onSelect={() => {
+                  setSelection({ id: article.id, reading: true });
+                  if (narrow && !sheet) {
+                    requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>(".news-back")?.focus());
+                  }
+                }}
               />
             ))}
             {articles.hasNextPage && (
@@ -264,27 +311,27 @@ export default function ArticlesTab({
               </div>
             )}
           </div>
-          <div className="news-split-reader" role="region" aria-label="文章阅读">
-            {activeArticle ? (
-              <ArticleReader article={activeArticle} syncArticle={syncArticle} />
-            ) : (
-              <EmptyState icon={<BookOpen size={20} />} title="选择文章" />
-            )}
-          </div>
+          {!sheet && activeArticle && (
+            <div key={activeArticle.id} className="news-split-reader" role="region" aria-label="文章阅读">
+              <ArticleReader article={activeArticle} syncArticle={syncArticle} onBack={inlineReading ? returnToList : undefined} />
+            </div>
+          )}
         </div>
       )}
 
-      {narrow && activeArticle && (
+      {sheet && !ai.open && selection?.reading && activeArticle && (
         <Sheet
           open
           onOpenChange={(open) => {
-            if (!open) setSelectedId(null);
+            if (!open) returnToList();
           }}
           title={activeArticle.sourceName}
           width="lg"
           bodyClassName="p-0"
         >
-          <ArticleReader article={activeArticle} syncArticle={syncArticle} />
+          <div ref={mobileReader} className="h-full overflow-y-auto">
+            <ArticleReader article={activeArticle} syncArticle={syncArticle} />
+          </div>
         </Sheet>
       )}
     </div>
@@ -474,8 +521,10 @@ function ArticleRow({
 function ArticleReader({
   article,
   syncArticle,
+  onBack,
 }: {
   article: ArticleSummary;
+  onBack?: () => void;
   syncArticle: ReturnType<typeof useSyncArticle>;
 }) {
   const detail = useArticle(article.id);
@@ -505,6 +554,12 @@ function ArticleReader({
     <>
       <div className="news-reader-head">
         <div className="news-detail-actions">
+          {onBack && (
+            <Button size="sm" variant="ghost" className="news-back" onClick={onBack}>
+              <ArrowLeft size={14} />
+              返回列表
+            </Button>
+          )}
           <Button
             size="sm"
             variant="secondary"

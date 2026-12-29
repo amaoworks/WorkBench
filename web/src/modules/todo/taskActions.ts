@@ -31,6 +31,17 @@ export const emptyTaskDraft = (): TaskDraft => ({
   recurrence: null,
 });
 
+const utf8 = new TextEncoder();
+
+export function quickTaskErrors(draft: TaskDraft, repeat: string, reminder: string) {
+  const title = utf8.encode(draft.title.trim()).length > 300 ? "标题不能超过 300 字节" : undefined;
+  const description = utf8.encode(draft.description).length > 10000 ? "备注不能超过 10000 字节" : undefined;
+  const dueAt = !draft.dueAt && (repeat !== "none" || reminder !== "none")
+    ? reminder !== "none" ? "设置提醒须选择截止时间" : "设置重复须选择截止时间"
+    : undefined;
+  return { title, description, dueAt, invalid: Boolean(title || description || dueAt) };
+}
+
 export function taskDraft(task: Task): TaskDraft {
   return {
     title: task.title,

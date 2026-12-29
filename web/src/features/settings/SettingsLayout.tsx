@@ -18,11 +18,11 @@ export function SettingsLayout({ title, sections, children }: {
 }) {
   const [params, setParams] = useSearchParams();
   const requested = params.get("tab");
-  const selected = sections.find((section) => section.id === requested)?.id ?? sections[0].id;
-  const [current, setCurrent] = useState(selected);
+  const selected = sections.find((section) => section.id === requested)?.id;
+  const [current, setCurrent] = useState(selected ?? sections[0].id);
   const nav = useRef<HTMLElement>(null);
   const firstScroll = useRef(true);
-  const positioned = useRef<string | null>(null);
+  const positioned = useRef<string | undefined>(undefined);
   const fetching = useIsFetching({
     predicate: (query) =>
       query.state.dataUpdatedAt === 0 &&
@@ -31,11 +31,19 @@ export function SettingsLayout({ title, sections, children }: {
   });
 
   useEffect(() => {
+    if (!selected) {
+      positioned.current = undefined;
+      window.scrollTo(0, 0);
+    }
+  }, [selected]);
+
+  useEffect(() => {
     // User lists and service panels change section heights while their first queries load.
     // Position each deep link once after loading; background polls must not pull the user back.
-    if (fetching > 0 || positioned.current === selected) return;
+    if (!selected || fetching > 0 || positioned.current === selected) return;
     const frame = requestAnimationFrame(() => {
       scrollToSection(selected, !firstScroll.current);
+      setCurrent(selected);
       positioned.current = selected;
       firstScroll.current = false;
     });
@@ -46,6 +54,10 @@ export function SettingsLayout({ title, sections, children }: {
     let frame = 0;
     const update = () => {
       frame = 0;
+      if (selected && document.documentElement.scrollHeight <= window.innerHeight) {
+        setCurrent(selected);
+        return;
+      }
       let next = sections[0].id;
       for (const section of sections) {
         const element = document.getElementById(sectionId(section.id));
@@ -59,7 +71,7 @@ export function SettingsLayout({ title, sections, children }: {
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    update();
+    if (!selected) update();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
@@ -67,7 +79,7 @@ export function SettingsLayout({ title, sections, children }: {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [sections]);
+  }, [sections, selected]);
 
   useEffect(() => {
     const strip = nav.current;
@@ -77,6 +89,7 @@ export function SettingsLayout({ title, sections, children }: {
 
   function select(id: string) {
     setCurrent(id);
+    if (!fetching) positioned.current = id;
     scrollToSection(id, true);
     setParams((value) => {
       const next = new URLSearchParams(value);

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { Button, ButtonLink } from "../../components/ui/Button";
@@ -40,6 +40,15 @@ function InvestmentChart() {
   const [searchParams] = useSearchParams();
   const symbol = chartSymbolCode(searchParams.get("symbol") ?? "") || undefined;
   const theme = useContext(ThemeContext);
+  const [activeSymbol, setActiveSymbol] = useState("");
+  const setPageContext = useAIWorkspace()?.setPageContext;
+  useLayoutEffect(() => {
+    // The URL seeds the terminal once. Only its live selection belongs in the chat context.
+    const route = activeSymbol ? "/investment?" + new URLSearchParams({ symbol: activeSymbol }) : "/investment";
+    const label = activeSymbol ? `投资 · 图表 · ${activeSymbol}` : "投资 · 图表";
+    setPageContext?.({ route, label: new TextEncoder().encode(label).length <= 200 ? label : "投资 · 图表" });
+    return () => setPageContext?.(undefined);
+  }, [activeSymbol, setPageContext]);
 
   const login = schwab.data?.configured && (
     <Button
@@ -149,7 +158,7 @@ function InvestmentChart() {
     <div data-full-bleed="">
       <h1 className="sr-only">投资</h1>
       <section className="investment-view" aria-label="投资终端">
-        <InvestmentTerminal key={JSON.stringify([provider, symbol])} theme={theme} symbol={symbol} />
+        <InvestmentTerminal key={JSON.stringify([provider, symbol])} theme={theme} symbol={symbol} onSymbolChange={setActiveSymbol} />
         {hasBanners && (
           <div className="investment-banner space-y-2">
             {futuReauthBanner}
@@ -165,7 +174,9 @@ const TERMINAL_SLOW_MS = 20_000;
 const TERMINAL_STALL_MS = 90_000;
 type TerminalLoad = "loading" | "slow" | "stalled" | "ready" | "failed";
 
-function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }) {
+function InvestmentTerminal({ theme, symbol, onSymbolChange }: {
+  theme: Theme; symbol?: string; onSymbolChange: (symbol: string) => void;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const client = useQueryClient();
   const ai = useAIWorkspace();
@@ -180,6 +191,8 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
   const [load, setLoad] = useState<TerminalLoad>("loading");
   const heardFromTerminal = useRef(false);
   const lastProgress = useRef(0);
+
+  useLayoutEffect(() => () => onSymbolChange(""), [attempt, onSymbolChange]);
 
   useEffect(() => {
     themeRef.current = theme;
@@ -215,6 +228,10 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frame.current?.contentWindow) return;
       const type: unknown = event.data?.type;
+      if (type === "workbench.terminal.symbol") {
+        onSymbolChange(typeof event.data.symbol === "string" ? chartSymbolCode(event.data.symbol) : "");
+        return;
+      }
       if (type === "workbench.terminal.toggle-ai") {
         window.dispatchEvent(new Event("workbench:toggle-ai"));
         return;
@@ -248,13 +265,14 @@ function InvestmentTerminal({ theme, symbol }: { theme: Theme; symbol?: string }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [client]);
+  }, [client, onSymbolChange]);
 
   return (
     <div className="investment-terminal-shell">
       <iframe
         key={attempt}
         ref={frame}
+        data-ai-host=""
         title="投资终端"
         className="investment-terminal"
         allowFullScreen

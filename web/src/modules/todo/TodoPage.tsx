@@ -26,12 +26,13 @@ import {
   formatRecurrence,
   formatSnoozeTime,
   prepareTaskCreate,
+  quickTaskErrors,
   reminderLabel,
   snoozeTargetISO,
   type TaskDraft,
   type TaskDraftField,
 } from "./taskActions";
-import type { Recurrence, Reminder, Task, TaskPriority } from "./schema";
+import type { Recurrence, Task, TaskPriority } from "./schema";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -47,6 +48,8 @@ import { TaskCheck } from "./TaskCheck";
 import { EditTaskDialog } from "./EditTaskDialog";
 import { RemindersView } from "./RemindersView";
 import { cn } from "../../shared/cn";
+import { useAIWorkspace } from "../../shared/aiWorkspace";
+import { useNarrowWorkspace } from "../../shared/useNarrowWorkspace";
 import { APIError } from "../../shared/api";
 
 const LEGACY_WALLOS_PREFIX = "Wallos续费提醒 - ";
@@ -93,14 +96,6 @@ const GROUPS: { id: GroupId; title: string }[] = [
 ];
 
 const limitRunes = (value: string, max: number) => Array.from(value).slice(0, max).join("");
-const utf8 = new TextEncoder();
-
-function contentErrors(draft: TaskDraft, quickRepeat: string) {
-  const title = utf8.encode(draft.title.trim()).length > 300 ? "标题不能超过 300 字节" : undefined;
-  const description = utf8.encode(draft.description).length > 10000 ? "备注不能超过 10000 字节" : undefined;
-  const repeat = quickRepeat !== "none" && !draft.dueAt ? "设置重复须选择截止时间" : undefined;
-  return { title, description, repeat, invalid: Boolean(title || description || repeat) };
-}
 
 const VIEWS = [
   { id: "all", label: "全部", groups: ["overdue", "today", "week", "later", "none", "paused", "done"] },
@@ -117,17 +112,6 @@ type ViewId = (typeof VIEWS)[number]["id"];
 
 const MOBILE_PRIMARY_VIEWS: readonly ViewId[] = ["all", "today", "week", "recurring", "reminders"];
 const MOBILE_MORE_VIEWS: readonly ViewId[] = ["overdue", "later", "paused", "done"];
-
-function useIsMobileViews() {
-  const [mobile, setMobile] = useState(() => window.matchMedia("(max-width: 640px)").matches);
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 640px)");
-    const onChange = () => setMobile(query.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  return mobile;
-}
 
 const startOfDay = (date: Date, offset = 0) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset).getTime();
 
@@ -216,6 +200,17 @@ export default function TodoPage() {
   const titleInput = useRef<HTMLInputElement>(null);
   const editTrigger = useRef<HTMLElement | null>(null);
   const [editing, setEditing] = useState<Task | null>(null);
+  const ai = useAIWorkspace();
+  const editMode = !ai?.open ? "sheet" : ai.mobile ? "hidden" : "inline";
+
+  function restoreEditFocus() {
+    (editTrigger.current?.isConnected ? editTrigger.current : titleInput.current)?.focus();
+  }
+
+  function closeEdit() {
+    setEditing(null);
+    if (editMode === "inline") requestAnimationFrame(restoreEditFocus);
+  }
 
   const tasks = useTasks({ view: view.id, priority: priorityFilter, category: categoryFilter }, !isRemindersView);
   const taskCounts = useTaskCounts({ priority: priorityFilter, category: categoryFilter });
@@ -335,7 +330,7 @@ export default function TodoPage() {
     fallbackFocus: () => titleInput.current,
   });
 
-  const errors = contentErrors(newTask, quickRepeat);
+  const errors = quickTaskErrors(newTask, quickRepeat, quickReminder);
   const hasQuickOptions = Boolean(
     newTask.dueAt || newTask.description || newTask.category || newTask.priority !== "none" || quickRepeat !== "none" || quickReminder !== "none",
   );
@@ -346,7 +341,7 @@ export default function TodoPage() {
     if (errors.invalid || !newTask.title.trim() || create.isPending) return;
     const recurrence = parseQuickRecurrence(quickRepeat, newTask.dueAt);
     const reminders: ReminderCreateInput[] =
-      newTask.dueAt && quickReminder !== "none" ? [{ kind: "relative", offsetMinutes: Number(quickReminder) }] : [];
+      quickReminder !== "none" ? [{ kind: "relative", offsetMinutes: Number(quickReminder) }] : [];
     const draftWithRecurrence: TaskDraft = { ...newTask, recurrence };
     createAttempt.current = prepareTaskCreate(createAttempt.current, draftWithRecurrence, reminders);
     create.mutate(createAttempt.current);
@@ -367,17 +362,19 @@ export default function TodoPage() {
   };
 
   const now = useCurrentTime();
-  const isMobileViews = useIsMobileViews();
+  const root = useRef<HTMLDivElement>(null);
+  const compactViews = useNarrowWorkspace(root, 680);
   const grouped = new Map<GroupId, Task[]>();
   for (const task of items) {
     const group = groupOf(task, now);
     grouped.set(group, [...(grouped.get(group) ?? []), task]);
   }
 
-  const reminderByTask = new Map<string, Reminder[]>();
-  for (const r of pendingReminders.data?.items ?? []) {
+  const reminderByTask = new Map<string, number>();
+  const pendingItems = pendingReminders.data?.pages.flatMap((page) => page.items) ?? [];
+  for (const r of pendingItems) {
     if (!r.taskId) continue;
-    reminderByTask.set(r.taskId, [...(reminderByTask.get(r.taskId) ?? []), r]);
+    reminderByTask.set(r.taskId, (reminderByTask.get(r.taskId) ?? 0) + 1);
   }
 
   const groups = taskCounts.data;
@@ -391,9 +388,9 @@ export default function TodoPage() {
         recurring: groups.recurring,
         paused: groups.paused,
         done: groups.done,
-        reminders: pendingReminders.data?.items.length ?? 0,
+        reminders: pendingItems.length,
       }
-    : { all: 0, overdue: 0, today: 0, week: 0, later: 0, recurring: 0, paused: 0, done: 0, reminders: 0 };
+    : { all: 0, overdue: 0, today: 0, week: 0, later: 0, recurring: 0, paused: 0, done: 0, reminders: pendingItems.length };
 
   const visible = GROUPS.filter((group) => (view.groups as readonly GroupId[]).includes(group.id) && grouped.get(group.id)?.length);
   const viewLink = (nextView: ViewId) => {
@@ -406,6 +403,14 @@ export default function TodoPage() {
     const query = next.toString();
     return query ? `/todo?${query}` : "/todo";
   };
+
+  const viewItems = VIEWS.map(({ id, label }) => ({
+    id,
+    label,
+    count: counts[id],
+    hasMore: id === "reminders" && pendingReminders.hasNextPage,
+    to: viewLink(id),
+  }));
 
   const applyFilters = (nextPriority: "" | TaskPriority, nextCategory: string) => {
     const next = new URLSearchParams(params);
@@ -421,8 +426,8 @@ export default function TodoPage() {
   const todayReminders = agenda.data?.reminders ?? [];
   const showTodayReminders = !isRemindersView && (view.id === "all" || view.id === "today") && todayReminders.length > 0;
 
-  return (
-    <div className="page page-constrained todo-page">
+  const page = (
+    <div ref={root} className="page page-constrained todo-page" inert={Boolean(editing && editMode === "inline")}>
       <PageHeader
         title="待办"
         action={
@@ -472,40 +477,17 @@ export default function TodoPage() {
       />
 
       <div className="toolbar">
-        {isMobileViews ? (
+        {compactViews ? (
           <div className="todo-views-mobile">
-            <Tabs
-              label="待办视图"
-              value={view.id}
-              items={VIEWS.filter((item) => MOBILE_PRIMARY_VIEWS.includes(item.id)).map((item) => ({
-                id: item.id,
-                label: item.label,
-                count: counts[item.id],
-                to: viewLink(item.id),
-              }))}
-            />
+            <Tabs label="待办视图" value={view.id} items={viewItems.filter((item) => MOBILE_PRIMARY_VIEWS.includes(item.id))} />
             <MobileMoreViews
               activeId={view.id}
-              items={VIEWS.filter((item) => MOBILE_MORE_VIEWS.includes(item.id)).map((item) => ({
-                id: item.id,
-                label: item.label,
-                count: counts[item.id],
-                to: viewLink(item.id),
-              }))}
+              items={viewItems.filter((item) => MOBILE_MORE_VIEWS.includes(item.id))}
               hasOverdue={counts.overdue > 0}
             />
           </div>
         ) : (
-          <Tabs
-            label="待办视图"
-            value={view.id}
-            items={VIEWS.map((item) => ({
-              id: item.id,
-              label: item.label,
-              count: counts[item.id],
-              to: viewLink(item.id),
-            }))}
-          />
+          <Tabs label="待办视图" value={view.id} items={viewItems} />
         )}
       </div>
 
@@ -575,6 +557,8 @@ export default function TodoPage() {
               <div className="composer-opts">
                 <TodoDeadline
                   value={newTask.dueAt ?? ""}
+                  aria-invalid={Boolean(errors.dueAt)}
+                  aria-describedby={errors.dueAt ? "new-deadline-error" : undefined}
                   onChange={(value) => changeNewTask("dueAt", value ? new Date(value).toISOString() : null)}
                 />
                 <Select
@@ -634,9 +618,9 @@ export default function TodoPage() {
               {errors.description}
             </p>
           )}
-          {errors.repeat && (
-            <p className="mb-2 field-error" role="alert">
-              {errors.repeat}
+          {errors.dueAt && (
+            <p id="new-deadline-error" className="mb-2 field-error" role="alert">
+              {errors.dueAt}
             </p>
           )}
 
@@ -666,7 +650,8 @@ export default function TodoPage() {
                     task={task}
                     now={now}
                     overdue={group.id === "overdue"}
-                    reminders={reminderByTask.get(task.id) ?? []}
+                    reminderCount={reminderByTask.get(task.id) ?? 0}
+                    partialReminders={pendingReminders.hasNextPage}
                     onToggle={() => toggle(task)}
                     onTogglePause={() => togglePause.mutate(task)}
                     onEdit={(element) => edit(task, element)}
@@ -686,22 +671,29 @@ export default function TodoPage() {
         </>
       )}
 
+      <ConfirmDialog {...deletion.dialogProps} />
+    </div>
+  );
+
+  return (
+    <>
+      {page}
       {editing && (
         <EditTaskDialog
+          mode={editMode}
           key={editing.id}
           task={editing}
           pending={update.isPending}
-          onClose={() => setEditing(null)}
-          onCloseAutoFocus={() => editTrigger.current?.focus()}
+          onClose={closeEdit}
+          onCloseAutoFocus={restoreEditFocus}
           onSave={async (input) => {
             await update.mutateAsync(input);
-            setEditing(null);
+            closeEdit();
             toast.success("待办已保存");
           }}
         />
       )}
-      <ConfirmDialog {...deletion.dialogProps} />
-    </div>
+    </>
   );
 }
 
@@ -844,7 +836,8 @@ function TaskRow({
   task,
   now,
   overdue,
-  reminders,
+  reminderCount,
+  partialReminders,
   onToggle,
   onTogglePause,
   onEdit,
@@ -853,7 +846,8 @@ function TaskRow({
   task: Task;
   now: Date;
   overdue: boolean;
-  reminders: Reminder[];
+  reminderCount: number;
+  partialReminders: boolean;
   onToggle: () => void;
   onTogglePause: () => void;
   onEdit: (element: HTMLElement) => void;
@@ -888,10 +882,10 @@ function TaskRow({
             {formatRecurrence(task.recurrence)}
           </Badge>
         )}
-        {reminders.length > 0 && (
-          <Badge tone="info" aria-label={`${reminders.length} 个待触发提醒`}>
+        {reminderCount > 0 && (
+          <Badge tone="info" aria-label={partialReminders ? "有待触发提醒" : `${reminderCount} 个待触发提醒`}>
             <Bell size={11} aria-hidden="true" />
-            {reminders.length}
+            {!partialReminders && reminderCount}
           </Badge>
         )}
         <PriorityBadge priority={task.priority} />

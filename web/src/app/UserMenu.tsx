@@ -82,6 +82,11 @@ export function UserMenu({
         }}
         onKeyDown={(event) => {
           pointer.current = false;
+          if (open && event.key === "Escape") {
+            event.preventDefault();
+            closeAndFocus();
+            return;
+          }
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           event.preventDefault();
           setOpen(true);

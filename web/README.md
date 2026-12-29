@@ -42,8 +42,10 @@ src/assets/fonts/       本地打包的 Outfit 标题字体（woff2 与 SIL OFL 
 - 个人设置 `/settings` 包含外观、业务、通知推送、开放接入、账户安全；后台设置 `/admin/settings` 包含用户管理、业务管理、AI 服务、通知服务、数据与运行。后台先检查角色再挂载管理查询。两页共用左侧吸顶分类与右侧分区布局，`?tab=` 定位分类，`?tab=modules&module=<id>` 打开各自作用范围的业务弹窗。旧 `/settings?tab=ai|users|data` 只为管理员重定向后台，个人投资链接仍指向本人授权。OAuth 外部应用授权确认页挂载在 `/oauth/authorize`。
 - 业务设置弹窗使用统一 Dialog 规范，支持 Escape、遮罩及关闭按钮，接入 `useReportDirty` 拦截未保存草稿关闭，并将焦点还给触发按钮。
 - 通知的查看、已读、归档使用共享 Button/ButtonLink 的 ghost 紧凑规格；业务只提供 actionRoute 和 actionLabel。
-- 主区宽度不超过 760px 时设置分类变为横向滚动胶囊，避免纵向溢出；新增页面检查宽屏、右侧 AI 分栏缩窄及移动窄屏宽度。
-- `/investment` 只显示图表，价格监控在 `/investment/monitor`。行情路由见[投资模块](../doc/modules/investment.md#行情来源与权限)。
+- 布局断点使用 `@container workspace`，需要切换组件时用 `useNarrowWorkspace` 观察同一主区。桌面端 AI 分栏下，待办详情与窄栏文章阅读保留在主区。全屏 AI 暂停主区交互，左侧导航仍可用。
+- 待办快速创建选择提醒或重复周期后须选择截止时间。提醒列表与待办详情均通过 `nextCursor` 分页，尚有下一页时待触发计数附加 `+`。
+- 设置页默认保留页首，主区宽度不超过 760px 时分类变为横向滚动胶囊。
+- `/investment` 只显示图表，图表通过同源消息将当前标的同步到 AI 页面位置。价格监控在 `/investment/monitor`。行情路由见[投资模块](../doc/modules/investment.md#行情来源与权限)。
 - 富途与 Schwab App 配置在 `/admin/settings?tab=modules&module=investment`，本人 OAuth 在 `/settings?tab=modules&module=investment`。只读行情不能启用账户、持仓、订单或交易；总览行情卡可显示本人自选及数据源，资产快照仍按券商授权状态展示。富途代码查询使用精确美股/ETF 代码，不提供全市场模糊搜索。
 
 ## 开发与构建

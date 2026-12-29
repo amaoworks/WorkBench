@@ -17,8 +17,7 @@ import {
   useConversationMessages,
   useConversations,
 } from "./queries";
-import type { AIPageContext } from "./queries";
-export type { AIPageContext } from "./queries";
+import type { AIPageContext } from "../../shared/aiWorkspace";
 import type { ConversationMessage } from "./schema";
 
 type Message = ConversationMessage & { active?: boolean };
@@ -469,12 +468,12 @@ export function AIPanel({
   return (
     <aside
       aria-label="AI 工作区"
+      tabIndex={-1}
       className={cn("ai-workspace", fullscreen && "is-fullscreen", resizing && "is-resizing")}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
+        if (!fullscreen && event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          if (fullscreen) onToggleFullscreen();
-          else onClose();
+          onClose();
         }
       }}
     >

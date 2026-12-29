@@ -401,7 +401,8 @@ export function InvestmentPreview() {
   const [attempt, setAttempt] = useState(0);
   const [executions, setExecutions] = useState<Execution[]>();
   const [connection, setConnection] = useState<Connection>("connecting");
-  const [sideTab, setSideTab] = useState<SideTab | null>("watchlist");
+  const [watchlistOpen, setWatchlistOpen] = useState({ normal: true, compact: false });
+  const [sideTool, setSideTool] = useState<"order" | "monitor" | null>(null);
   const [lastSideTab, setLastSideTab] = useState<SideTab>("watchlist");
   const [sideWidth, setSideWidth] = usePaneSize("workbench.tv.sideWidth", 296, 232, 480);
   const [detailsHeight, setDetailsHeight] = usePaneSize("workbench.tv.detailsHeight", 256, 150, 480);
@@ -481,6 +482,23 @@ export function InvestmentPreview() {
   }, [theme]);
 
   const [hostAI, setHostAI] = useState({ show: false, open: false, busy: false });
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 900px)").matches);
+  const sideMode = hostAI.show && hostAI.open && narrow ? "compact" : "normal";
+  const sideTab = sideTool ?? (watchlistOpen[sideMode] ? "watchlist" : null);
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 900px)");
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  const currentSymbol = locked ? undefined : settings.selection?.symbol;
+  useEffect(() => {
+    if (window.parent !== window) {
+      window.parent.postMessage({ type: "workbench.terminal.symbol", symbol: currentSymbol }, location.origin);
+    }
+  }, [currentSymbol]);
 
   useEffect(() => {
     const receiveHostMessage = (event: MessageEvent) => {
@@ -567,16 +585,18 @@ export function InvestmentPreview() {
   }
 
   function switchSideTab(tab: SideTab) {
-    setSideTab(current => {
-      if (current === tab) return null;
-      setLastSideTab(tab);
-      return tab;
-    });
+    openSideTab(effectiveSideTab === tab ? null : tab);
   }
 
-  function openSideTab(tab: SideTab) {
-    setLastSideTab(tab);
-    setSideTab(tab);
+  function openSideTab(tab: SideTab | null) {
+    if (tab) setLastSideTab(tab);
+    // Keep active order and monitor drafts mounted when resizing across the breakpoint.
+    if (tab === "order" || tab === "monitor") {
+      setSideTool(tab);
+      return;
+    }
+    setSideTool(null);
+    setWatchlistOpen(current => ({ ...current, [sideMode]: tab === "watchlist" }));
   }
 
   function openOrderPanel(draft: Omit<OrderDraftSeed, "nonce">) {
@@ -850,7 +870,7 @@ export function InvestmentPreview() {
             title={sideOpen ? "隐藏右侧栏" : "显示右侧栏"}
             aria-label={sideOpen ? "隐藏右侧栏" : "显示右侧栏"}
             aria-pressed={sideOpen}
-            onClick={() => setSideTab(current => current ? null : (lastSideTab === "order" && !canTrade ? "watchlist" : lastSideTab))}
+            onClick={() => openSideTab(sideOpen ? null : (lastSideTab === "order" && !canTrade ? "watchlist" : lastSideTab))}
           >
             <PanelRight size={15} />
           </button>
@@ -860,6 +880,7 @@ export function InvestmentPreview() {
               <button
                 type="button"
                 className="tv-tool-btn tv-ai-btn"
+                data-ai-trigger=""
                 title={`${hostAI.open ? "收起 AI" : "打开 AI"} (${aiShortcut.label})`}
                 aria-label={
                   hostAI.open ? "收起 AI 工作区" : hostAI.busy ? "打开 AI 工作区（回复生成中）" : "打开 AI 工作区"
