@@ -2,7 +2,7 @@
 
 Workbench 把待办、RSS 阅读、投资行情和 AI 助手放在同一个个人工作台中。可在本机使用 SQLite，也可为多位用户部署 PostgreSQL。每位用户拥有独立的待办、订阅、券商授权、通知和对话记录。
 
-[下载 Linux 版](https://github.com/amaoworks/WorkBench/releases/latest) · [Docker 部署](#docker-compose) · [更新说明](doc/releases/v0.4.2.md) · [使用与开发文档](doc/README.md)
+[下载 Linux 版](https://github.com/amaoworks/WorkBench/releases/latest) · [Docker 部署](#docker-compose) · [更新说明](doc/releases/v0.6.0.md) · [使用与开发文档](doc/README.md)
 
 <p align="center">
   <img src="doc/images/overview.png" width="76%" alt="桌面浅色总览，包含待办、通知和资讯" />
@@ -19,7 +19,7 @@ Workbench 把待办、RSS 阅读、投资行情和 AI 助手放在同一个个�
 
 ```bash
 set -eu
-VERSION=v0.4.2
+VERSION=v0.6.0
 case "$(uname -m)" in
   x86_64) ARCH=amd64 ;;
   aarch64|arm64) ARCH=arm64 ;;
@@ -40,11 +40,11 @@ cd "$NAME"
 
 ### Docker Compose
 
-在空目录部署发布镜像。Compose 默认启动 PostgreSQL 17 和启用密码登录的 Workbench。首次部署使用以下命令生成数据库密码。
+在空目录下载并校验 [Release 部署包](https://github.com/amaoworks/WorkBench/releases/latest)。默认使用同版本发布镜像和内置 PostgreSQL 17。首次部署生成数据库密码，保存在 `.env`。
 
 ```bash
 set -eu
-VERSION=v0.4.2
+VERSION=v0.6.0
 BASE="https://github.com/amaoworks/WorkBench/releases/download/$VERSION"
 FILE="workbench_${VERSION}_deployment.tar.gz"
 curl -fLO "$BASE/$FILE"
@@ -54,10 +54,12 @@ tar -xzf "$FILE"
 umask 077
 test ! -e .env
 PASSWORD=$(openssl rand -hex 24)
-printf 'POSTGRES_PASSWORD=%s\nWORKBENCH_VERSION=%s\n' "$PASSWORD" "$VERSION" > .env
-docker compose -f compose.image.yaml up -d
-docker compose -f compose.image.yaml logs workbench
+sed "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$PASSWORD/" .env.example > .env
+docker compose up -d
+docker compose logs workbench
 ```
+
+[SQLite 或外部 PostgreSQL](doc/deployment.md#独立应用) 在 `.env` 设置 `COMPOSE_FILE=compose.app.yaml`，只启动 Workbench。旧版部署包沿用包内说明。
 
 访问 `http://127.0.0.1:8080`，使用 `admin` 和日志中的初始密码登录并改密。请妥善保存 `.env`。升级时沿用原密码和数据卷，先阅读[备份与恢复](doc/deployment.md#升级备份与恢复)。反代部署需设置 `WORKBENCH_PUBLIC_URL`，详见[部署指南](doc/deployment.md)。
 
@@ -88,12 +90,12 @@ docker compose -f compose.image.yaml logs workbench
 | `./scripts/dev.sh -auth password -listen 127.0.0.1:9090` | 启动 Go 后端与 Vite 开发服务器（前端默认 `http://127.0.0.1:5173`，支持热更新） |
 | `./scripts/db-manage.sh init` | 在 Docker 中初始化本地开发用 PostgreSQL 并生成 `.env.dev-pg`（配合 `./scripts/dev.sh --config .env.dev-pg`） |
 | `./scripts/test.sh` | 仓库基准检查：sqlc 漂移、Go 测试、前端/终端 lint、前后端契约测试与前端生产构建 |
-| `./scripts/build.sh` | 构建前端生产产物并编译根目录 `./workbench` 静态二进制文件 |
+| `./scripts/build.sh` | 构建前端，生成 `./workbench` 和 `ai-runtime/runtime.mjs` |
 | `sqlc generate` | 修改 `migrations/` 或 `query/*.sql` 后重新生成 SQL 代码 |
 
 通过外部域名调试开发模式时，反向代理上游须指向 **Vite 前端端口** 并开启 WebSocket 支持，同时传入 `-public-url` 与 `-allowed-host`。完整参数、配置文件与浏览器 E2E 回归说明见[开发脚本](scripts/README.md)与[配置与运行](doc/configuration.md)。
 
-源码容器构建使用 [compose.yaml](compose.yaml)。CI、双架构打包和版本发布步骤见[维护文档](doc/deployment.md#github-actions-编译与发布)。版权与随附资源的许可见 [LICENSE.md](LICENSE.md)。
+源码容器构建见[从源码构建](doc/deployment.md#从源码构建)。CI 和双架构打包见[发布指南](doc/release.md)。版权与随附资源的许可见 [LICENSE.md](LICENSE.md)。
 
 ## 目录结构
 
@@ -109,7 +111,7 @@ web/src/modules/        业务前端页面、Widget、设置、查询与 Schema
 web/src/                应用外壳、平台页面、共享组件与工具
 ai-runtime/             轻量 Node.js Pi AI 运行时源码与构建脚本（产物 `dist/runtime.mjs`）
 client/                 Android 工程骨架与 iOS 接入方案
-deploy/                 systemd、Nginx/Caddy 反代与容器网络覆盖示例
+deploy/                 systemd、反向代理、源码构建和低内存配置
 scripts/                开发联调、构建发布、契约检查与浏览器回归脚本
 doc/                    架构设计、业务开发、部署配置与接口文档
 ```
@@ -119,5 +121,5 @@ doc/                    架构设计、业务开发、部署配置与接口文�
 完整索引见[文档入口](doc/README.md)：
 
 - **架构与开发**：[架构与目录](doc/architecture.md) · [业务开发指南](doc/business-development.md) · [接口与契约](doc/contracts.md) · [数据设计](doc/data-model.md) · [前端界面规范](doc/frontend-guidelines.md) · [文案与文档规范](doc/copywriting-guidelines.md) · [AI 协作指南](AGENTS.md)
-- **运维与安全**：[部署与发布](doc/deployment.md) · [配置与运行](doc/configuration.md) · [YPASS 单点登录](doc/ypass.md) · [安全边界](doc/security.md) · [用户与权限](doc/multi-user.md)
+- **运维与安全**：[部署指南](doc/deployment.md) · [发布指南](doc/release.md) · [配置与运行](doc/configuration.md) · [YPASS 单点登录](doc/ypass.md) · [安全边界](doc/security.md) · [用户与权限](doc/multi-user.md)
 - **业务与客户端**：[Todo](doc/modules/todo.md) · [Investment](doc/modules/investment.md) · [资讯](doc/modules/news.md) · [外部通知](doc/notifications.md) · [开放 API 与 MCP](doc/open-api.md) · [移动端接入](doc/mobile.md)（[OpenAPI](doc/mobile.openapi.yaml) · [客户端路线](client/README.md)）

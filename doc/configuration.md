@@ -1,6 +1,6 @@
 # 配置与运行
 
-配置入口是 [cmd/workbench/main.go](../cmd/workbench/main.go)、[app/config.go](../internal/app/config.go) 和 [app/settings.go](../internal/app/settings.go)。应用仅监听 HTTP，HTTPS 由反向代理提供。二进制安装、Compose、systemd、代理配置和 Actions 发布见[部署与发布](deployment.md)。部署参数在启动时读取；业务开关、AI、外观和总览布局保存到当前工作空间。
+配置入口是 [cmd/workbench/main.go](../cmd/workbench/main.go)、[app/config.go](../internal/app/config.go) 和 [app/settings.go](../internal/app/settings.go)。应用仅监听 HTTP，HTTPS 由反向代理提供。安装与反代见[部署指南](deployment.md)，打包与发布见[发布指南](release.md)。部署参数在启动时读取；业务开关、AI、外观和总览布局保存到当前工作空间。
 
 ```bash
 set -a
@@ -18,7 +18,7 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 ./workbench
 ```
 
-构建脚本执行 `npm ci`、TypeScript/Vite 构建，再编译 Go。前端输出到 `internal/webui/dist/` 并嵌入程序。已有前端和 sqlc 生成产物时也可直接 `go build -o workbench ./cmd/workbench`；修改前端后须先重新构建前端。
+构建脚本安装依赖，构建前端和 AI 运行文件，再编译 Go。前端输出到 `internal/webui/dist/` 并嵌入程序。已有前端和 sqlc 生成产物时也可直接 `go build -o workbench ./cmd/workbench`；修改前端后须先重新构建前端。
 
 默认访问 `http://127.0.0.1:8080`，并使用 SQLite 数据库 `~/.workbench/data.db`。修改端口：
 
@@ -68,7 +68,7 @@ Go 版本以 [go.mod](../go.mod) 为准，当前为 1.27.1。前端使用 Node.j
 
 AI 保存后，数据库中的整套设置优先于上述环境变量。启动配置不覆盖工作空间里已经保存的业务设置。
 
-移动推送凭据在启动时从文件读取，不写入工作空间数据库。Compose 可将凭据放在宿主机 `secrets/`，取消对应只读挂载注释，并在 `.env` 中启用需要的服务商：
+移动推送凭据在启动时从文件读取，不写入工作空间数据库。Compose 可将凭据放在宿主机 `secrets/`，在 [`compose.override.yaml`](deployment.md#自定义挂载) 中添加只读挂载，并在 `.env` 中启用需要的服务商：
 
 ```dotenv
 WORKBENCH_MOBILE_PUSH_ENABLED=true
@@ -84,7 +84,7 @@ APNs 与 FCM 可单独启用。启用总开关后，已配置服务商的必填�
 
 容器以 UID/GID `65532:65532` 运行。使用上面的 bind mount 示例前，应让凭据文件归该 UID/GID 所有并设置为 `0600`；原生或 systemd 部署则归 Workbench 运行用户所有。不要把凭据提交到仓库或复制进镜像。
 
-原生运行默认使用 SQLite。仓库根目录的 Compose 默认启动 PostgreSQL 17 Alpine 并自动创建数据库，数据库类型和 DSN 可通过环境变量调整。其他 PostgreSQL 部署仅用于新工作空间，数据库须在启动前创建。连接串只通过环境变量传入，避免出现在进程命令行中；远程服务通常启用 TLS，例如：
+原生运行默认使用 SQLite。`compose.yaml` 默认启动 PostgreSQL 17 Alpine 并自动创建数据库。SQLite 与外部 PostgreSQL 使用 [`compose.app.yaml`](deployment.md#独立应用)，分别使用默认的 `sqlite` 或显式设置 `WORKBENCH_DB_DRIVER=postgres` 和外部连接串。其他 PostgreSQL 部署仅用于新工作空间，数据库须在启动前创建。连接串只通过环境变量传入，避免出现在进程命令行中；远程服务通常启用 TLS，例如：
 
 ```bash
 export WORKBENCH_DB_DRIVER=postgres
@@ -95,7 +95,7 @@ export WORKBENCH_DATA='./data/data.db'
 
 开发时可执行 `./scripts/db-manage.sh init` 在 Docker 中创建只监听 `127.0.0.1` 的 PostgreSQL，并生成可直接用于 `./scripts/dev.sh --config .env.dev-pg` 的完整开发配置；`start`、`stop`、`status`、`uninit` 管理该容器，见[开发脚本 - PostgreSQL 开发库](../scripts/README.md#postgresql-开发库)。应用不会把现有 SQLite 数据自动迁移到 PostgreSQL。PostgreSQL 部署仍需持久化 `WORKBENCH_DATA` 的父目录，其中保存图表缓存等本地文件。
 
-`local` 仅接受 loopback 监听，适用于本机试用。配置 `public-url` 必须使用 `password`，且外部地址必须是 HTTPS origin。password 模式默认拒绝非 loopback 的纯 HTTP 监听；仅在受控网络中可显式设置 `WORKBENCH_ALLOW_INSECURE_HTTP=true`。二进制服务器部署通常仍监听 loopback，容器内监听 `0.0.0.0:8080`。Compose 默认允许容器内 HTTP，同时只向宿主机 `127.0.0.1` 发布端口。
+`local` 仅接受 loopback 监听，适用于本机试用。配置 `public-url` 时使用 `password` 或 `oidc`，且外部地址必须是 HTTPS origin。password 模式默认拒绝非 loopback 的纯 HTTP 监听；仅在受控网络中可显式设置 `WORKBENCH_ALLOW_INSECURE_HTTP=true`。二进制服务器部署通常仍监听 loopback，容器内监听 `0.0.0.0:8080`。Compose 默认允许容器内 HTTP，同时只向宿主机 `127.0.0.1` 发布端口。
 
 ```bash
 ./workbench -auth password -listen 127.0.0.1:8080 \
@@ -104,7 +104,7 @@ export WORKBENCH_DATA='./data/data.db'
 
 外部地址的 Host 自动加入允许列表，显式配置的 `allowed-host` 可添加其他 Host。未配置外部地址及允许列表时，默认允许监听地址；loopback 监听还允许同端口的 `localhost`、`127.0.0.1` 和 `[::1]`。Host 校验使用请求实际发送的 `host[:port]`，反代必须保留原始 Host。
 
-`WORKBENCH_CORS_ALLOW_ORIGIN` 为浏览器跨来源访问设置白名单。每项必须是完整 HTTP/HTTPS origin；不支持通配符。启用 HTTPS 外部地址时，白名单也必须全部使用 HTTPS。中间件处理预检请求、凭据响应头和 CSRF 来源白名单。HTTPS 部署配置 CORS 白名单时，Session 和 CSRF Cookie 使用 `SameSite=None`；其他部署保持 `SameSite=Strict`。纯 HTTP 跨站请求仍可能受浏览器 Cookie 限制，可使用同站点的不同端口。Session/CSRF 安全属性依据 `public-url` 计算，应用不信任动态 `X-Forwarded-*` 请求头。反代 Nginx/Caddy 配置、WebSocket 与 SSE 缓冲要求详见[部署与发布 - 反向代理](deployment.md#反向代理)，请求保护边界见[安全边界](security.md)。
+`WORKBENCH_CORS_ALLOW_ORIGIN` 为浏览器跨来源访问设置白名单。每项必须是完整 HTTP/HTTPS origin；不支持通配符。启用 HTTPS 外部地址时，白名单也必须全部使用 HTTPS。中间件处理预检请求、凭据响应头和 CSRF 来源白名单。HTTPS 部署配置 CORS 白名单时，Session 和 CSRF Cookie 使用 `SameSite=None`；其他部署保持 `SameSite=Strict`。纯 HTTP 跨站请求仍可能受浏览器 Cookie 限制，可使用同站点的不同端口。Session/CSRF 安全属性依据 `public-url` 计算，应用不信任动态 `X-Forwarded-*` 请求头。反代 Nginx/Caddy 配置、WebSocket 与 SSE 缓冲要求详见[反向代理](deployment.md#反向代理)，请求保护边界见[安全边界](security.md)。
 
 旧的 `-tls-cert` 和 `-tls-key` 参数已移除，TLS 统一由反向代理终止。可在「后台设置 → 数据与运行」查看当前生效的监听地址、数据库类型、数据库路径（仅 SQLite；PostgreSQL 不显示本地数据路径）、认证模式与外部 Host。
 

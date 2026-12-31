@@ -27,7 +27,10 @@ function buildArtifacts(root) {
     for (const name of ['scripts', 'doc', 'deploy']) mkdirSync(join(root, name));
     copyFileSync(releaseScript, join(root, 'scripts/release.sh'));
     mkdirSync(join(root, 'web/public'), { recursive: true });
-    for (const name of ['README.md', 'LICENSE.md', 'web/public/OFL.txt', '.env.example', 'compose.image.yaml']) writeFileSync(join(root, name), 'fixture\n');
+    for (const name of ['README.md', 'LICENSE.md', 'web/public/OFL.txt']) writeFileSync(join(root, name), 'fixture\n');
+    for (const name of ['scripts/package.sh', '.env.example', 'compose.yaml', 'compose.app.yaml', 'deploy/compose.build.yaml']) {
+        copyFileSync(new URL('../' + name, import.meta.url), join(root, name));
+    }
     for (const arch of ['amd64', 'arm64']) {
         const directory = join(root, 'builds', arch);
         mkdirSync(directory, { recursive: true });
@@ -36,6 +39,24 @@ function buildArtifacts(root) {
     }
     return { ...process.env, VERSION: version, COMMIT: 'fixture', BUILD_ARTIFACTS_DIR: join(root, 'builds') };
 }
+
+test('Linux packages include the executable, AI runtime, service template and licenses', t => {
+    const root = fixture(t);
+    buildArtifacts(root);
+    const name = `workbench_${version}_linux_amd64`;
+    mkdirSync(join(root, name, 'ai-runtime'), { recursive: true });
+    writeFileSync(join(root, name, 'workbench'), 'binary');
+    writeFileSync(join(root, name, 'ai-runtime/runtime.mjs'), 'runtime');
+    writeFileSync(join(root, 'deploy/workbench.service'), 'service');
+    const result = spawnSync('sh', ['-ec', '. ./scripts/package.sh; package_linux "$1" linux.tar.gz', 'sh', name], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const entries = spawnSync('tar', ['-tzf', 'linux.tar.gz'], { cwd: root, encoding: 'utf8' });
+    assert.equal(entries.status, 0, entries.stderr);
+    for (const file of ['workbench', 'ai-runtime/runtime.mjs', 'deploy/workbench.service', 'web/public/OFL.txt', 'LICENSE.md']) {
+        assert(entries.stdout.split('\n').includes(`${name}/${file}`), file);
+    }
+    assert.doesNotMatch(entries.stdout, /compose\.build\.yaml/);
+});
 
 test('release packages reuse the verified binary archives without a source build', t => {
     const root = fixture(t), env = buildArtifacts(root);
@@ -51,6 +72,12 @@ test('release packages reuse the verified binary archives without a source build
     assert.equal(deployment.status, 0, deployment.stderr);
     assert.match(deployment.stdout, /^web\/public\/OFL\.txt$/m);
     assert.match(deployment.stdout, /^LICENSE\.md$/m);
+    assert.match(deployment.stdout, /^compose\.yaml$/m);
+    assert.match(deployment.stdout, /^compose\.app\.yaml$/m);
+    assert.doesNotMatch(deployment.stdout, /compose\.build\.yaml/);
+    const example = spawnSync('tar', ['-xOzf', `workbench_${version}_deployment.tar.gz`, '.env.example'], { cwd: output, encoding: 'utf8' });
+    assert.equal(example.status, 0, example.stderr);
+    assert(example.stdout.split('\n').includes(`WORKBENCH_VERSION=${version}`));
     const checked = spawnSync('sha256sum', ['--check', 'SHA256SUMS'], { cwd: output, encoding: 'utf8' });
     assert.equal(checked.status, 0, checked.stderr);
 });

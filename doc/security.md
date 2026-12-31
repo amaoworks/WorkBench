@@ -1,6 +1,6 @@
 # 当前安全边界
 
-本文根据 [auth](../internal/foundation/auth/auth.go)、[设备令牌](../internal/foundation/auth/token.go)、[WebView 换票](../internal/foundation/auth/browser_grant.go)、[密码变更](../internal/foundation/auth/change_password.go)、[设置](../internal/app/settings.go)、[数据库](../internal/foundation/database/database.go) 和 [AI runtime](../internal/capabilities/ai/runtime.go) 描述实际行为。移动客户端约定见[移动端接入](mobile.md)，部署步骤见[部署与发布](deployment.md)，参数见[配置与运行](configuration.md)。
+本文根据 [auth](../internal/foundation/auth/auth.go)、[设备令牌](../internal/foundation/auth/token.go)、[WebView 换票](../internal/foundation/auth/browser_grant.go)、[密码变更](../internal/foundation/auth/change_password.go)、[设置](../internal/app/settings.go)、[数据库](../internal/foundation/database/database.go) 和 [AI runtime](../internal/capabilities/ai/runtime.go) 描述实际行为。移动客户端约定见[移动端接入](mobile.md)，部署步骤见[部署指南](deployment.md)，参数见[配置与运行](configuration.md)。
 
 ## 认证和请求
 

@@ -91,6 +91,7 @@ Workbench 是本地优先、支持多用户的个人工作台，采用 Go 模块
 * **数据库模型与维护**：[doc/data-model.md](doc/data-model.md)
 * **文案与文档规范**：[doc/copywriting-guidelines.md](doc/copywriting-guidelines.md)
 * **前端界面规范**：[doc/frontend-guidelines.md](doc/frontend-guidelines.md)
-* **部署与运维发布**：[doc/deployment.md](doc/deployment.md)
+* **部署与运维**：[doc/deployment.md](doc/deployment.md)
+* **构建与发布**：[doc/release.md](doc/release.md)
 * **配置参数与运行日志**：[doc/configuration.md](doc/configuration.md)
 * **安全边界与鉴权模型**：[doc/security.md](doc/security.md)

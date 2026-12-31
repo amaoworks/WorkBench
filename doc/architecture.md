@@ -56,10 +56,12 @@ web/src/
   shared/                      HTTP 客户端、平台共享 schema、工具
   styles.css                   主题变量与共享样式
   assets/fonts/                本地打包的 Outfit 标题字体（woff2 与 SIL OFL 许可证）
-deploy/                        systemd、反向代理与 Compose 网络配置
+deploy/                        systemd、反向代理、源码构建与低内存配置
 ai-runtime/                    轻量 Node.js Pi AI Runtime（`@earendil-works/pi-ai` + `@earendil-works/pi-agent-core`）
 .github/workflows/             CI 验证与版本标签发布
-Dockerfile / compose.yaml       镜像构建与单实例容器部署
+Dockerfile                     应用镜像构建
+compose.yaml                   发布镜像与内置 PostgreSQL
+compose.app.yaml               公共应用配置，可独立运行 SQLite 或连接外部 PostgreSQL
 examples/external-module/      独立进程的外部模块协议示例（不编入核心）
 scripts/                       构建、发布、部署验证与浏览器回归脚本
 doc/                           当前设计和使用开发说明
@@ -93,7 +95,7 @@ contracts → 标准库
 
 注册目录先在内存收集并校验，失败时不发布可用目录。模块迁移在注册目录构建前执行，不与全部注册操作组成一个可回滚事务。
 
-`App.Run` 绑定 HTTP 监听地址，启动调度器、事件投递和 HTTP 服务，再调用模块声明的 `ModuleStartup.OnStarted`；后台初始化随运行 context 结束。模块资源的会话加载与响应包装通过 `ModuleSessionPolicyProvider` 声明。HTTPS 在反向代理处终止，应用以固定外部 URL 配置 Cookie 和来源校验；部署形态与发布流程见[部署与发布](deployment.md)。退出时先调用 `scheduler.Shutdown` 取消并等待在途定时与补跑任务结束，再由 Registry 关闭业务入口、外部模块探测与代理 WebSocket，并按构造顺序逆序释放内置模块生命周期资源；随后关闭 HTTP 服务与数据库。宿主退出不会把外部模块改写为用户停用。
+`App.Run` 绑定 HTTP 监听地址，启动调度器、事件投递和 HTTP 服务，再调用模块声明的 `ModuleStartup.OnStarted`；后台初始化随运行 context 结束。模块资源的会话加载与响应包装通过 `ModuleSessionPolicyProvider` 声明。HTTPS 在反向代理处终止，应用以固定外部 URL 配置 Cookie 和来源校验；部署方式见[部署指南](deployment.md)，发布流程见[发布指南](release.md)。退出时先调用 `scheduler.Shutdown` 取消并等待在途定时与补跑任务结束，再由 Registry 关闭业务入口、外部模块探测与代理 WebSocket，并按构造顺序逆序释放内置模块生命周期资源；随后关闭 HTTP 服务与数据库。宿主退出不会把外部模块改写为用户停用。
 
 新增模块通过 `internal/app/app.go` 的后端清单及前端 `<id>.module.ts` 文件注册，代码随程序构建。已保存外部模块的历史协议见[外部模块第一阶段](archive/external-modules-phase-1.md)。内置启停影响模块 HTTP、Job、事件消费者、AI Tool、导航和总览卡片。外部模块的 `enabled` 是用户期望；业务页面/API/WS 只在当前连接的当前代数确认启用且健康不是 `offline`/`incompatible` 后开放。设置页在停用时仍可访问。停用不会删除表、历史数据或布局偏好。隐藏 Widget 只影响总览展示。
 

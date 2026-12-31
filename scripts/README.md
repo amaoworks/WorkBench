@@ -49,7 +49,7 @@ cp scripts/dev.env.example .env.dev && chmod 600 .env.dev
 
 支持的语法：`KEY=VALUE`、`#` 整行注释和值前带空白的行尾注释、空行、`export ` 前缀、单引号（原样，不插值）、双引号（支持 `\n`、`\t`、`\"` 转义和跨行）、单独的 `KEY`（沿用 Shell 中的值）。未加引号和双引号的值支持 `$VAR`、`${VAR}`、`${VAR:-默认}`、`${VAR-默认}`、`${VAR:+替换}`、`${VAR:?提示}`，`$$` 表示字面 `$`；引用先查 Shell 环境，再查已加载的文件变量。无法读取的文件或无效行会报出文件和行号并以退出码 2 结束，错误与日志只显示变量名；`--print-config` 对名称含 `PASSWORD`、`SECRET`、`TOKEN`、`API_KEY`、`DATABASE_URL` 等的变量只显示是否设置。
 
-同一个文件也可用于 `docker compose --env-file`，但 `.env.example` 面向容器：数据库主机为 Compose 服务名 `postgres`，`WORKBENCH_DATA=/data/data.db` 是容器路径，且内置 PostgreSQL 不发布宿主机端口。原生开发时在开发文件中把连接串主机改为 `127.0.0.1`（或实际地址）、数据路径改为本地目录，可参考 [dev.env.example](dev.env.example)；也可叠加 `--config .env --config .env.dev`，由后者覆盖这些差异项。根目录 `.env`、`.env.*` 和 `.workbench/` 已被 Git 忽略。
+Compose 的 `.env` 只保存镜像版本、端口和密钥等部署值；数据库连接串和 `WORKBENCH_DATA=/data/data.db` 等容器参数写在 `compose.yaml` 与 `compose.app.yaml` 中，不适用于原生开发。原生开发配置参考 [dev.env.example](dev.env.example)。根目录 `.env`、`.env.*` 和 `.workbench/` 已被 Git 忽略。
 
 ### PostgreSQL 开发库
 
@@ -137,7 +137,7 @@ SQLC_BIN=/path/to/sqlc ./scripts/test.sh
 
 ## 构建
 
-`./scripts/build.sh` 从锁文件安装前端与 `ai-runtime` 依赖、构建前端与 `ai-runtime/dist/runtime.mjs`，再通过 `compile.sh` 输出根目录 `workbench` 静态可执行文件。`compile.sh` 支持 `OUTPUT`、`GOOS`、`GOARCH`、`VERSION`、`COMMIT`、`BUILD_DATE`，并强制禁用 CGO；时区数据由程序内嵌。仅重新编译已有产物时可使用 `go build -o workbench ./cmd/workbench`。部署、工作空间和备份操作见[配置与运行](../doc/configuration.md)。
+`./scripts/build.sh` 生成 `./workbench` 和 `ai-runtime/runtime.mjs`。构建参数见[构建脚本](../doc/release.md#构建脚本)，安装与备份见[部署指南](../doc/deployment.md)。
 
 ## 工作流检查
 
@@ -153,19 +153,9 @@ actionlint v1.7.12 尚未识别 GitHub 的 `concurrency.queue`；`.github/action
 
 ## 发布和部署验证
 
-`VERSION=v0.4.2 ./scripts/release.sh` 重新构建前端并生成 Linux amd64、arm64 压缩包、部署文件包及 SHA256 校验文件，输出到 `dist/release/v0.4.2/`。版本号需符合 `vMAJOR.MINOR.PATCH`，可带预发布后缀。Actions 的版本、权限、产物和部署步骤见[部署与发布](../doc/deployment.md)。
+双架构打包、镜像导出和标签发布见[发布指南](../doc/release.md)。
 
-Release 工作流传入 `BUILD_ARTIFACTS_DIR`，其 `amd64/`、`arm64/` 子目录分别保存本次 CI 导出的完整 artifact。`release.sh` 校验各目录的 `SHA256SUMS` 后直接复制二进制压缩包，并生成部署包与发布校验文件，不调用 Go 或 npm。`publish-release.sh` 在 Release 串行队列中创建 GitHub Release；仅最高稳定版将 GitHub Release 与 GHCR `latest` 更新到同一版本，旧版和预发布保留当前 `latest`。
-
-主分支推送或在 Actions 手动运行 **CI and Build** 会生成可下载的二进制和 Docker 镜像文件，保留在运行的 Artifacts 中 14 天。`scripts/export-build.sh` 从已构建的本地镜像提取二进制、执行 `docker save`，附带部署包和 SHA256 校验文件，输出到 `dist/build/`：
-
-```bash
-IMAGE=workbench:local VERSION=v0.0.0-dev.1 ARCH=amd64 ./scripts/export-build.sh
-```
-
-`ARCH` 必须与镜像架构一致。镜像文件可用 `docker load --input` 导入；导出的二进制与镜像内程序相同。正式标签调用的 CI 也导出这些产物，后续 Release 复用它们组装发布包和多架构镜像。
-
-`deployment-smoke.py` 仅依赖 Python 3 标准库，使用随机端口、临时密码和独立工作空间，验证首次初始化、登录、健康探针、在线备份、退出，以及重建后的数据和凭据保留。容器模式用 `--pull never` 启动已经构建的应用镜像，支持默认 SQLite 与 `--database postgres`（验证默认 PostgreSQL Compose 健康依赖与数据保留）。PostgreSQL 模式会先拉取 Compose 中的 `postgres` 服务镜像。脚本检查非 root 用户；测试结束清理自己的 Compose 项目和临时卷。
+`deployment-smoke.py` 使用 Python 3 标准库、随机端口和临时工作空间。二进制和独立容器测试 SQLite，`--database postgres` 测试内置 PostgreSQL。脚本验证登录、健康检查、备份能力、重启后的凭据和数据。容器测试使用本地应用镜像，按需拉取 PostgreSQL，结束后清理测试项目和卷。
 
 ```bash
 ./scripts/build.sh

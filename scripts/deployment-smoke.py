@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -18,7 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--binary", type=Path)
-    source.add_argument("--image", help="local Docker image:tag to test through compose.image.yaml")
+    source.add_argument("--image", help="local Docker image:tag to test with Compose")
     parser.add_argument("--database", choices=("sqlite", "postgres"), default="sqlite")
     args = parser.parse_args()
     if args.database == "postgres" and not args.image:
@@ -29,7 +30,7 @@ def main():
         port = sock.getsockname()[1]
     password = "Deployment-Test-" + secrets.token_hex(12)
     origin = "https://deployment.workbench.invalid"
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("WORKBENCH_", "OPENAI_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("WORKBENCH_", "OPENAI_", "POSTGRES_", "COMPOSE_"))}
     env.update(WORKBENCH_LISTEN=f"127.0.0.1:{port}", WORKBENCH_AUTH="password",
                WORKBENCH_PUBLIC_URL=origin, WORKBENCH_PASSWORD=password, WORKBENCH_DB_DRIVER=args.database)
     cookies = {}
@@ -38,32 +39,19 @@ def main():
     with tempfile.TemporaryDirectory(prefix="workbench-deployment-") as temp:
         work = Path(temp)
         env["WORKBENCH_DATA"] = str(work / "data.db")
-        interpolation = work / "compose.env"
-        interpolation.write_text("")
-        compose = ["docker", "compose", "--env-file", str(interpolation), "--project-name", work.name,
-                   "--file", str(repo / "compose.image.yaml")]
         if args.image:
             image, tag = args.image.rsplit(":", 1)
-            env.update(WORKBENCH_IMAGE=image, WORKBENCH_VERSION=tag, WORKBENCH_HOST_PORT=str(port))
-            runtime = work / "compose.runtime.yaml"
-            runtime_environment = {
-                "WORKBENCH_LISTEN": "0.0.0.0:8080",
-                "WORKBENCH_DATA": "/data/data.db", "WORKBENCH_DB_DRIVER": args.database,
-                "WORKBENCH_AUTH": "password", "WORKBENCH_PUBLIC_URL": origin,
-                "WORKBENCH_PASSWORD": "${WORKBENCH_PASSWORD:-}", "WORKBENCH_LOG_LEVEL": "${WORKBENCH_LOG_LEVEL:-info}"
-            }
-            dependencies = "    depends_on: !reset {}\n"
+            for name in ("compose.yaml", "compose.app.yaml"):
+                shutil.copyfile(repo / name, work / name)
+            compose = ["docker", "compose", "--project-directory", str(work), "--project-name", work.name,
+                       "--env-file", str(work / ".env")]
+            config = (f"WORKBENCH_IMAGE={image}\nWORKBENCH_VERSION={tag}\nWORKBENCH_HOST_PORT={port}\n"
+                      f"WORKBENCH_PUBLIC_URL={origin}\n")
             if args.database == "postgres":
-                env.update(POSTGRES_DB="workbench", POSTGRES_USER="workbench",
-                           POSTGRES_PASSWORD=password)
-                runtime_environment["WORKBENCH_DATABASE_URL"] = "postgresql://workbench:${POSTGRES_PASSWORD}@postgres:5432/workbench?sslmode=disable"
-                dependencies = ""  # Keep the published stack's PostgreSQL health dependency.
+                config += f"POSTGRES_PASSWORD={password}\n"
             else:
-                env["POSTGRES_PASSWORD"] = "unused-for-sqlite"
-                runtime_environment["WORKBENCH_DATABASE_URL"] = ""
-            runtime.write_text("services:\n  workbench:\n    env_file: !reset []\n" + dependencies +
-                               "    environment: " + json.dumps(runtime_environment) + "\n")
-            compose.extend(["--file", str(runtime)])
+                compose.extend(["--file", str(work / "compose.app.yaml")])
+            del env["WORKBENCH_DB_DRIVER"]  # Exercise each file's default driver.
         log = (work / "server.log").open("w+")
 
         def command(argv, **kwargs):
@@ -93,9 +81,14 @@ def main():
         def start():
             nonlocal process
             if args.image:
+                (work / ".env").write_text(config + f"WORKBENCH_PASSWORD={env['WORKBENCH_PASSWORD']}\n"
+                                          f"WORKBENCH_LOG_LEVEL={env.get('WORKBENCH_LOG_LEVEL', 'info')}\n")
+                services = command(compose + ["config", "--services"], capture_output=True).stdout.split()
+                expected = {"workbench", "postgres"} if args.database == "postgres" else {"workbench"}
+                assert set(services) == expected, services
                 if args.database == "postgres":
-                    command(compose + ["pull", "postgres"])
-                command(compose + ["up", "-d", "--pull", "never", "--force-recreate", "--wait", "--wait-timeout", "90", "workbench"])
+                    command(compose + ["pull", "--policy", "missing", "postgres"])
+                command(compose + ["up", "-d", "--pull", "never", "--force-recreate", "--wait", "--wait-timeout", "90"])
             else:
                 process = subprocess.Popen([str(args.binary.resolve())], env=env, stdout=log, stderr=log)
             deadline = time.monotonic() + 30

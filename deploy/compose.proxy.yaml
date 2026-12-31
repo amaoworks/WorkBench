@@ -1,5 +1,5 @@
 # Optional override when the reverse proxy is another container.
-# docker compose -f compose.yaml -f deploy/compose.proxy.yaml up -d --build
+# Set COMPOSE_FILE=compose.yaml:deploy/compose.proxy.yaml in .env.
 services:
   workbench:
     ports: !reset []

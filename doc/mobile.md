@@ -1,6 +1,6 @@
 # 移动端接入
 
-移动客户端使用 Workbench 的同一 HTTPS 域名和平台 API。接口定义见 [OpenAPI](mobile.openapi.yaml)，认证边界见[安全](security.md)，代理部署见[部署与发布](deployment.md)。
+移动客户端使用 Workbench 的同一 HTTPS 域名和平台 API。接口定义见 [OpenAPI](mobile.openapi.yaml)，认证边界见[安全](security.md)，代理部署见[部署指南](deployment.md)。
 
 ## 基础约定
 

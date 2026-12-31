@@ -109,7 +109,7 @@ jobs:
             BUILD_DATE=${{ steps.info.outputs.date }}
           cache-from: type=gha,scope=workbench-${{ matrix.arch }}
           cache-to: type=gha,scope=workbench-${{ matrix.arch }},mode=max
-      - name: Verify Compose lifecycle and data
+      - name: Verify standalone SQLite Compose lifecycle
         env:
           IMAGE: ${{ steps.info.outputs.image }}
         run: python3 scripts/deployment-smoke.py --image "$IMAGE"
@@ -124,6 +124,23 @@ jobs:
           VERSION: ${{ steps.info.outputs.version }}
           ARCH: ${{ matrix.arch }}
         run: ./scripts/export-build.sh
+      - name: Verify deployment bundle and external PostgreSQL configuration
+        if: github.event_name != 'pull_request'
+        env:
+          VERSION: ${{ steps.info.outputs.version }}
+          IMAGE: ${{ steps.info.outputs.image }}
+        run: |
+          mkdir "$RUNNER_TEMP/deployment"
+          tar -xzf "dist/build/workbench_${VERSION}_deployment.tar.gz" -C "$RUNNER_TEMP/deployment"
+          cd "$RUNNER_TEMP/deployment"
+          cp .env.example .env
+          test "$(docker compose -f compose.app.yaml config --images)" = "$IMAGE"
+          export WORKBENCH_DB_DRIVER=postgres
+          export WORKBENCH_DATABASE_URL=postgresql://example.invalid/workbench
+          docker compose -f compose.app.yaml config --format json | jq -e '
+            (.services | keys) == ["workbench"] and
+            .services.workbench.environment.WORKBENCH_DATABASE_URL == env.WORKBENCH_DATABASE_URL and
+            .services.workbench.environment.WORKBENCH_DB_DRIVER == "postgres"'
       - name: Verify exported binary
         if: github.event_name != 'pull_request'
         env:

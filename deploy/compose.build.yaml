@@ -1,0 +1,5 @@
+services:
+  workbench:
+    build: .
+    image: workbench:local
+    pull_policy: never

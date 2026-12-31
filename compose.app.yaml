@@ -1,0 +1,28 @@
+name: workbench
+
+services:
+  workbench:
+    image: ${WORKBENCH_IMAGE:-ghcr.io/amaoworks/workbench}:${WORKBENCH_VERSION:?Set WORKBENCH_VERSION in .env}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORKBENCH_DB_DRIVER: ${WORKBENCH_DB_DRIVER:-sqlite}
+      WORKBENCH_DATABASE_URL: ${WORKBENCH_DATABASE_URL:-}
+      WORKBENCH_DATA: /data/data.db
+      WORKBENCH_ALLOW_INSECURE_HTTP: "true"
+      WORKBENCH_ALLOWED_HOSTS: ${WORKBENCH_ALLOWED_HOSTS:-localhost:${WORKBENCH_HOST_PORT:-8080},127.0.0.1:${WORKBENCH_HOST_PORT:-8080}}
+      # Keep the built-in database password from .env out of the app container.
+      POSTGRES_PASSWORD: ""
+    ports:
+      - "127.0.0.1:${WORKBENCH_HOST_PORT:-8080}:8080"
+    volumes:
+      - workbench_data:/data
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  workbench_data:

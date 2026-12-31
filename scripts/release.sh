@@ -3,6 +3,7 @@ set -eu
 
 repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$repo_root"
+. ./scripts/package.sh
 : "${VERSION:?set VERSION to a release tag, for example v1.0.0}"
 if ! printf '%s\n' "$VERSION" | LC_ALL=C grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+([.-][0-9A-Za-z]+)*)?$'; then
     echo "VERSION must be vMAJOR.MINOR.PATCH with an optional prerelease suffix" >&2
@@ -24,27 +25,16 @@ if [ -n "${BUILD_ARTIFACTS_DIR:-}" ]; then
         cp "$source_dir/workbench_${VERSION}_linux_${arch}.tar.gz" "$release_dir/"
     done
 else
-    cd "$repo_root/web"
-    npm ci
-    npm run build
-    cd "$repo_root"
-
-    npm ci --prefix ai-runtime
-    npm run check --prefix ai-runtime
-    npm run build --prefix ai-runtime
+    sh scripts/build-assets.sh
     for arch in amd64 arm64; do
         name="workbench_${VERSION}_linux_${arch}"
         mkdir -p "$staging/$name/ai-runtime"
         cp ai-runtime/dist/runtime.mjs "$staging/$name/ai-runtime/"
         GOOS=linux GOARCH="$arch" OUTPUT="$staging/$name/workbench" ./scripts/compile.sh
-        cp README.md LICENSE.md "$staging/$name/"
-        mkdir -p "$staging/$name/web/public"
-        cp web/public/*.txt "$staging/$name/web/public/"
-        cp -R doc deploy "$staging/$name/"
-        tar -czf "$release_dir/$name.tar.gz" -C "$staging" "$name"
+        package_linux "$staging/$name" "$release_dir/$name.tar.gz"
     done
 fi
-tar -czf "$release_dir/workbench_${VERSION}_deployment.tar.gz" compose.image.yaml .env.example deploy doc README.md LICENSE.md web/public/*.txt
+package_deployment "$release_dir/workbench_${VERSION}_deployment.tar.gz" "$staging" "$VERSION"
 cd "$release_dir"
 sha256sum ./*.tar.gz > SHA256SUMS
 printf 'Release artifacts: %s\n' "$release_dir"
